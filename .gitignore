@@ -1,0 +1,7 @@
+*.exe
+*.zip
+*.ico
+test-unpack/
+.vs/
+bin/
+obj/
