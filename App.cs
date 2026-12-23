@@ -32,8 +32,8 @@ using Forms=System.Windows.Forms;
 
 [assembly: AssemblyTitle("澄栏 ClearBar")]
 [assembly: AssemblyProduct("ClearBar")]
-[assembly: AssemblyVersion("1.0.3.0")]
-[assembly: AssemblyInformationalVersion("1.0.20261223.03")]
+[assembly: AssemblyVersion("1.0.4.0")]
+[assembly: AssemblyInformationalVersion("1.0.20261224.04")]
 [assembly: AssemblyCompany("Xy9peng")]
 
 namespace ClearBar {

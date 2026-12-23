@@ -34,6 +34,8 @@ notifications.txt
 *.etl
 *.tmp
 *.bak
+*.bundle
+*.bundle.sha256
 *.exe.new
 *.exe.old
 Backup-*/

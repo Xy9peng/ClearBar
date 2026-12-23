@@ -788,11 +788,29 @@ class Tests
         catch(InvalidDataException){rejected=true;}
         Assert(rejected,"do not use a modified component");
         File.Delete(path);
-        Directory.Delete(Path.GetDirectoryName(path));
-        Directory.Delete(Path.Combine(dir,"Xaml"));
-        Directory.Delete(dir);
+        RemoveTestDirectory(Path.GetDirectoryName(path));
+        RemoveTestDirectory(Path.Combine(dir,"Xaml"));
+        RemoveTestDirectory(dir);
 #endif
     }
+
+#if TASKBAR_XAML
+    // Windows may keep the test DLL pending deletion briefly. Only retry the
+    // original empty directory, never remove unexpected children.
+    static void RemoveTestDirectory(string path)
+    {
+        for(int attempt=0;;attempt++)
+        {
+            try { Directory.Delete(path); return; }
+            catch(IOException ex)
+            {
+                int code=ex.HResult & 0xffff;
+                if(attempt>=10 || (code!=145 && code!=32)) throw;
+                System.Threading.Thread.Sleep(50*(attempt+1));
+            }
+        }
+    }
+#endif
 
     // All writes in the ordinary login tests go to these in-memory fields.
     sealed class FakeLogin : LoginStartup
@@ -897,6 +915,13 @@ class Tests
         Assert(!startup.Matches(definition),"ignore modified task");
     }
 
+    static bool ContainsLocalPath(string text,string directory)
+    {
+        text=text.Replace('/','\\');
+        return text.IndexOf(@":\Users\",StringComparison.OrdinalIgnoreCase)>=0 ||
+            text.IndexOf(directory.Replace('/','\\'),StringComparison.OrdinalIgnoreCase)>=0;
+    }
+
     /// <summary>验证偏好、外观及程序集。args 含 --candidate 时只检查构建候选文件，返回失败数。</summary>
     [STAThread]
     static int Main(string[] args)
@@ -980,6 +1005,12 @@ class Tests
             Assert(false,"missing executable: "+path);
             return failures;
         }
+        // Scan the complete candidate, including the embedded native component.
+        var image=File.ReadAllBytes(path);
+        Assert(!ContainsLocalPath(System.Text.Encoding.UTF8.GetString(image),root) &&
+            !ContainsLocalPath(System.Text.Encoding.Unicode.GetString(image),root) &&
+            !ContainsLocalPath(System.Text.Encoding.Unicode.GetString(image,1,image.Length-1),root),
+            "no local profile or workspace path in executable");
         var app=Assembly.ReflectionOnlyLoadFrom(path);
         var resources=app.GetManifestResourceNames();
         Assert(Array.IndexOf(resources,"Panel.xaml")>=0 && Array.IndexOf(resources,"Languages.gz")>=0,"panel and compressed languages embedded");
@@ -989,8 +1020,8 @@ class Tests
         Assert(resources.Length==2 && !NativeTransport.Included,"no native component in composite-only builds");
 #endif
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.0.3.0","candidate version");
-        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261223.03","release product version");
+        Assert(app.GetName().Version.ToString()=="1.0.4.0","candidate version");
+        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261224.04","release product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||

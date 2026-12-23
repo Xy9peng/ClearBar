@@ -4,7 +4,9 @@
 <!-- 2026/12/23 16:27:55  Xy9peng  说明自动重启开关与关于窗口的仓库链接。 -->
 # 澄栏 ClearBar
 
-[下载澄栏 ClearBar 1.0.20261223.03](https://github.com/Xy9peng/ClearBar/releases/download/1.0.20261223.03/ClearBar-1.0.20261223.03-win-x64-Setup.exe) · [发布说明与 SHA-256](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261223.03) · [Code signing policy](#code-signing-policy) · [公告与版本推送指南](docs/RELEASING.md)
+[下载澄栏 ClearBar 1.0.20261224.04](https://github.com/Xy9peng/ClearBar/releases/download/1.0.20261224.04/ClearBar-1.0.20261224.04-win-x64-Setup.exe) · [发布说明与 SHA-256](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261224.04) · [Code signing policy](#code-signing-policy) · [公告与版本推送指南](docs/RELEASING.md)
+
+`1.0.20261224.04` 新增可选的快速启动和实验性原生 XAML 模式。升级保留原来的外观和启动设置，两项新功能均需手动开启。
 
 从 `1.0.20261223.03` 起支持十二种界面语言、动画任务栏和更新公告。使用 `.01` 或 `.02` 的用户请先手动升级一次，以后可从托盘接收更新提醒。
 
@@ -25,15 +27,15 @@
 <!-- 2026/12/23 10:55:35  Xy9peng  四种效果全部在 Windows 主屏任务栏实测通过后，才开始统一录制。只录主屏完整任务栏的日常桌面状态，保留真实图标和托盘，不使用测试背景、试色窗或合成画面。文末按全透明、亚克力、深色、分段透明顺序放置四张 60 fps 动图。正式发布前核对仓库名称字符限制，About 和发布标题使用「澄栏 ClearBar」。 -->
 ## 语言和外观
 
-### 开发版的登录启动选项
+### 登录启动选项
 
-桌面版保留普通登录启动。Windows [可能延迟处理 Run 启动项](https://learn.microsoft.com/zh-cn/windows/win32/setupapi/run-and-runonce-registry-keys)。需要更早启动时，可以在面板「登录 Windows 后自动启动」旁勾选 **快速启动**。该操作会为当前用户创建一个可见的 [Windows 登录触发任务](https://learn.microsoft.com/zh-cn/windows/win32/taskschd/logontrigger)，直接运行当前路径的 `ClearBar.exe --login`。不设置额外延迟、不保存密码、不请求提升权限。如果指向旧版程序，会先要求确认新旧路径。请把开发版放在稳定位置后再选择。
+桌面版保留普通登录启动。Windows [可能延迟处理 Run 启动项](https://learn.microsoft.com/zh-cn/windows/win32/setupapi/run-and-runonce-registry-keys)。需要更早启动时，可以在面板「登录 Windows 后自动启动」旁勾选 **快速启动**。该操作会为当前用户创建一个可见的 [Windows 登录触发任务](https://learn.microsoft.com/zh-cn/windows/win32/taskschd/logontrigger)，直接运行当前路径的 `ClearBar.exe --login`。不设置额外延迟、不保存密码、不请求提升权限。如果普通启动项指向旧版程序，会先要求确认新旧路径。使用便携版时，请先将程序放在固定位置。
 
 取消勾选「快速启动」恢复普通登录启动，关闭右侧总开关可取消当前版本的登录启动。安装、首次运行、修改外观、崩溃恢复都不会自动迁移启动项。系统策略、磁盘负载和 Explorer 初始化时间仍会影响结果。进入桌面后 10 秒内看到效果是实机验收目标。
 
-### 开发版中的原生 XAML 开关
+### 原生 XAML 开关（实验功能）
 
-以下功能只在包含原生组件的 Windows x64 桌面开发版中提供。上面的 `.03` 正式版下载仍然使用原有方案。
+从 `1.0.20261224.04` 起，Windows x64 桌面版可选择原生模式。首次尝试前请保存工作，建议在桌面可以中断时操作。
 
 - **优先使用原生 XAML** 默认关闭。打开后，全透明、亚克力和深色尝试修改每块任务栏的背景和边线，图标、文字与点击仍由 Windows 处理。分段透明和动画继续使用原有实现。
 - 只有所有屏幕都读回本次设置的画刷，开关旁边才会显示 **XAML**。连接失败或部分屏幕不可用时，澄栏会先撤销已做的修改，再使用实时合成。点击「重新应用」可重试。开关保存的是偏好，具体结果以旁边的状态和实际任务栏为准。
@@ -114,7 +116,7 @@ ClearBar processes taskbar images and settings locally. Automatic checks (on by 
 
 第一条生成 `bin\ClearBar.exe` 并运行常规测试，第二条还会测试独立 XAML 窗口中的画刷、命中、像素和恢复。第三条会启动独立的测试进程和屏幕外的 XAML 宿主，验证诊断回调、分层子窗口和失联还原。测试组件只接受自有测试宿主，不连接系统任务栏。测试需要交互式桌面和可用的系统透明效果。退出正在运行的澄栏后，执行 `.\build.ps1` 可以在测试通过后更新根目录程序。
 
-制作安装包时，先运行 `.\build.ps1 -CandidateOnly`，再使用 [Inno Setup](https://jrsoftware.org/inno-setup/downloads) 7.1.1 的 `ISCC.exe installer.iss` 编译，输出位于 `bin`。安装脚本读取主程序的产品版本。当前源码为 `1.0.20261223.03`，Windows 程序集、清单和 MSIX 采用数字构建号 `1.0.3.0`。构建 MSIX 会替换 `bin\ClearBar.exe`，打包桌面安装版前需重新构建桌面程序。
+制作安装包时，先运行 `.\build.ps1 -CandidateOnly`，再使用 [Inno Setup](https://jrsoftware.org/inno-setup/downloads) 7.1.1 的 `ISCC.exe installer.iss` 编译，输出位于 `bin`。安装脚本读取主程序的产品版本。当前源码为 `1.0.20261224.04`，Windows 程序集、清单和 MSIX 采用数字构建号 `1.0.4.0`。构建 MSIX 会替换 `bin\ClearBar.exe`，打包桌面安装版前需重新构建桌面程序。
 
 | 文件 | 职责 |
 | --- | --- |

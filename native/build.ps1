@@ -42,7 +42,8 @@ try {
     [void][IO.Directory]::CreateDirectory("$root\obj")
     [void][IO.Directory]::CreateDirectory("$root\bin")
     $opt=@('/nologo','/std:c++20','/EHsc','/utf-8','/permissive-','/W4','/MT','/O1','/Gy',
-        '/DUNICODE','/D_UNICODE','/DWIN32_LEAN_AND_MEAN','/DNOMINMAX','/guard:cf',
+        # Do not embed the SDK or developer's absolute source paths in the DLL.
+        '/DWINRT_NO_SOURCE_LOCATION','/DUNICODE','/D_UNICODE','/DWIN32_LEAN_AND_MEAN','/DNOMINMAX','/guard:cf',
         '/D_WIN32_WINNT=0x0A00','/DNTDDI_VERSION=0x0A00000C')
     $libs=@('/link','/MACHINE:X64','/DYNAMICBASE','/NXCOMPAT','/GUARD:CF','/OPT:REF','/OPT:ICF','/INCREMENTAL:NO',
         'WindowsApp.lib','User32.lib','Ole32.lib','OleAut32.lib','RuntimeObject.lib')
