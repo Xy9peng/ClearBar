@@ -134,7 +134,7 @@ namespace ClearBar
 
         internal const string SignalName=@"Local\ClearBar.Show.15C09FD6";
         internal const int CrashExit=0x4342;
-        internal bool Restarted;
+        internal bool Restarted=false;
 
         /// <summary>读取 index 对应的系统指标。SM_SHUTTINGDOWN 为 0x2000，非零表示会话即将结束。无副作用。</summary>
         [DllImport("user32.dll")]

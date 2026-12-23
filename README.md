@@ -25,6 +25,22 @@
 <!-- 2026/12/23 10:55:35  Xy9peng  四种效果全部在 Windows 主屏任务栏实测通过后，才开始统一录制。只录主屏完整任务栏的日常桌面状态，保留真实图标和托盘，不使用测试背景、试色窗或合成画面。文末按全透明、亚克力、深色、分段透明顺序放置四张 60 fps 动图。正式发布前核对仓库名称字符限制，About 和发布标题使用「澄栏 ClearBar」。 -->
 ## 语言和外观
 
+### 开发版的登录启动选项
+
+桌面版保留普通登录启动。Windows [可能延迟处理 Run 启动项](https://learn.microsoft.com/zh-cn/windows/win32/setupapi/run-and-runonce-registry-keys)。需要更早启动时，可以在面板「登录 Windows 后自动启动」旁勾选 **快速启动**。该操作会为当前用户创建一个可见的 [Windows 登录触发任务](https://learn.microsoft.com/zh-cn/windows/win32/taskschd/logontrigger)，直接运行当前路径的 `ClearBar.exe --login`。不设置额外延迟、不保存密码、不请求提升权限。如果指向旧版程序，会先要求确认新旧路径。请把开发版放在稳定位置后再选择。
+
+取消勾选「快速启动」恢复普通登录启动，关闭右侧总开关可取消当前版本的登录启动。安装、首次运行、修改外观、崩溃恢复都不会自动迁移启动项。系统策略、磁盘负载和 Explorer 初始化时间仍会影响结果。进入桌面后 10 秒内看到效果是实机验收目标。
+
+### 开发版中的原生 XAML 开关
+
+以下功能只在包含原生组件的 Windows x64 桌面开发版中提供。上面的 `.03` 正式版下载仍然使用原有方案。
+
+- **优先使用原生 XAML** 默认关闭。打开后，全透明、亚克力和深色尝试修改每块任务栏的背景和边线，图标、文字与点击仍由 Windows 处理。分段透明和动画继续使用原有实现。
+- 只有所有屏幕都读回本次设置的画刷，开关旁边才会显示 **XAML**。连接失败或部分屏幕不可用时，澄栏会先撤销已做的修改，再使用实时合成。点击「重新应用」可重试。开关保存的是偏好，具体结果以旁边的状态和实际任务栏为准。
+- 这是实验功能。打开后，[Windows XAML 诊断接口](https://learn.microsoft.com/zh-cn/windows/win32/api/xamlom/nf-xamlom-initializexamldiagnosticsex)会在当前用户的资源管理器中加载澄栏自带的原生组件。系统更新、其他外观组件或系统安全策略可能影响兼容性。首次测试前请保存工作。关闭开关会还原画刷，Windows 可能让诊断组件继续驻留至资源管理器退出。
+
+### 界面与模式
+
 首次启动按 Windows 显示语言选择，无法匹配时使用美式英语。面板下方的语言列表可即时切换简体中文、繁體中文（台灣）、繁體中文（香港）、粵語、English (US)、English (UK)、日本語、한국어、Русский、Deutsch、Tiếng Việt、Polski。安装向导使用 Inno Setup 随附的英语、简体中文、繁体中文、日语、韩语、俄语、德语和波兰语，系统文件对话框使用 Windows 的语言。
 
 | 模式 | 任务栏效果 |
@@ -59,7 +75,7 @@
 
 1.6.0 和 1.6.1 在 Windows 11 24H2（26100.3775）横向双任务栏上做过实测。主屏任务栏为 3072 × 72 像素，副屏为 1920 × 48 像素。1.6.0 已检查图标点击、空白处右键菜单等实际交互。1.6.1 重点复测分段切换、静止背景下的两端原色、双屏同步和退出还原。不同系统版本、其他桌面美化工具或系统透明效果设置可能影响结果。
 
-- **整条显示**用澄栏自己的窗口合成系统任务栏前景。背景来自后方正在显示的窗口，程序不复制壁纸。系统的任务栏按钮仍负责点击。文字和图标的抗锯齿边缘可能有色差，动画更新可能略有延迟。高对比度或关闭系统透明效果时，磨砂可能无法启用。
+- **实时合成**用澄栏自己的窗口合成系统任务栏前景。背景来自后方正在显示的窗口，程序不复制壁纸。系统的任务栏按钮仍负责点击。文字和图标的抗锯齿边缘可能有色差，动画更新可能略有延迟。高对比度或关闭系统透明效果时，磨砂可能无法启用。
 - **分段显示**会改变任务栏内容子窗口的形状，保留父窗口的输入范围。指针进入空白区时，程序会在指针处保留一个原生像素供右键命中。快速点击可能早于指针位置刷新。
 - **尚待验证**的场景包括自动隐藏、显示器热插拔、触摸、手写笔、不同系统主题和其他 Windows 版本。全透明模式在纯白背景上可能使白色时钟不易辨认。
 
@@ -71,7 +87,10 @@ ClearBar processes taskbar images and settings locally. Automatic checks (on by 
 
 ## 本地数据和退出恢复
 
-整条模式只在内存中读取 Windows 提供的任务栏窗口内容，分离图标、文字和监控数字，不采集任务栏以外的桌面图像，不保存任务栏画面。分段模式只需控件布局。程序不向资源管理器加载扩展。文末实录由开发时的独立采集工具制作，便携版没有录制功能。
+实时合成只在内存中读取 Windows 提供的任务栏窗口内容，分离图标、文字和监控数字，不采集任务栏以外的桌面图像，不保存任务栏画面。分段模式只需控件布局。文末实录由开发时的独立采集工具制作，便携版没有录制功能。
+
+- 原生 XAML 模式不需要提取图标画面。桌面版将组件内嵌在 EXE 中，首次启用时按版本内容释放到 `%LOCALAPPDATA%\ClearBar\Xaml\<SHA-256>\ClearBar.Xaml.dll`，核对字节后连接。文件不注册为系统服务或登录启动项。`appearance.txt` 第十行存储原生偏好，旧配置按关闭处理。
+- 正常切换和退出会移除原生画刷动画。控制窗口消失或心跳超过约 5 秒时，组件会在任务栏界面线程恢复后尝试自行撤销。系统进程卡死时无法保证立即恢复。
 
 - `%LOCALAPPDATA%\ClearBar\appearance.txt` 保存面板透明度、任务栏透明度、上次选择的模式、「崩溃后自动重启」开关、界面语言、媒体路径、位置、比例与通知开关。`notifications.txt` 记录上次提示的版本和公告编号。开关修改后立即保存，与登录启动互相独立。切换模式和拖动滑块时立即更新面板，操作停止约 150 毫秒后合并保存偏好。正常退出前会写完最后一次选择。便携版只有在手动操作登录启动开关时才改写登录项。
 - 五种模式共用同一份 EXE 启动的恢复进程。它等待主程序退出，不读取任务栏画面。切换外观时无需反复启动它。正常退出时主程序先还原两屏，恢复进程随后关闭。
@@ -85,14 +104,15 @@ ClearBar processes taskbar images and settings locally. Automatic checks (on by 
 
 维护者可以在 [GitHub Actions](https://github.com/Xy9peng/ClearBar/actions/workflows/build.yml) 手动运行 **ClearBar Windows x64**。流程编译桌面版、运行常规测试，再生成未签名的主程序和安装包。构建产物附带许可证，不会自动签名或发布 Release。真实双屏效果和交互式 XAML 测试仍需在 Windows 桌面检查。
 
-需要 Windows x64、PowerShell 7、系统自带的 .NET Framework 4.8、WPF 和 Windows 11 WinMetadata。进入仓库根目录后运行下列命令。
+需要 Windows x64、PowerShell 7、系统自带的 .NET Framework 4.8、WPF 和 Windows 11 WinMetadata。原生桌面版另需 Visual Studio 2022 的 x64 C++ 工具和 Windows 11 SDK（含 C++/WinRT）。可使用 x64 开发者 PowerShell。仅构建原有合成方案可加 `-CompositeOnly`，MSIX 构建也仅包含该方案。进入仓库根目录后运行下列命令。
 
 ```powershell
 .\build.ps1 -CandidateOnly
 .\build.ps1 -CandidateOnly -TestXaml
+.\build.ps1 -CandidateOnly -TestXaml -TestDiagnostics
 ```
 
-第一条生成 `bin\ClearBar.exe` 并运行常规测试，第二条还会测试独立 XAML 窗口中的画刷、命中、像素和恢复。测试需要交互式桌面和可用的系统透明效果。XAML 测试不修改系统任务栏。退出正在运行的澄栏后，执行 `.\build.ps1` 可以在测试通过后更新根目录程序。
+第一条生成 `bin\ClearBar.exe` 并运行常规测试，第二条还会测试独立 XAML 窗口中的画刷、命中、像素和恢复。第三条会启动独立的测试进程和屏幕外的 XAML 宿主，验证诊断回调、分层子窗口和失联还原。测试组件只接受自有测试宿主，不连接系统任务栏。测试需要交互式桌面和可用的系统透明效果。退出正在运行的澄栏后，执行 `.\build.ps1` 可以在测试通过后更新根目录程序。
 
 制作安装包时，先运行 `.\build.ps1 -CandidateOnly`，再使用 [Inno Setup](https://jrsoftware.org/inno-setup/downloads) 7.1.1 的 `ISCC.exe installer.iss` 编译，输出位于 `bin`。安装脚本读取主程序的产品版本。当前源码为 `1.0.20261223.03`，Windows 程序集、清单和 MSIX 采用数字构建号 `1.0.3.0`。构建 MSIX 会替换 `bin\ClearBar.exe`，打包桌面安装版前需重新构建桌面程序。
 
@@ -101,13 +121,15 @@ ClearBar processes taskbar images and settings locally. Automatic checks (on by 
 | [App.cs](App.cs) · [Panel.xaml](Panel.xaml) · [Icon.cs](Icon.cs) | 面板、托盘、图标、单实例唤醒和模式切换 |
 | [Engine.cs](Engine.cs) · [Probe.cs](Probe.cs) · [Recovery.cs](Recovery.cs) | 偏好、系统窗口识别和传统外观恢复 |
 | [TaskbarLayer.cs](TaskbarLayer.cs) · [TaskbarGuard.cs](TaskbarGuard.cs) | 整条任务栏实时前景、原生输入保留和异常退出恢复 |
+| [NativeTaskbar.cs](NativeTaskbar.cs) · [native](native) | 原生模式、逐屏读回、画刷撤销和跨进程测试 |
+| [LoginStartup.cs](LoginStartup.cs) | 普通启动项、当前用户登录任务和切换时的校验及回滚 |
 | [GapMaterial.cs](GapMaterial.cs) · [Segments.cs](Segments.cs) | 逐屏实时模糊、共享色刷、分段布局和区域恢复 |
 | [Locale.cs](Locale.cs) · [Languages.txt](Languages.txt) | 系统语言匹配、压缩词表与界面切换 |
 | [Motion.cs](Motion.cs) | 本地媒体、共享解码、每屏定位和资源释放 |
 | [Updates.cs](Updates.cs) | 正式版本比较、公告识别与去重 |
 | [Tests.cs](Tests.cs) · [XamlAppearance.cs](XamlAppearance.cs) | 自动化检查及独立 XAML 窗口的原生画刷实验 |
 
-系统任务栏的 XAML 对象由资源管理器管理。当前版本没有直接改写其中的背景画刷。测试窗口中的 `Fill` 动画、主题继承和绑定恢复只验证澄栏自己持有的控件。
+测试宿主的通过结果仅覆盖自有控件。真实任务栏、BatteryHub、双屏点击和异常还原需要在 Windows 实机按[原生模式验收清单](docs/NATIVE-TESTING.md)另行验证。
 
 ## MSIX 与许可
 

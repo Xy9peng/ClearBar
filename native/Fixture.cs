@@ -1,0 +1,104 @@
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
+using ClearBar;
+
+// Only exercises a private, hidden island in the NativeTests child we started.
+// No shell windows or production component are used by this executable.
+static class Fixture
+{
+    [DllImport("user32.dll")]
+    static extern bool PostMessage(IntPtr window,uint message,IntPtr wp,IntPtr lp);
+    [DllImport("user32.dll")]
+    static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("Windows.UI.Xaml.dll",ExactSpelling=true,CharSet=CharSet.Unicode)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    static extern int InitializeXamlDiagnosticsEx(string endpoint,uint pid,string diagnostics,
+        string component,Guid clsid,string data);
+
+    static int Main()
+    {
+        string dir=AppDomain.CurrentDomain.BaseDirectory;
+        using(var client=new Form())
+        using(var child=Process.Start(new ProcessStartInfo(Path.Combine(dir,"NativeTests.exe"),"--island")
+        {
+            UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true
+        }))
+        {
+            var line=child.StandardOutput.ReadLineAsync();
+            if(!line.Wait(6000) || string.IsNullOrEmpty(line.Result)) return 2;
+            var ids=line.Result.Split(' ');
+            var bar=new IntPtr(long.Parse(ids[0]));
+            var bridge=new IntPtr(long.Parse(ids[1]));
+            var probe=new Probe();
+            if(probe.Owner(bar)!=child.Id || probe.Owner(new IntPtr(long.Parse(ids[1])))!=child.Id) return 3;
+            try
+            {
+                int result=InitializeXamlDiagnosticsEx("VisualDiagConnection1",(uint)child.Id,null,
+                    Path.Combine(dir,"Fixture.dll"),new Guid("c5c2988b-f365-4d8c-949d-d135a0a73753"),null);
+                Console.WriteLine("Owned XAML diagnostics 0x{0:X8}",result);
+                if(result<0) return 4;
+                var transport=new FixtureTransport((uint)child.Id);
+                if(probe.Content(bar)!=bridge) return 10;
+                var strip=Probe.FindWindowEx(bar,IntPtr.Zero,"STATIC","ClearBar.TestBattery");
+                if(strip==IntPtr.Zero || !IsWindowVisible(strip)) return 11;
+                bool acknowledged=false;
+                for(int attempts=0;attempts<100 && !child.HasExited;attempts++)
+                {
+                    var receiver=transport.Receiver(bar);
+                    if(receiver!=IntPtr.Zero)
+                    {
+                        foreach(int command in new[]{1,2|(25<<8),2|(75<<8),3,0,1})
+                        {
+                            uint timeout=transport.ReplyTimeout(command,transport.Shell);
+                            if(timeout!=(command==(2|(25<<8))?350u:100u)) return 16;
+                            if(!transport.Send(bar,receiver,client.Handle,command))
+                            {
+                                Console.Error.WriteLine("Island command {0} failed (timeout {1} ms)",command,timeout);
+                                return 6;
+                            }
+                            if(!IsWindowVisible(strip) || !TaskbarGuard.Available(bar) || !TaskbarGuard.Available(bridge))
+                                return 12;
+                            Console.WriteLine("OK island command "+command);
+                        }
+                        if(transport.ReplyTimeout(2,transport.Shell+1)!=350u) return 17;
+                        Console.WriteLine("OK extra time only for first acrylic initialization per shell");
+                        Console.WriteLine("OK layered battery fixture visible and both parent styles unchanged");
+                        Thread.Sleep(5800);
+                        if(!PostMessage(bar,0x8000+91,IntPtr.Zero,IntPtr.Zero)) return 13;
+                        var idle=child.StandardOutput.ReadLineAsync();
+                        if(!idle.Wait(2000) || idle.Result!="restored") return 14;
+                        Console.WriteLine("OK missed heartbeat restores original brushes");
+                        if(!transport.Send(bar,receiver,client.Handle,3)) return 15;
+                        // Simulate controller loss. All brushes must be back when the host exits.
+                        client.Dispose();
+                        Thread.Sleep(1200);
+                        acknowledged=true;
+                        break;
+                    }
+                    if(attempts==99) return 7;
+                    Thread.Sleep(50);
+                }
+                if(!acknowledged) return 9;
+            }
+            finally
+            {
+                if(!child.HasExited && probe.Owner(bar)==child.Id)
+                    PostMessage(bar,0x10,IntPtr.Zero,IntPtr.Zero);
+            }
+            if(!child.WaitForExit(4000) || child.ExitCode!=0) return 8;
+            Console.WriteLine("OK controller exit restores the hidden island");
+            return 0;
+        }
+    }
+
+    sealed class FixtureTransport : NativeTransport
+    {
+        readonly uint pid;
+        internal FixtureTransport(uint child){pid=child;}
+        internal override uint Shell {get {return pid;}}
+    }
+}

@@ -101,5 +101,14 @@ namespace ClearBar
         {
             return Content(window)!=IntPtr.Zero;
         }
+
+        // Early logon can precede the bridge by several seconds. Do not mistake a
+        // partially built XAML taskbar for a legacy taskbar or write its accent.
+        internal bool WaitForDesktop(long elapsedMs)
+        {
+            if(elapsedMs>=10000) return false;
+            var bars=Read();
+            return bars.Count==0 || !bars.TrueForAll(HasXaml);
+        }
     }
 }

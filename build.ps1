@@ -5,11 +5,16 @@
 # 2026/12/23 10:33:11  Xy9peng  使用系统 UI 自动化库检查任务栏按钮边界。
 # 2026/12/23 10:18:56  Xy9peng  支持只生成候选文件与 MSIX 专用构建。
 # 2026/12/23 09:53:15  Xy9peng  仅依赖本机 .NET Framework，先测试候选文件再替换现有程序。
-param([switch]$CandidateOnly,[switch]$Msix,[switch]$TestXaml)
+param([switch]$CandidateOnly,[switch]$Msix,[switch]$TestXaml,[switch]$CompositeOnly,[switch]$TestDiagnostics)
 $ErrorActionPreference='Stop'
 Push-Location $PSScriptRoot
 try {
     [void][IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot 'bin'))
+    $renderer=@()
+    if(!$Msix -and !$CompositeOnly){
+        & .\native\build.ps1 -Test:($TestXaml -or $TestDiagnostics) -Fixture:$TestDiagnostics
+        $renderer=@('/resource:bin\ClearBar.Xaml.dll,ClearBar.Xaml.dll','/define:TASKBAR_XAML')
+    }
     # 桌面程序与测试共用一份压缩语言表，无需部署外部资源。
     $output=[IO.File]::Create("$PSScriptRoot\bin\Languages.gz")
     try {
@@ -26,11 +31,14 @@ try {
     if($LASTEXITCODE){throw 'Icon generation failed'}
     $wpf = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\WPF"
     $flavor=if($Msix){'/define:MSIX'}else{'/define:PORTABLE'}
-    $desktop='/reference:WindowsBase.dll,UIAutomationClient.dll,UIAutomationTypes.dll,System.Runtime.Serialization.dll'
+    $desktop='/reference:WindowsBase.dll,UIAutomationClient.dll,UIAutomationTypes.dll,System.Runtime.Serialization.dll,Microsoft.CSharp.dll'
     $composition=@("/lib:$env:windir\System32\WinMetadata",
         '/reference:Windows.Foundation.winmd,Windows.UI.winmd,Windows.System.winmd,Windows.Graphics.winmd',
         '/reference:System.Numerics.dll,System.Numerics.Vectors.dll,System.Runtime.dll,System.Runtime.WindowsRuntime.dll,System.Runtime.InteropServices.WindowsRuntime.dll')
-    & $csc /nologo /codepage:65001 $flavor /lib:$wpf $desktop @composition /reference:PresentationCore.dll,PresentationFramework.dll,System.Xaml.dll /resource:Panel.xaml,Panel.xaml /target:winexe /platform:x64 /optimize+ /out:bin\ClearBar.exe /win32icon:ClearBar.ico /win32manifest:app.manifest App.cs Probe.cs Recovery.cs Engine.cs Segments.cs GapMaterial.cs TaskbarLayer.cs TaskbarGuard.cs /resource:bin\Languages.gz,Languages.gz Locale.cs Motion.cs Updates.cs
+    $shared=@('NativeTaskbar.cs','LoginStartup.cs','Probe.cs','Recovery.cs','Engine.cs','Segments.cs','GapMaterial.cs',
+        'TaskbarLayer.cs','TaskbarGuard.cs','Locale.cs','Motion.cs','Updates.cs','/resource:bin\Languages.gz,Languages.gz',
+        '/resource:Panel.xaml,Panel.xaml','/reference:PresentationCore.dll,PresentationFramework.dll,System.Xaml.dll')
+    & $csc /nologo /codepage:65001 /utf8output $flavor /lib:$wpf $desktop @composition @renderer /target:winexe /platform:x64 /optimize+ /out:bin\ClearBar.exe /win32icon:ClearBar.ico /win32manifest:app.manifest App.cs @shared
     if($LASTEXITCODE){throw 'ClearBar build failed'}
     $native=@()
     if($TestXaml) {
@@ -39,7 +47,7 @@ try {
             '/reference:System.Runtime.dll,System.Runtime.WindowsRuntime.dll,System.Runtime.WindowsRuntime.UI.Xaml.dll,System.Runtime.InteropServices.WindowsRuntime.dll',
             'XamlAppearance.cs')
     }
-    & $csc /nologo /codepage:65001 /lib:$wpf $desktop /platform:x64 /out:Tests.exe @composition /reference:PresentationCore.dll,PresentationFramework.dll,System.Xaml.dll /resource:Panel.xaml,Panel.xaml Tests.cs Probe.cs Recovery.cs Engine.cs Segments.cs GapMaterial.cs TaskbarLayer.cs TaskbarGuard.cs /resource:bin\Languages.gz,Languages.gz Locale.cs Motion.cs Updates.cs @native
+    & $csc /nologo /codepage:65001 /utf8output /lib:$wpf $desktop /platform:x64 /out:Tests.exe @composition @renderer @shared Tests.cs @native
     if($LASTEXITCODE){throw 'Test build failed'}
     if($TestXaml) {
         & .\Tests.exe --candidate --native
@@ -47,6 +55,13 @@ try {
         & .\Tests.exe --candidate
     }
     if($LASTEXITCODE){throw 'Tests failed'}
+    if($TestDiagnostics){
+        if(!$renderer.Count){throw 'Diagnostics tests require the native desktop build'}
+        & $csc /nologo /codepage:65001 /utf8output /lib:$wpf $desktop /platform:x64 /out:obj\Fixture.exe @composition @shared native\Fixture.cs
+        if($LASTEXITCODE){throw 'Diagnostics fixture build failed'}
+        & .\obj\Fixture.exe
+        if($LASTEXITCODE){throw "Owned island diagnostics failed ($LASTEXITCODE)"}
+    }
     $candidate=Join-Path $PSScriptRoot 'bin\ClearBar.exe'
     if($CandidateOnly -or $Msix) {
         Get-FileHash -Algorithm SHA256 $candidate

@@ -636,6 +636,16 @@ class Tests
             var combo=(FrameworkElement)panel.FindName("Language");
             var news=(FrameworkElement)panel.FindName("News");
             complete&=combo.TranslatePoint(new Point(combo.ActualWidth,0),panel).X<=news.TranslatePoint(new Point(),panel).X;
+            var nativeLabel=(FrameworkElement)panel.FindName("NativeLabel");
+            var login=(FrameworkElement)panel.FindName("LoginLabel");
+            var quick=(FrameworkElement)panel.FindName("QuickLogin");
+            complete&=login.TranslatePoint(new Point(login.ActualWidth,0),panel).X<=quick.TranslatePoint(new Point(),panel).X;
+            var renderer=(System.Windows.Controls.TextBlock)panel.FindName("Renderer");
+            renderer.Text=Locale.Text("NativePending");
+            panel.Measure(new Size(464,double.PositiveInfinity));
+            panel.Arrange(new Rect(panel.DesiredSize));
+            panel.UpdateLayout();
+            complete&=nativeLabel.TranslatePoint(new Point(nativeLabel.ActualWidth,0),panel).X<=renderer.TranslatePoint(new Point(),panel).X;
             Assert(complete && right<=left && panel.DesiredSize.Height<=820,"UI "+Locale.Codes[index]+" height="+panel.DesiredSize.Height+" margin="+(left-right));
         }
         Assert(Locale.Detect("zh-MO")==2 && Locale.Detect("zh-Hant")==1 && Locale.Detect("fr-FR")==4,"locale fallback");
@@ -689,10 +699,214 @@ class Tests
         Assert(rejected,"reject preview");
     }
 
+    sealed class TestTransport : NativeTransport
+    {
+        internal uint Explorer=42;
+        internal int Receivers=2,Connects,Failures;
+        internal bool RejectSecond,HoldRestore;
+        internal Dictionary<IntPtr,int> Current=new Dictionary<IntPtr,int>();
+        internal override uint Shell { get { return Explorer; } }
+        internal override List<IntPtr> Bars(){return new List<IntPtr>{(IntPtr)1,(IntPtr)2};}
+        internal override IntPtr Receiver(IntPtr bar)
+        {
+            return (int)bar<=Receivers?(IntPtr)(Explorer*100+(int)bar):IntPtr.Zero;
+        }
+        internal override bool Send(IntPtr bar,IntPtr receiver,IntPtr client,int command)
+        {
+            if(receiver!=Receiver(bar)) throw new Exception("stale endpoint");
+            if(command==0)
+            {
+                if(HoldRestore) return false;
+                Current.Remove(bar);
+                return true;
+            }
+            Current[bar]=command;
+            return !(RejectSecond && bar==(IntPtr)2);
+        }
+        internal override void Report(int error){Failures++;}
+        internal override System.Threading.Tasks.Task<int> Connect()
+        {
+            Connects++;
+            return System.Threading.Tasks.Task.FromResult(unchecked((int)0x80070005));
+        }
+    }
+
+    static void CheckNative()
+    {
+        Engine.Decode(new[]{"98","76","1","0","de-DE","saved.gif","25","55","0"});
+        Assert(!Engine.NativePreferred,"legacy profile stays on compositor");
+        Engine.NativePreferred=true;
+        var settings=Engine.Encode(1,false);
+        Assert(settings.Length==10 && Engine.Decode(settings)==1 && Engine.NativePreferred && !Engine.RestartOnCrash &&
+            Engine.MediaPath=="saved.gif" && Engine.BarTransparency==76 && !Engine.Notifications,"renderer preference round trip");
+        settings[9]="true";
+        Engine.Decode(settings);
+        Assert(!Engine.NativePreferred,"malformed renderer preference stays off");
+        Assert(NativeTaskbar.Supports(0) && NativeTaskbar.Supports(1) && NativeTaskbar.Supports(2) &&
+            !NativeTaskbar.Supports(Engine.Split) && !NativeTaskbar.Supports(Engine.Motion),"split and media keep dedicated paths");
+        var api=new TestTransport();
+        var native=new NativeTaskbar(api);
+        var client=(IntPtr)7;
+        Assert(native.Apply(client,0,67)==NativeResult.Active && native.Count==2 && api.Connects==0,"two existing XAML sources");
+        Assert(native.Apply(client,1,67)==NativeResult.Active && api.Current[(IntPtr)1]==(2|(33<<8)) &&
+            api.Current[(IntPtr)2]==(2|(33<<8)),"same tint on both screens");
+        api.RejectSecond=true;
+        Assert(native.Apply(client,2,0)==NativeResult.Fallback && api.Current.Count==0 && !native.Active,
+            "partial native failure rolls back even a lost acknowledgement");
+        Assert(native.Apply(client,0,0)==NativeResult.Fallback && api.Failures==1,"no repeat attempts while blocked");
+        native.Retry();
+        api.HoldRestore=true;
+        Assert(native.Apply(client,2,0)==NativeResult.Restoring && native.Active,"do not start compositor during incomplete restore");
+        api.HoldRestore=false;
+        Assert(native.Apply(client,2,0)==NativeResult.Fallback && !native.Active && api.Current.Count==0,"complete pending restoration");
+        api.RejectSecond=false;
+        api.Explorer++;
+        Assert(native.Apply(client,2,0)==NativeResult.Active && native.Count==2,"new Explorer re-enables discovery");
+        api.Receivers=1;
+        api.Current.Remove((IntPtr)2);
+        Assert(native.Apply(client,0,0)==NativeResult.Waiting && !native.Active && api.Current.Count==0,
+            "lost screen releases other before retry");
+        api.Receivers=2;
+        Assert(native.Apply(client,0,0)==NativeResult.Active && native.Restore(client) && native.Restore(client) &&
+            api.Current.Count==0,"reconnect and idempotent disable");
+        api.Receivers=0;
+        api.Explorer++;
+        Assert(native.Apply(client,0,0)==NativeResult.Fallback && native.Apply(client,0,0)==NativeResult.Fallback &&
+            api.Connects==1 && !native.Active,"denied session falls back once");
+#if TASKBAR_XAML
+        string dir=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"obj","ClearBar-test-"+Guid.NewGuid().ToString("N"));
+        string path;
+        using(var stream=NativeTransport.OpenComponent(dir))
+        {
+            path=stream.Name;
+            Assert(stream.ReadByte()=='M' && stream.ReadByte()=='Z',"native resource materialized");
+        }
+        using(var stream=NativeTransport.OpenComponent(dir)) Assert(path==stream.Name,"reuse verified image");
+        File.WriteAllBytes(path,new byte[]{1,2,3});
+        bool rejected=false;
+        try {using(var stream=NativeTransport.OpenComponent(dir)){}}
+        catch(InvalidDataException){rejected=true;}
+        Assert(rejected,"do not use a modified component");
+        File.Delete(path);
+        Directory.Delete(Path.GetDirectoryName(path));
+        Directory.Delete(Path.Combine(dir,"Xaml"));
+        Directory.Delete(dir);
+#endif
+    }
+
+    // All writes in the ordinary login tests go to these in-memory fields.
+    sealed class FakeLogin : LoginStartup
+    {
+        internal string Run;
+        internal bool Registered,FailWrite,FailDelete,FailCreate,Unavailable;
+        internal int Writes;
+        internal override string ReadRun(){return Run;}
+        internal override bool ReadTask()
+        {
+            if(Unavailable) throw new UnauthorizedAccessException();
+            return Registered;
+        }
+        internal override void WriteRun(string old,string value)
+        {
+            if(FailWrite || old!=Run) throw new InvalidOperationException();
+            Writes++;
+            Run=value;
+        }
+        internal override void CreateTask()
+        {
+            if(FailCreate || Registered) throw new InvalidOperationException();
+            Writes++;
+            Registered=true;
+        }
+        internal override void DeleteTask()
+        {
+            if(FailDelete || !Registered) throw new InvalidOperationException();
+            Writes++;
+            Registered=false;
+        }
+        internal bool Refused(LoginMode mode)
+        {
+            try { Change(mode,false); return false; }
+            catch(InvalidOperationException) { return true; }
+        }
+    }
+
+    static void CheckLogin()
+    {
+        var desktop=new Desktop{Unavailable=true};
+        Assert(desktop.WaitForDesktop(50),"login waits for shell");
+        desktop.Unavailable=false;
+        desktop.XamlCount=1;
+        Assert(desktop.WaitForDesktop(9200) && !desktop.WaitForDesktop(10000),"bound cold login polling");
+        desktop.XamlCount=2;
+        Assert(!desktop.WaitForDesktop(220) && desktop.Writes==0,"early desktop ready without accent writes");
+        var login=new FakeLogin{Run=LoginStartup.Command};
+        login.Read();
+        Assert(login.Writes==0 && login.Mode==LoginMode.Normal,"reading settings preserves existing startup");
+        login.FailCreate=true;
+        Assert(login.Refused(LoginMode.Quick) && login.Run==LoginStartup.Command,"scheduler error preserves startup");
+        login.FailCreate=false;
+        login.FailWrite=true;
+        Assert(login.Refused(LoginMode.Quick) && !login.Registered && login.Run==LoginStartup.Command,
+            "roll back task on registry failure");
+        login.FailWrite=false;
+        login.Change(LoginMode.Quick,false);
+        login.Read();
+        Assert(login.Mode==LoginMode.Quick && login.Run==null && login.Registered,"quick login has one trigger");
+        login.FailDelete=true;
+        Assert(login.Refused(LoginMode.Normal) && login.Run==null && login.Registered,"roll back duplicate run entry");
+        login.FailDelete=false;
+        login.Change(LoginMode.Normal,false);
+        login.Read();
+        Assert(login.Run==LoginStartup.Command && !login.Registered,"return to ordinary login");
+        login.Change(LoginMode.Off,false);
+        login.Read();
+        Assert(login.Mode==LoginMode.Off && login.Run==null,"disable normal login");
+        login.Change(LoginMode.Quick,false);
+        login.Read();
+        login.Change(LoginMode.Off,false);
+        Assert(!login.Registered && login.Run==null,"disable quick login");
+        login=new FakeLogin{Run="\"D:\\Two words\\ClearBar.exe\" --login"};
+        login.Read();
+        Assert(login.Previous==@"D:\Two words\ClearBar.exe" && login.Refused(LoginMode.Quick) &&
+            login.Writes==0,"different copy needs confirmation");
+        login.Change(LoginMode.Quick,true);
+        Assert(login.Registered && login.Run==null,"explicit migration to current copy");
+        login=new FakeLogin{Unavailable=true,Run=LoginStartup.Command};
+        login.Read();
+        Assert(!login.Available && login.Refused(LoginMode.Quick) && login.Writes==0,"no quick login without scheduler");
+        login.Run="another program";
+        Assert(login.Refused(LoginMode.Off) && login.Writes==0,"concurrent change protected");
+        bool conflict=false;
+        try { login.Read(); } catch(InvalidDataException) { conflict=true; }
+        Assert(conflict && login.Writes==0,"foreign startup value protected");
+    }
+
+    // Build an in-memory definition through Windows COM. Never register, delete or run a task.
+    static void CheckScheduler()
+    {
+        var startup=new LoginStartup();
+        startup.Connect();
+        dynamic definition=startup.Definition();
+        Assert(startup.Matches(definition),"Windows scheduler recognizes own interactive definition");
+        dynamic settings=definition.Settings;
+        Assert(!settings.Hidden && !settings.DisallowStartIfOnBatteries && !settings.StopIfGoingOnBatteries &&
+            settings.ExecutionTimeLimit=="PT0S" && settings.MultipleInstances==2 &&
+            definition.Triggers[1].Delay=="PT0S","no login delay, battery restriction or execution time limit");
+        definition.Actions[1].Arguments="--invalid";
+        Assert(!startup.Matches(definition),"ignore modified task");
+    }
+
     /// <summary>验证偏好、外观及程序集。args 含 --candidate 时只检查构建候选文件，返回失败数。</summary>
     [STAThread]
     static int Main(string[] args)
     {
+        if(Array.IndexOf(args,"--scheduler")>=0)
+        {
+            try { CheckScheduler(); }
+            catch(Exception ex) { Console.WriteLine(ex);return 1; }
+            return failures;
+        }
 #if NATIVE_XAML
         if(Array.IndexOf(args,"--test-owner")>=0)
         {
@@ -749,6 +963,8 @@ class Tests
         Assert(!TaskbarGuard.ShouldRestart(TaskbarGuard.CrashExit,true,TimeSpan.FromSeconds(299),false),"crash loop blocked");
         Assert(TaskbarGuard.ShouldRestart(TaskbarGuard.CrashExit,true,TimeSpan.FromMinutes(5),false),"stable instance can recover again");
         CheckNewOptions();
+        CheckLogin();
+        CheckNative();
         CheckLanguages();
         CheckRecovery();
         CheckSegments();
@@ -766,14 +982,19 @@ class Tests
         }
         var app=Assembly.ReflectionOnlyLoadFrom(path);
         var resources=app.GetManifestResourceNames();
-        Assert(resources.Length==2 && Array.IndexOf(resources,"Panel.xaml")>=0 && Array.IndexOf(resources,"Languages.gz")>=0,"only panel and compressed languages embedded");
+        Assert(Array.IndexOf(resources,"Panel.xaml")>=0 && Array.IndexOf(resources,"Languages.gz")>=0,"panel and compressed languages embedded");
+#if TASKBAR_XAML
+        Assert(resources.Length==3 && Array.IndexOf(resources,"ClearBar.Xaml.dll")>=0,"fixed XAML extension embedded");
+#else
+        Assert(resources.Length==2 && !NativeTransport.Included,"no native component in composite-only builds");
+#endif
         Assert(app.GetName().Name=="ClearBar","assembly identity");
         Assert(app.GetName().Version.ToString()=="1.0.3.0","candidate version");
         Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261223.03","release product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||
-                item.Name=="PresentationFramework" || item.Name=="System" || item.Name=="System.Core" ||
+                item.Name=="PresentationFramework" || item.Name=="System" || item.Name=="System.Core" || item.Name=="Microsoft.CSharp" ||
                 item.Name=="System.Runtime.WindowsRuntime" || item.Name=="System.Numerics" ||
                 ((item.Name=="Windows.System" || item.Name=="Windows.UI") && item.ContentType==AssemblyContentType.WindowsRuntime) ||
                 item.Name=="UIAutomationClient" || item.Name=="UIAutomationTypes" ||

@@ -8,8 +8,6 @@
 // 2026/12/23 09:53:15  Xy9peng  使用独立本地偏好，直接构造窗口色值，不再加载外部渲染程序。
 using System;
 using System.IO;
-using Microsoft.Win32;
-using System.Windows.Forms;
 
 namespace ClearBar
 {
@@ -25,6 +23,8 @@ namespace ClearBar
         internal static string MediaPath="";
         internal static int Position=50,Scale=100;
         internal static bool Notifications;
+        // The tenth line is opt-in. Older profiles keep the existing compositor.
+        internal static bool NativePreferred;
         internal static readonly string NoticeState=Path.Combine(Root,"notifications.txt");
 
         /// <summary>从偏好 lines 的 index 行读取百分比。小于 minimum 或大于 100 时返回 fallback，不改动原值。</summary>
@@ -33,18 +33,6 @@ namespace ClearBar
             int value;
             return lines.Length>index && int.TryParse(lines[index],out value) && value>=minimum && value<=100?value:fallback;
         }
-#if !MSIX
-        const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
-        static string Command {get{return "\""+Application.ExecutablePath+"\" --login";}}
-        public static bool AutoStart {
-            get {using(var k=Registry.CurrentUser.OpenSubKey(RunKey)) return k!=null && (string)k.GetValue("ClearBar")==Command;}
-            set {using(var k=Registry.CurrentUser.CreateSubKey(RunKey)) {
-                if(value) k.SetValue("ClearBar",Command);
-                else if((string)k.GetValue("ClearBar")==Command) k.DeleteValue("ClearBar",false);
-            }}
-        }
-
-#endif
         /// <summary>校验 lines 中的透明度、样式和重启开关，更新偏好并返回样式索引。旧版没有第四行时保留自动重启。</summary>
         internal static int Decode(string[] lines)
         {
@@ -55,6 +43,7 @@ namespace ClearBar
             Position=Percent(lines,6,0,50);
             Scale=Percent(lines,7,5,100);
             Notifications=lines.Length<9 || lines[8]=="1";
+            NativePreferred=lines.Length>=10 && lines[9]=="1";
             PanelTransparency=55;
             BarTransparency=60;
             if(lines.Length>=2 && int.TryParse(lines[0],out panel) && int.TryParse(lines[1],out bar)
@@ -79,9 +68,15 @@ namespace ClearBar
         /// <summary>保存样式索引 i、透明度和重启设置 restartOnCrash。写入成功后更新内存，不改变登录设置，无返回值。</summary>
         public static void Save(int i,bool restartOnCrash)
         {
-            WriteSettings(Preferences,new[]{PanelTransparency.ToString(),BarTransparency.ToString(),i.ToString(),restartOnCrash?"1":"0",
-                Locale.Codes[Locale.Index],MediaPath,Position.ToString(),Scale.ToString(),Notifications?"1":"0"});
+            WriteSettings(Preferences,Encode(i,restartOnCrash));
             RestartOnCrash=restartOnCrash;
+        }
+
+        internal static string[] Encode(int i,bool restartOnCrash)
+        {
+            return new[]{PanelTransparency.ToString(),BarTransparency.ToString(),i.ToString(),restartOnCrash?"1":"0",
+                Locale.Codes[Locale.Index],MediaPath,Position.ToString(),Scale.ToString(),Notifications?"1":"0",
+                NativePreferred?"1":"0"};
         }
 
         /// <summary>在澄栏目录内原子写入 path 的各行 lines。写入失败清理本次临时文件，无返回值。</summary>

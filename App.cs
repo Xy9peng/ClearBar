@@ -50,13 +50,20 @@ namespace ClearBar {
         readonly System.Windows.Shapes.Rectangle strip;
         readonly Canvas island,previewApps,previewTray;
         readonly StackPanel barOptions;
-        readonly CheckBox login;
+        readonly Stopwatch launch;
+        readonly bool atLogin;
+        readonly DispatcherTimer desktopWait=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(200)};
+        bool waitingForDesktop;
         readonly EventWaitHandle signal;
         readonly Recovery recovery=new Recovery(new Probe());
         readonly Segments segments=new Segments();
         readonly GapMaterial gaps=new GapMaterial();
         readonly TaskbarGuard guard=new TaskbarGuard();
         readonly TaskbarLayer whole;
+        readonly NativeTaskbar native=new NativeTaskbar(new NativeTransport());
+        readonly TextBlock renderer;
+        bool usingFallback;
+        IntPtr Controller { get { return new WindowInteropHelper(this).Handle; } }
         bool scanning,preparing,readyLogged;
         bool refreshLayout=true;
         int generation;
@@ -82,10 +89,13 @@ namespace ClearBar {
         [DllImport("user32.dll")]
         static extern IntPtr SendMessage(IntPtr h,uint msg,IntPtr kind,IntPtr image);
 
-        /// <summary>以单实例事件 show 和上次样式 initialStyle 初始化窗口、托盘与计时器，无返回值。</summary>
-        public App(EventWaitHandle show,int initialStyle)
+        /// <summary>初始化面板与托盘。登录时从主入口起计时，有限等待任务栏内容层。</summary>
+        public App(EventWaitHandle show,int initialStyle,bool atLogin,Stopwatch clock)
         {
             signal=show;
+            launch=clock;
+            this.atLogin=atLogin;
+            waitingForDesktop=atLogin;
             whole=new TaskbarLayer(guard,OnFrameLost);
             Title="澄栏  ClearBar";
             Icon=Imaging.CreateBitmapSourceFromHIcon(icon.Handle,Int32Rect.Empty,System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
@@ -103,7 +113,7 @@ namespace ClearBar {
                 panel=(Grid)XamlReader.Load(stream);
             Content=panel;
             panel.MaxHeight=820;
-            double scale=Math.Min(1,(SystemParameters.WorkArea.Height-30)/810);
+            double scale=Math.Min(1,(SystemParameters.WorkArea.Height-30)/820);
             if(scale<1) panel.LayoutTransform=new ScaleTransform(scale,scale);
             ((Image)panel.FindName("Logo")).Source=Icon;
             ((Grid)panel.FindName("Header")).MouseLeftButtonDown+=delegate(object s,System.Windows.Input.MouseButtonEventArgs e)
@@ -140,6 +150,7 @@ namespace ClearBar {
             };
             status=(TextBlock)panel.FindName("Status");
             detail=(TextBlock)panel.FindName("Detail");
+            renderer=(TextBlock)panel.FindName("Renderer");
             panelValue=(TextBlock)panel.FindName("PanelValue");
             barValue=(TextBlock)panel.FindName("BarValue");
             style=initialStyle;
@@ -178,7 +189,7 @@ namespace ClearBar {
                 gaps.SetColor(Engine.ColorValue(style));
                 // 先更新视觉反馈和窗口颜色，延时只影响偏好保存。
                 DelaySave();
-                if(!allXaml && !applyTimer.IsEnabled)
+                if((!allXaml || native.Active) && !applyTimer.IsEnabled)
                 {
                     // 连续拖动只处理当前帧的最终值。已知全是独立背景时省去重复跨窗口查询。
                     applyTimer.Interval=TimeSpan.FromMilliseconds(16);
@@ -187,6 +198,30 @@ namespace ClearBar {
             };
             applyTimer.Tick+=delegate{Try(Check);};
             saveTimer.Tick+=delegate{Try(SaveChanges);};
+            var nativeOption=(CheckBox)panel.FindName("Native");
+            if(!NativeTransport.Included)
+            {
+                ((Grid)panel.FindName("NativeRow")).Visibility=Visibility.Collapsed;
+                ((Border)panel.FindName("NativeDivider")).Visibility=Visibility.Collapsed;
+            }
+            nativeOption.IsChecked=Engine.NativePreferred;
+            nativeOption.Click+=delegate
+            {
+                bool previous=Engine.NativePreferred;
+                Engine.NativePreferred=nativeOption.IsChecked==true;
+                try { SaveChanges(); }
+                catch(Exception error)
+                {
+                    nativeOption.IsChecked=Engine.NativePreferred=previous;
+                    TaskbarGuard.Log("renderer settings",error);
+                    MessageBox.Show(this,Locale.Text("Error"),"ClearBar");
+                    return;
+                }
+                generation++;
+                native.Retry();
+                usingFallback=false;
+                Try(Check);
+            };
             var restart=(CheckBox)panel.FindName("RestartOnCrash");
             restart.IsChecked=Engine.RestartOnCrash;
             restart.Click+=delegate
@@ -195,18 +230,12 @@ namespace ClearBar {
                 Try(delegate{Engine.Save(style,restart.IsChecked==true);});
                 restart.IsChecked=Engine.RestartOnCrash;
             };
-            login=(CheckBox)panel.FindName("Login");
 #if MSIX
             // 包内程序路径会随更新变化，测试包不访问便携版的启动项。
             ((Grid)panel.FindName("LoginRow")).Visibility=Visibility.Collapsed;
             ((Border)panel.FindName("LoginDivider")).Visibility=Visibility.Collapsed;
 #else
-            login.IsChecked=Engine.AutoStart;
-            login.Click+=delegate
-            {
-                Try(delegate{Engine.AutoStart=login.IsChecked==true;});
-                login.IsChecked=Engine.AutoStart;
-            };
+            SetupLogin(panel);
 #endif
             ((Button)panel.FindName("Refresh")).Click+=Reapply;
             ((Button)panel.FindName("Quit")).Click+=delegate{Quit();};
@@ -265,15 +294,79 @@ namespace ClearBar {
             timer.Tick+=delegate{
                 if(signal.WaitOne(0))Reveal();
                 if(Engine.Notifications && !checking && --nextCheck<=0){CheckNews(false);}
-                if(--untilCheck<=0)
+                if(!desktopWait.IsEnabled && --untilCheck<=0)
                 {
                     Try(Check);
                 }
             };
+            desktopWait.Tick+=delegate{desktopWait.Stop();Try(Check);};
             // 首次异步扫描在 WPF 消息循环开始后发起，保证续体在界面线程执行。
             Dispatcher.BeginInvoke(new Action(delegate{Try(Check);}));
             timer.Start();
         }
+
+#if !MSIX
+        CheckBox login,quickLogin;
+        LoginStartup startup;
+        bool loginBusy,changingLogin,quitAfterLogin;
+
+        void SetupLogin(Grid panel)
+        {
+            login=(CheckBox)panel.FindName("Login");
+            quickLogin=(CheckBox)panel.FindName("QuickLogin");
+            login.IsEnabled=quickLogin.IsEnabled=false;
+            IsVisibleChanged+=delegate { if(IsVisible) UpdateLogin(null); };
+            login.Click+=delegate { UpdateLogin(login.IsChecked==true?LoginMode.Normal:LoginMode.Off); };
+            quickLogin.Click+=delegate { UpdateLogin(quickLogin.IsChecked==true?LoginMode.Quick:LoginMode.Normal); };
+        }
+
+        // Never register at startup or while refreshing the panel. Recheck both entries
+        // after a click and keep scheduler RPC off the taskbar heartbeat thread.
+        async void UpdateLogin(LoginMode? requested)
+        {
+            if(loginBusy || quitting) return;
+            loginBusy=true;
+            login.IsEnabled=quickLogin.IsEnabled=false;
+            try
+            {
+                if(requested.HasValue && startup!=null)
+                {
+                    bool migrate=startup.Previous!=null;
+                    string prompt=Locale.Text("MoveLogin")+"\n\n"+startup.Previous+"\n→ "+Forms.Application.ExecutablePath;
+                    if(!migrate || MessageBox.Show(this,prompt,"ClearBar",MessageBoxButton.YesNo,
+                        MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)
+                    {
+                        changingLogin=true;
+                        try { await Task.Run(()=>startup.Change(requested.Value,migrate)); }
+                        catch(Exception ex)
+                        {
+                            TaskbarGuard.Log("login change",ex);
+                            if(!quitting) MessageBox.Show(this,Locale.Text("LoginError"),"ClearBar");
+                        }
+                        finally { changingLogin=false; }
+                        if(quitAfterLogin){Quit();return;}
+                    }
+                }
+                var current=new LoginStartup();
+                await Task.Run(()=>current.Read());
+                startup=current;
+                login.IsChecked=current.Mode!=LoginMode.Off;
+                quickLogin.IsChecked=current.Mode==LoginMode.Quick;
+                login.IsEnabled=true;
+                quickLogin.IsEnabled=current.Available;
+                login.SetResourceReference(ToolTipProperty,"CBLogin");
+                quickLogin.SetResourceReference(ToolTipProperty,current.Available?"CBQuickHint":"CBLoginError");
+            }
+            catch(Exception ex)
+            {
+                TaskbarGuard.Log("login query",ex);
+                login.IsChecked=quickLogin.IsChecked=null;
+                login.SetResourceReference(ToolTipProperty,"CBLoginError");
+                quickLogin.SetResourceReference(ToolTipProperty,"CBLoginError");
+            }
+            finally { loginBusy=false; }
+        }
+#endif
 
         Button news;
         Updates latest;
@@ -542,6 +635,9 @@ namespace ClearBar {
             {
                 generation++;
                 pointerTimer.Stop();
+                native.Restore(hwnd);
+                native.Retry();
+                usingFallback=false;
                 gaps.Dispose();
                 whole.Stop();
                 refreshLayout=true;
@@ -633,8 +729,27 @@ namespace ClearBar {
             if(ok && !readyLogged)
             {
                 readyLogged=true;
-                TaskbarGuard.Log("ready "+text+" "+more+" tray="+tray.Visible+" guard="+guard.Alive);
+                TaskbarGuard.Log("ready "+text+" "+more+" tray="+tray.Visible+" guard="+guard.Alive+
+                    " elapsedMs="+launch.ElapsedMilliseconds+(atLogin?LoginShellAge():""));
             }
+        }
+
+        // A timestamp for comparison with startup logs. Shell process creation is only
+        // an approximation of the moment the desktop became visible.
+        static string LoginShellAge()
+        {
+            try
+            {
+                var probe=new Probe();
+                var bars=probe.Read();
+                if(bars.Count!=0)
+                {
+                    using(var shell=Process.GetProcessById((int)probe.Owner(bars[0])))
+                        return " shellAgeMs="+(long)(DateTime.UtcNow-shell.StartTime.ToUniversalTime()).TotalMilliseconds;
+                }
+            }
+            catch(Exception) { /* Timing is optional, even when the desktop is replaced. */ }
+            return "";
         }
         /// <summary>前景帧中断时撤销材质，并通知用户系统外观已接管。无参数和返回值。</summary>
         void OnFrameLost()
@@ -755,7 +870,8 @@ namespace ClearBar {
                     Set(Locale.Text("Motion"),Locale.Text(gaps.MediaFailed?"MediaError":"Missing"),false);
                     return;
                 }
-                Set(Locale.Text(Engine.Modes[style]),total+" / "+total+" "+Locale.Text("FullInfo"),true);
+                Set(Locale.Text(Engine.Modes[style]),total+" / "+total+" "+
+                    Locale.Text(usingFallback?"NativeFallback":"FullInfo"),true);
             }
             catch(Exception ex)
             {
@@ -783,12 +899,60 @@ namespace ClearBar {
         /// <summary>从面板或托盘重新检测布局。sender 为命令来源，e 为事件参数。手动操作才重试失败媒体，无返回值。</summary>
         void Reapply(object sender,EventArgs e)
         {
+            native.Retry();
+            usingFallback=false;
             refreshLayout=true;
             if(gaps.MediaFailed)
             {
                 gaps.StopMedia();
             }
             Try(Check);
+        }
+
+        // Stop the compositor before the native renderer can take over. On failure the
+        // fallback stays active until a manual retry or a desktop change.
+        bool CheckNative()
+        {
+            bool wanted=NativeTransport.Included && Engine.NativePreferred && NativeTaskbar.Supports(style);
+            if(!wanted) usingFallback=false;
+            if(!wanted || usingFallback)
+            {
+                if(native.Restore(Controller))
+                {
+                    renderer.Text=Locale.Text(style==Engine.Split?"Split":"Composite");
+                    return false;
+                }
+                renderer.Text=Locale.Text("Retry");
+                Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
+                return true;
+            }
+            pointerTimer.Stop();
+            if(whole.Areas.Count!=0) gaps.Dispose();
+            int failed;
+            segments.Update(null,out failed);
+            if(!whole.Stop() || failed!=0 || recovery.Restore()!=0 || !guard.EnsureMonitor())
+            {
+                native.Restore(Controller);
+                renderer.Text=Locale.Text("Retry");
+                Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
+                return true;
+            }
+            var result=native.Apply(Controller,style,Engine.BarTransparency);
+            if(result==NativeResult.Active)
+            {
+                renderer.Text="XAML";
+                Set(Locale.Text(Engine.Modes[style]),native.Count+" / "+native.Count+" "+Locale.Text("NativeActive"),true);
+                return true;
+            }
+            if(result==NativeResult.Fallback)
+            {
+                renderer.Text=Locale.Text("Composite");
+                usingFallback=true;
+                return false;
+            }
+            renderer.Text=Locale.Text(result==NativeResult.Waiting?"NativePending":"Retry");
+            Set(Locale.Text("Wait"),Locale.Text(result==NativeResult.Waiting?"NativePending":"Restore"),false);
+            return true;
         }
 
         /// <summary>检查系统任务栏可用性，更新每屏外观和面板提示。无参数和返回值。</summary>
@@ -800,6 +964,18 @@ namespace ClearBar {
                 return;
             }
             untilCheck=1;
+            if(waitingForDesktop)
+            {
+                if(new Probe().WaitForDesktop(launch.ElapsedMilliseconds))
+                {
+                    desktopWait.Start();
+                    return;
+                }
+                desktopWait.Stop();
+                waitingForDesktop=false;
+                TaskbarGuard.Log("login probe elapsedMs="+launch.ElapsedMilliseconds);
+            }
+            if(CheckNative()) return;
             if(style==Engine.Split)
             {
                 if(recovery.Restore()!=0)
@@ -963,7 +1139,14 @@ namespace ClearBar {
             view.ShowDialog();
         }
 
-        void Quit(){quitting=true;Close();}
+        void Quit()
+        {
+#if !MSIX
+            if(changingLogin){quitAfterLogin=true;return;}
+#endif
+            quitting=true;
+            Close();
+        }
 
         /// <summary>参数 e 指示是否取消关闭。普通关闭收起面板，退出时清理本进程的资源，无返回值。</summary>
         protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
@@ -978,6 +1161,7 @@ namespace ClearBar {
             guard.BeginExit();
             TaskbarGuard.Log(ending?"session ending":"user exit");
             timer.Stop();
+            desktopWait.Stop();
             pointerTimer.Stop();
             applyTimer.Stop();
             gaps.Dispose();
@@ -989,9 +1173,10 @@ namespace ClearBar {
             while(true)
             {
                 int failed;
+                bool released=native.Restore(Controller);
                 segments.Update(null,out failed);
                 bool restored=whole.Stop();
-                if(recovery.Restore()+failed==0 && restored)
+                if(recovery.Restore()+failed==0 && restored && released)
                 {
                     guard.CloseMonitor();
                     break;
@@ -1024,13 +1209,15 @@ namespace ClearBar {
                 return;
             }
             bool restarting=args.Length==1 && args[0]=="--recover";
+            bool atLogin=args.Length>0 && args[0]=="--login";
+            var clock=Stopwatch.StartNew();
             Forms.Application.EnableVisualStyles();
             bool first;
             using(var show=new EventWaitHandle(false,EventResetMode.AutoReset,TaskbarGuard.SignalName,out first))
             {
                 if(!first)
                 {
-                    if(!restarting)
+                    if(!restarting && !atLogin)
                     {
                         show.Set();
                     }
@@ -1041,7 +1228,7 @@ namespace ClearBar {
                 {
                     TaskbarGuard.Log("unhandled",e.ExceptionObject as Exception);
                 };
-                TaskbarGuard.Log(restarting?"recovered startup":"startup");
+                TaskbarGuard.Log(restarting?"recovered startup":atLogin?"startup login":"startup");
                 try
                 {
                     int initialStyle=Engine.ReadStyle();
@@ -1051,11 +1238,11 @@ namespace ClearBar {
                         return;
                     }
                     var application=new Application();
-                    app=new App(show,initialStyle);
+                    app=new App(show,initialStyle,atLogin,clock);
                     app.guard.Restarted=restarting;
                     application.MainWindow=app;
                     application.SessionEnding+=delegate{app.ending=true;app.quitting=true;};
-                    if(restarting || (args.Length>0 && args[0]=="--login"))
+                    if(restarting || atLogin)
                     {
                         new WindowInteropHelper(app).EnsureHandle();
                     }

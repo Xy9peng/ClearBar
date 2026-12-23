@@ -269,12 +269,32 @@
         </Border>
         <Border Background="#D6FFFFFF" BorderThickness="1" BorderBrush="#AAFFFFFF" CornerRadius="20" Margin="0,10,0,0" Padding="18,0,16,0">
             <StackPanel>
+                <Grid Height="43" x:Name="NativeRow" ToolTip="{DynamicResource CBNativeHint}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE7F4;" Foreground="#0379F0" FontSize="17" Margin="0,2,9,0"/>
+                        <TextBlock Text="{DynamicResource CBNativeLabel}" x:Name="NativeLabel"/>
+                    </StackPanel>
+                    <TextBlock Grid.Column="1" x:Name="Renderer" Text="{DynamicResource CBComposite}" FontSize="12" Foreground="#48627B" Margin="8,0,10,0" VerticalAlignment="Center"/>
+                    <CheckBox Grid.Column="2" x:Name="Native" AutomationProperties.Name="{DynamicResource CBNativeLabel}" VerticalAlignment="Center" Cursor="Hand" Template="{StaticResource Switch}"/>
+                </Grid>
+                <Border x:Name="NativeDivider" Height="1" Background="#182B4966"/>
                 <Grid Height="43" x:Name="LoginRow">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE7E8;" Foreground="#0379F0" FontSize="17" Margin="0,2,9,0"/>
-                        <TextBlock Text="{DynamicResource CBLogin}"/>
+                        <TextBlock x:Name="LoginLabel" Text="{DynamicResource CBLogin}"/>
                     </StackPanel>
-                    <CheckBox x:Name="Login" AutomationProperties.Name="{DynamicResource CBLogin}" HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand" Template="{StaticResource Switch}" ToolTip="{DynamicResource CBLogin}"/>
+                    <CheckBox Grid.Column="1" x:Name="QuickLogin" Content="{DynamicResource CBQuickLogin}" FontSize="12" Foreground="#375978" VerticalAlignment="Center" Cursor="Hand" Margin="6,0,12,0" ToolTip="{DynamicResource CBQuickHint}"/>
+                    <CheckBox Grid.Column="2" x:Name="Login" AutomationProperties.Name="{DynamicResource CBLogin}" HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand" Template="{StaticResource Switch}" ToolTip="{DynamicResource CBLogin}"/>
                 </Grid>
                 <Border x:Name="LoginDivider" Height="1" Background="#182B4966"/>
                 <Grid Height="43">
