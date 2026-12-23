@@ -1,3 +1,4 @@
+// 2026/12/23 14:59:28  Xy9peng  分别核对内部构建号和面向用户的完整版本号。
 // 2026/12/23 14:11:47  Xy9peng  验证分段首帧、恢复记录兼容性及保护进程归属。
 // 2026/12/23 12:50:48  Xy9peng  核对独立整条版本和系统引用。
 // 2026/12/23 12:02:00  Xy9peng  验证内容窗口、父窗口和两种原始区域的独立恢复。
@@ -654,7 +655,8 @@ class Tests
         var resources=app.GetManifestResourceNames();
         Assert(resources.Length==1 && resources[0]=="Panel.xaml","only panel embedded");
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.6.1.0","candidate version");
+        Assert(app.GetName().Version.ToString()=="1.0.1.0","candidate version");
+        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261223.01","release product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||

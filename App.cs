@@ -1,3 +1,4 @@
+// 2026/12/23 14:59:28  Xy9peng  首发使用完整日期产品版本，程序集与 MSIX 单独使用数字构建号。
 // 2026/12/23 14:21:52  Xy9peng  分段交接先撤下自有材质，两端由 Windows 直接绘制，预览只表示保留范围。
 // 2026/12/23 14:07:57  Xy9peng  保护实例随应用复用，分段和整条显示先完成目标画面，再交接原生区域。
 // 2026/12/23 13:03:18  Xy9peng  修复跨屏点击只激活无边框面板、未解除最小化的情况。
@@ -25,7 +26,8 @@ using Forms=System.Windows.Forms;
 
 [assembly: AssemblyTitle("澄栏 ClearBar")]
 [assembly: AssemblyProduct("ClearBar")]
-[assembly: AssemblyVersion("1.6.1.0")]
+[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyInformationalVersion("1.0.20261223.01")]
 [assembly: AssemblyCompany("Xy9peng")]
 
 namespace ClearBar {
@@ -619,7 +621,7 @@ namespace ClearBar {
 
         void Reveal(){Show();WindowState=WindowState.Normal;Activate();}
         void About(){
-            MessageBox.Show(this,"澄栏 ClearBar   1.6.1   ·   Windows 11 x64\n\n© 2026 Xy9peng   ·   MITNC-1.0\n\n只在内存中处理任务栏前景，点击交给系统。\n实景试色只展示澄栏窗口的材质。\n关闭面板后在托盘运行。\n项目主页  github.com/Xy9peng/ClearBar","关于澄栏");
+            MessageBox.Show(this,"澄栏 ClearBar   "+Forms.Application.ProductVersion+"   ·   Windows 11 x64\n\n© 2026 Xy9peng   ·   MITNC-1.0\n\n只在内存中处理任务栏前景，点击交给系统。\n实景试色只展示澄栏窗口的材质。\n关闭面板后在托盘运行。\n项目主页  github.com/Xy9peng/ClearBar","关于澄栏");
         }
         void Quit(){quitting=true;Close();}
 
