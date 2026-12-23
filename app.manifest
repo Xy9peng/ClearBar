@@ -1,6 +1,18 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- 2026/12/23 12:50:48  Xy9peng  整条透明独立版。 -->
+<!-- 2026/12/23 12:01:10  Xy9peng  自主局部材质版本。 -->
+<!-- 2026/12/23 10:33:11  Xy9peng  分段透明开发版。 -->
+<!-- 2026/12/23 10:16:45  Xy9peng  实景试色开发版。 -->
+<!-- 2026/12/23 09:24:08  Xy9peng  同步澄栏版本号。 -->
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity version="1.0.0.0" name="Xy9peng.ClearBar" type="win32" processorArchitecture="amd64"/>
+  <assemblyIdentity version="1.6.0.0" name="Xy9peng.ClearBar" type="win32" processorArchitecture="amd64"/>
+  <!-- 2026/12/23 12:18:51  Xy9peng  与测试机及 MSIX 最高验证版本一致，允许桌面原生 XAML 测试。 -->
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+      <maxversiontested Id="10.0.26100.0"/>
+    </application>
+  </compatibility>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="false"/></requestedPrivileges></security></trustInfo>
   <application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings><dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true</dpiAware></windowsSettings></application>
 </assembly>

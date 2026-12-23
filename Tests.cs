@@ -1,28 +1,640 @@
+// 2026/12/23 12:50:48  Xy9peng  核对独立整条版本和系统引用。
+// 2026/12/23 12:02:00  Xy9peng  验证内容窗口、父窗口和两种原始区域的独立恢复。
+// 2026/12/23 11:19:57  Xy9peng  可选原生 XAML 控件与控制进程中断测试。
+// 2026/12/23 10:49:04  Xy9peng  构建时检查候选文件，单独运行时优先检查已发布的程序。
+// 2026/12/23 10:33:11  Xy9peng  验证分段边界、实机双屏布局、控件移动和缺失保护。
+// 2026/12/23 10:18:56  Xy9peng  验证双屏外观、重建、外部变更和失败恢复。
+// 2026/12/23 09:53:15  Xy9peng  独立构建检查，不访问用户配置，不改任务栏。
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Windows;
 using ClearBar;
-class Tests {
-    static int failures, sent;
-    static void Assert(bool b,string test){Console.WriteLine((b?"OK ":"FAIL ")+test);if(!b)failures++;}
-    static bool Send(Probe p){sent++;return true;}
-    static int Main(){
-        var s=new Probe{Explorer=1,Engine=5,Islands=1,Version="2026.4.0.0"};
-        var r=new Recovery();
-        for(int i=0;i<20;i++)r.Tick(s,i,Send);
-        Assert(sent==0,"wait for taskbar");
-        s.Ready=true;r.Tick(s,20,Send);r.Tick(s,27,Send);Assert(sent==0,"debounce");
-        s.Explorer=2;r.Tick(s,28,Send);Assert(sent==0,"Explorer changed");
-        r.Tick(s,36,Send);Assert(sent==1,"first refresh");
-        r.Tick(s,44,Send);Assert(sent==1,"cooldown");
-        s.Tap=true;r.Tick(s,47,Send);Assert(r.Done && r.Success,"recovery");
-        r=new Recovery();s.Tap=false;sent=0;
-        for(int i=0;i<150;i++)r.Tick(s,i,Send);
-        Assert(sent==3 && r.Done && !r.Success,"retry limit");
-        r=new Recovery();s.Islands=2;s.Hooks=true;r.Tick(s,0,Send);Assert(r.Success && sent==3,"mixed shell");
-        r=new Recovery();s.Version="other";r.Tick(s,0,Send);Assert(!r.Success && r.Done,"unknown version");
-        Assert(Engine.Config(0).Contains("#00000000") && Engine.Config(1).Contains("acrylic") && Engine.Config(2).Contains("opaque"),"styles");
-        Engine.Unpack("test-unpack");
-        Assert(File.Exists(@"test-unpack\TranslucentTB.exe") && File.Exists(@"test-unpack\ExplorerTAP.dll"),"verified portable package");
+#if NATIVE_XAML
+using NativeBrush=Windows.UI.Xaml.Media.SolidColorBrush;
+using NativeRectangle=Windows.UI.Xaml.Shapes.Rectangle;
+#endif
+
+class Tests
+{
+    static int failures;
+
+    /// <summary>核对条件 ok，打印名称 title 并累计失败数。无返回值。</summary>
+    static void Assert(bool ok,string title)
+    {
+        Console.WriteLine((ok?"OK ":"FAIL ")+title);
+        if(!ok)
+        {
+            failures++;
+        }
+    }
+
+    sealed class Desktop : Probe
+    {
+        internal uint OwnerId=8;
+        internal bool Unavailable,Unreadable,IgnoreWrite;
+        internal int XamlCount,Writes;
+        internal Accent[] Colors={new Accent{Mode=3},new Accent{Mode=1,Flags=7}};
+
+        /// <summary>返回本轮可枚举的测试窗口。无参数和副作用。</summary>
+        internal override List<IntPtr> Read()
+        {
+            return Unavailable?new List<IntPtr>():new List<IntPtr>{(IntPtr)1,(IntPtr)2};
+        }
+
+        /// <summary>返回测试窗口 window 的桌面进程编号，不访问系统。</summary>
+        internal override uint Owner(IntPtr window)
+        {
+            return OwnerId;
+        }
+
+        /// <summary>按测试窗口 window 编号判断是否为独立背景，无副作用。</summary>
+        internal override bool HasXaml(IntPtr window)
+        {
+            return window.ToInt32()<=XamlCount;
+        }
+
+        /// <summary>按 write 方向交换测试窗口 window 的色值 value，累计写入次数，返回模拟调用结果。</summary>
+        internal override bool Access(IntPtr window,ref Accent value,bool write)
+        {
+            int index=window.ToInt32()-1;
+            if(!write)
+            {
+                value=Colors[index];
+                return !Unreadable;
+            }
+            Writes++;
+            if(!IgnoreWrite)
+            {
+                Colors[index]=value;
+            }
+            return true;
+        }
+    }
+
+    /// <summary>模拟双屏生命周期，累计断言结果。无参数和返回值。</summary>
+    static void CheckRecovery()
+    {
+        int total,xaml;
+        var desktop=new Desktop{XamlCount=2};
+        var recovery=new Recovery(desktop);
+        var original=(Accent[])desktop.Colors.Clone();
+        Assert(recovery.Apply(0,out total,out xaml)==0 && total==2 && xaml==2 && desktop.Writes==0,"XAML untouched");
+        desktop.XamlCount=1;
+        desktop.Unreadable=true;
+        Assert(recovery.Apply(0,out total,out xaml)==0 && desktop.Writes==0,"no write without snapshot");
+        desktop.Unreadable=false;
+        Assert(recovery.Apply(0,out total,out xaml)==1 && xaml==1 && desktop.Writes==1,"mixed desktop");
+        desktop.XamlCount=0;
+        Assert(recovery.Apply(0,out total,out xaml)==2 && desktop.Writes==2,"skip identical requests");
+        Engine.BarTransparency=5;
+        recovery.Apply(1,out total,out xaml);
+        Engine.BarTransparency=90;
+        Assert(recovery.Apply(1,out total,out xaml)==2 && desktop.Colors[0].Color==0x1A4D3521 && desktop.Colors[0].Equals(desktop.Colors[1]),"latest tint on both screens");
+        recovery.Apply(2,out total,out xaml);
+        desktop.Unavailable=true;
+        Assert(recovery.Restore()==2,"enumeration gap retains originals");
+        desktop.Unavailable=false;
+        desktop.IgnoreWrite=true;
+        Assert(recovery.Restore()==2,"restore requires readback");
+        desktop.IgnoreWrite=false;
+        Assert(recovery.Restore()==0 && original[0].Equals(desktop.Colors[0]) && original[1].Equals(desktop.Colors[1]),"retry restores each original");
+        recovery.Apply(0,out total,out xaml);
+        desktop.Colors[0]=new Accent{Mode=5};
+        Assert(recovery.Restore()==0 && desktop.Colors[0].Mode==5,"respect external change");
+        recovery.Apply(2,out total,out xaml);
+        desktop.OwnerId++;
+        int writes=desktop.Writes;
+        Assert(recovery.Restore()==0 && desktop.Writes==writes,"never restore a recycled handle");
+        desktop.IgnoreWrite=true;
+        Assert(recovery.Apply(0,out total,out xaml)==0,"write success alone is insufficient");
+    }
+
+    /// <summary>按本机主副屏物理尺寸模拟控件位置，检查裁剪边界。无参数和返回值。</summary>
+    static void CheckSegments()
+    {
+        IntPtr window;
+        var previous=Segments.Decode("42 8 3072 72 974 1797",out window);
+        Assert(previous!=null && window.ToInt64()==42 && previous.Owner==8 && previous.Start==974,"resume previous shape");
+        Assert(Segments.Decode("42 8 3072 72 10 1797",out window)==null,"reject cut over start button");
+        Assert(Segments.Decode("42 8 3072 72 974 4000",out window)==null,"reject cut beyond tray");
+        Assert(Segments.Decode("42 8 3072 72 974 -2147483648",out window)==null,"reject inverted range before subtraction");
+        Assert(Segments.Decode("invalid",out window)==null,"ignore broken recovery record");
+        Assert(Segments.Decode("42 0 3072 72 974 1797",out window)==null,"reject unknown owner");
+        var main=new Segments.Layout{Width=3072,Height=72};
+        main.Add("Taskbar.TaskbarFrameAutomationPeer",new Rect(0,0,3072,72));
+        main.Add("Windows.UI.Input.InputSite.WindowClass",new Rect(0,0,2048,48));
+        main.Add("Taskbar.TaskListButtonAutomationPeer",new Rect(836,0,66,72));
+        Assert(!main.FindGap(),"missing tray blocks clipping");
+        main.Add("TrayNotifyWnd",new Rect(2607,0,465,72));
+        main.Add("ArgusTaskbarMonitor",new Rect(1869,0,732,72));
+        Assert(main.FindGap() && main.Start==974 && main.End==1797,"keep monitor and tray at 150 percent");
+        main.Add("Taskbar.TaskListButtonAutomationPeer",new Rect(902,0,66,72));
+        Assert(main.FindGap() && main.Start==1040,"new app shifts left edge");
+        main.Add("custom",new Rect(940,0,920,72));
+        Assert(!main.FindGap(),"overlapping controls block clipping");
+        var second=new Segments.Layout{Width=1920,Height=48};
+        second.Add("SystemTray.OmniButton",new Rect(1826,0,78,48));
+        second.Add("Taskbar.TaskListButtonAutomationPeer",new Rect(557,0,44,48));
+        Assert(!second.FindGap(),"missing taskbar frame");
+        second.Add("Taskbar.TaskbarFrameAutomationPeer",new Rect(0,0,1920,48));
+        Assert(second.FindGap() && second.Start==649 && second.End==1778,"secondary 100 percent");
+        second.Add("unknown",new Rect(1150.5,0,59.2,48));
+        Assert(second.FindGap() && second.Start==1258 && second.End==1778,"round outward around unknown controls");
+        var thin=new Segments.Layout{Width=1920,Height=2};
+        thin.Add("Taskbar.TaskbarFrameAutomationPeer",new Rect(0,0,1920,2));
+        thin.Add("Taskbar.TaskListButtonAutomationPeer",new Rect(0,0,60,2));
+        thin.Add("TrayNotifyWnd",new Rect(1800,0,120,2));
+        Assert(!thin.FindGap(),"ignore collapsed taskbar");
+    }
+
+#if NATIVE_XAML
+    /// <summary>处理测试线程的消息直到 condition 为真或超时。返回条件最终结果，不访问任务栏。</summary>
+    static bool PumpUntil(Func<bool> condition)
+    {
+        var timer=System.Diagnostics.Stopwatch.StartNew();
+        while(!condition() && timer.ElapsedMilliseconds<2000)
+        {
+            System.Windows.Forms.Application.DoEvents();
+            System.Threading.Thread.Sleep(5);
+        }
+        return condition();
+    }
+
+    sealed class TestWindows : Probe
+    {
+        internal IntPtr Window,Child;
+        internal bool Missing;
+
+        /// <summary>读取测试父窗口 window 的内容子窗口句柄，返回值不访问桌面，无副作用。</summary>
+        internal override IntPtr Content(IntPtr window)
+        {
+            return window==Window?Child:IntPtr.Zero;
+        }
+
+        /// <summary>按 Missing 模拟一次任务栏暂不可见，返回本进程唯一的隐藏测试窗口。不读取桌面，无参数。</summary>
+        internal override List<IntPtr> Read()
+        {
+            return Missing?new List<IntPtr>():new List<IntPtr>{Window};
+        }
+    }
+
+    /// <summary>在隐藏测试窗口上模拟分段中断、记录被占用和枚举恢复。仅写入独立临时文件，无参数和返回值。</summary>
+    static void CheckRegionRecovery()
+    {
+        string path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"bin","ClearBar-"+Guid.NewGuid().ToString("N")+".txt");
+        try
+        {
+            using(var form=new System.Windows.Forms.Form())
+            {
+                form.FormBorderStyle=System.Windows.Forms.FormBorderStyle.None;
+                form.ClientSize=new System.Drawing.Size(1280,120);
+                form.Region=new System.Drawing.Region(new System.Drawing.Rectangle(0,0,1280,120));
+                var child=new System.Windows.Forms.Panel{Bounds=new System.Drawing.Rectangle(0,0,1280,120)};
+                form.Controls.Add(child);
+                var probe=new TestWindows{Window=form.Handle,Child=child.Handle};
+                var gap=new Segments.Layout{Content=child.Handle,Owner=probe.Owner(form.Handle),Width=1280,Height=120,Start=300,End=860};
+                var scan=new Dictionary<IntPtr,Segments.Layout>{{form.Handle,gap}};
+                int failed;
+                var active=new Segments(probe,path);
+                Assert(active.Update(scan,out failed)==1 && failed==0 && File.Exists(path),"region saved for owned test window");
+                string record=File.ReadAllText(path);
+                IntPtr recorded;
+                var restored=Segments.Decode(record.Trim(),out recorded);
+                Assert(restored!=null && restored.NoRegion && restored.Content==child.Handle && recorded==form.Handle,"child region tracks original unset state");
+                Assert(Segments.Decode("42 8 3072 72 974 1797 42 1 0",out recorded)==null,"reject parent as its own child");
+                Assert(Segments.Decode("42 8 3072 72 974 1797 90 9 0",out recorded)==null,"reject invalid restoration flag");
+                // 丢弃原管理对象，保留窗口和记录，验证重新启动时的恢复。
+                var restart=new Segments(probe,path);
+                using(var locked=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.None))
+                {
+                    restart.Update(null,out failed);
+                    Assert(failed==1,"locked recovery file blocks new changes");
+                }
+                probe.Missing=true;
+                restart.Update(null,out failed);
+                Assert(failed==1 && File.ReadAllText(path)==record,"missing enumeration preserves journal");
+                restart.Update(scan,out failed);
+                Assert(failed==1 && File.ReadAllText(path)==record,"stale scan cannot clear pending restore");
+                probe.Missing=false;
+                restart.Update(null,out failed);
+                Assert(failed==0 && !File.Exists(path),"restored after enumeration resumes");
+                Assert(restart.Update(scan,out failed)==1 && failed==0,"original region can be reused");
+                restart.Update(null,out failed);
+                Assert(failed==0 && !File.Exists(path),"second cycle clears only the test journal");
+                child.Region=new System.Drawing.Region(new System.Drawing.Rectangle(0,0,1280,120));
+                gap.Square=true;
+                Assert(restart.Update(scan,out failed)==1 && !gap.NoRegion,"square mode preserves original rectangle");
+                // 加入鼠标尖端的一个原生像素，重启仍应能够识别和还原。
+                var tip=new System.Drawing.Region(new System.Drawing.Rectangle(0,0,1280,120));
+                tip.Exclude(new System.Drawing.Rectangle(300,0,560,120));
+                tip.Union(new System.Drawing.Rectangle(500,50,1,1));
+                child.Region=tip;
+                var next=new Segments(probe,path);
+                next.Update(null,out failed);
+                Assert(failed==0 && !File.Exists(path),"square mode restores after restart");
+                Assert(next.Update(scan,out failed)==1 && !gap.NoRegion,"recover input point after restart");
+                var larger=tip.Clone();
+                larger.Union(new System.Drawing.Rectangle(501,50,1,1));
+                child.Region=larger;
+                next.Update(null,out failed);
+                Assert(next.Update(scan,out failed)==0,"preserve unrelated two-pixel customization");
+                child.Region=null;
+                gap.Content=form.Handle;
+                scan[form.Handle]=gap;
+                Assert(next.Update(scan,out failed)==0 && !File.Exists(path),"never clip taskbar parent on invalid scan");
+            }
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
+    [ComImport,Guid("3cbcf1bf-2f76-4e9c-96ab-e84b37972554"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IDesktopWindowXamlSourceNative
+    {
+        /// <summary>将测试宿主关联到本进程的父窗口 parent。无返回值。</summary>
+        void AttachToWindow(IntPtr parent);
+        IntPtr WindowHandle { get; }
+    }
+
+    /// <summary>为隐藏的控件测试窗口 window 设置 x、y、width、height 及重绘标志 redraw。返回是否成功。</summary>
+    [DllImport("user32.dll")]
+    static extern bool MoveWindow(IntPtr window,int x,int y,int width,int height,bool redraw);
+
+    /// <summary>渲染本进程的原生控件 grid，返回 240 × 48 逻辑单位对应的 BGRA 物理像素。仅在已关联窗口的 XAML 宿主上调用。</summary>
+    static byte[] Pixels(Windows.UI.Xaml.Controls.Grid grid)
+    {
+        var image=new Windows.UI.Xaml.Media.Imaging.RenderTargetBitmap();
+        var render=image.RenderAsync(grid,240,48);
+        if(!PumpUntil(()=>render.Status!=Windows.Foundation.AsyncStatus.Started))
+        {
+            throw new TimeoutException("XAML render");
+        }
+        render.GetResults();
+        var read=image.GetPixelsAsync();
+        if(!PumpUntil(()=>read.Status!=Windows.Foundation.AsyncStatus.Started))
+        {
+            throw new TimeoutException("XAML pixels");
+        }
+        var buffer=read.GetResults();
+        var bytes=new byte[buffer.Length];
+        using(var reader=Windows.Storage.Streams.DataReader.FromBuffer(buffer))
+        {
+            reader.ReadBytes(bytes);
+        }
+        return bytes;
+    }
+
+    /// <summary>在原生宿主 grid 的画刷 effect 后放置红蓝色块。比较分界线及远端的真实色差，检查浓淡往返，无返回值。</summary>
+    static void CheckAcrylic(Windows.UI.Xaml.Controls.Grid grid,XamlAppearance effect)
+    {
+        var red=new NativeRectangle{Width=120,HorizontalAlignment=Windows.UI.Xaml.HorizontalAlignment.Left,Fill=new NativeBrush(Windows.UI.Colors.Red)};
+        var blue=new NativeRectangle{Width=120,HorizontalAlignment=Windows.UI.Xaml.HorizontalAlignment.Right,Fill=new NativeBrush(Windows.UI.Colors.Blue)};
+        grid.Children.Insert(0,red);
+        grid.Children.Insert(1,blue);
+        try
+        {
+            grid.UpdateLayout();
+            int width=(int)Math.Round(240*grid.XamlRoot.RasterizationScale);
+            int height=(int)Math.Round(48*grid.XamlRoot.RasterizationScale);
+            int middle=4*((height/4)*width+width/2);
+            var contrast=new int[3];
+            int[] steps={20,85,20};
+            for(int i=0;i<steps.Length;i++)
+            {
+                // 等待原生材质的过渡完成，避免把切换前一帧当成测量值。
+                bool applied=effect.Apply(1,steps[i]/100.0);
+                var elapsed=System.Diagnostics.Stopwatch.StartNew();
+                PumpUntil(()=>elapsed.ElapsedMilliseconds>=350);
+                var frame=Pixels(grid);
+                // BGRA 中红色位于偏移 2，蓝色为 0。对称取样，计算两侧红蓝通道差。
+                int near=frame[middle-12+2]-frame[middle+12+2]+frame[middle+12]-frame[middle-12];
+                int far=frame[middle-width+2]-frame[middle+width+2]+frame[middle+width]-frame[middle-width];
+                contrast[i]=far;
+                Assert(applied && far>40 && Math.Abs(near)*2<far,
+                    "XAML acrylic tint "+steps[i]+"% near="+near+" far="+far+" (requires live blur)");
+            }
+            Assert(contrast[0]>contrast[1]+60 && contrast[2]>contrast[1]+60,"XAML tint changes rendered contrast in both directions");
+        }
+        finally
+        {
+            grid.Children.Remove(red);
+            grid.Children.Remove(blue);
+        }
+    }
+
+    /// <summary>在 grid 中逐列记录中央水平线最前方被命中的控件，返回 240 个对象用于比较。不发送鼠标输入。</summary>
+    static Windows.UI.Xaml.UIElement[] HitMap(Windows.UI.Xaml.Controls.Grid grid)
+    {
+        var result=new Windows.UI.Xaml.UIElement[240];
+        for(int x=0;x<result.Length;x++)
+        {
+            var point=new Windows.Foundation.Point(x+0.5,24);
+            var elements=Windows.UI.Xaml.Media.VisualTreeHelper.FindElementsInHostCoordinates(point,grid);
+            result[x]=System.Linq.Enumerable.FirstOrDefault(elements);
+        }
+        return result;
+    }
+
+    /// <summary>用本进程隐藏窗口检验像素、命中范围和资源释放。无参数和返回值，不覆盖任何桌面区域。</summary>
+    static void CheckPixels()
+    {
+        using(var form=new System.Windows.Forms.Form())
+        using(var source=new Windows.UI.Xaml.Hosting.DesktopWindowXamlSource())
+        {
+            var native=(IDesktopWindowXamlSourceNative)(object)source;
+            native.AttachToWindow(form.Handle);
+            var grid=new Windows.UI.Xaml.Controls.Grid{Width=240,Height=48};
+            var back=new NativeRectangle{Fill=new NativeBrush(Windows.UI.Colors.Blue)};
+            var front=new NativeRectangle{Width=20,Height=20,Fill=new NativeBrush(Windows.UI.Colors.White)};
+            var edge=new NativeRectangle{Height=1,VerticalAlignment=Windows.UI.Xaml.VerticalAlignment.Top,Fill=new NativeBrush(Windows.UI.Colors.Red)};
+            grid.Children.Add(back);
+            grid.Children.Add(edge);
+            grid.Children.Add(front);
+            source.Content=grid;
+            // 子窗口尺寸和渲染缓冲区采用物理像素，XAML 布局与命中坐标使用逻辑单位。
+            double scale=grid.XamlRoot.RasterizationScale;
+            int width=(int)Math.Round(240*scale),height=(int)Math.Round(48*scale);
+            if(!MoveWindow(native.WindowHandle,0,0,width,height,true))
+            {
+                throw new InvalidOperationException("XAML host size");
+            }
+            grid.Measure(new Windows.Foundation.Size(240,48));
+            grid.Arrange(new Windows.Foundation.Rect(0,0,240,48));
+            grid.UpdateLayout();
+            if(!PumpUntil(()=>grid.IsLoaded))
+            {
+                throw new TimeoutException("XAML host load");
+            }
+            var baseline=Pixels(grid);
+            var hits=HitMap(grid);
+            int middle=4*((height/2)*width+width/2);
+            int sample=4*width*(height/4);
+            Assert(baseline.Length==4*width*height && hits[40]==back && hits[120]==front &&
+                BitConverter.ToUInt32(baseline,0)==0xFFFF0000 && BitConverter.ToUInt32(baseline,sample)==0xFF0000FF,"XAML pixel baseline and hit targets");
+            using(var effect=new XamlAppearance(back,edge,null))
+            {
+                Assert(effect.Apply(0,0),"XAML clear commit");
+                var clear=Pixels(grid);
+                int transparent=0,white=0;
+                for(int i=3;i<clear.Length;i+=4)
+                {
+                    if(clear[i]==0)
+                    {
+                        transparent++;
+                    }
+                    else if(BitConverter.ToUInt32(clear,i-3)==0xFFFFFFFF)
+                    {
+                        white++;
+                    }
+                }
+                int side=(int)Math.Round(20*scale);
+                Assert(transparent==width*height-side*side && white==side*side && BitConverter.ToUInt32(clear,middle)==0xFFFFFFFF,
+                    "XAML "+transparent+" transparent pixels and "+white+" white foreground pixels");
+                Assert(System.Linq.Enumerable.SequenceEqual(hits,HitMap(grid)),"XAML clear same 240 hit targets");
+                Assert(effect.Apply(2,0),"XAML dark commit");
+                Assert(System.Linq.Enumerable.SequenceEqual(hits,HitMap(grid)),"XAML dark same 240 hit targets");
+                var dark=Pixels(grid);
+                Assert(BitConverter.ToUInt32(dark,sample)==0xFF18283D && BitConverter.ToUInt32(dark,middle)==0xFFFFFFFF,"XAML dark pixel and white foreground");
+                var split=new Segments.Layout{Width=240,Height=48,Start=60,End=180};
+                Assert(effect.Apply(Engine.Split,0,split),"XAML split brush commit");
+                var band=Pixels(grid);
+                Assert(band[middle-4*(width/6)+3]==0 && band[middle+4*(width/6)+3]==0 && band[middle-4*(width/3)+3]==255 &&
+                    band[middle+4*(width/3)+3]==255 && band[middle+3]==255,"XAML split gap with intact foreground");
+                Assert(System.Linq.Enumerable.SequenceEqual(hits,HitMap(grid)),"XAML split same 240 hit targets");
+                Assert(effect.Apply(1,0.2) && System.Linq.Enumerable.SequenceEqual(hits,HitMap(grid)),"XAML acrylic same 240 hit targets");
+                CheckAcrylic(grid,effect);
+                Assert(effect.Restore() && System.Linq.Enumerable.SequenceEqual(baseline,Pixels(grid)),"XAML restores all "+(width*height)+" pixels");
+                Assert(effect.Apply(2,0),"XAML before unload");
+                source.Content=null;
+                Assert(PumpUntil(()=>!effect.Applied) && ((NativeBrush)back.Fill).Color==Windows.UI.Colors.Blue,"XAML unload restores and detaches");
+            }
+        }
+    }
+
+    /// <summary>为本机原生 XAML 控件测试延迟初始化、画刷复用及恢复。仅创建进程内的宿主，不显示窗口，无参数和返回值。</summary>
+    static void CheckNativeXaml()
+    {
+        using(var manager=Windows.UI.Xaml.Hosting.WindowsXamlManager.InitializeForCurrentThread())
+        using(var first=new Windows.UI.Xaml.Hosting.DesktopWindowXamlSource())
+        using(var second=new Windows.UI.Xaml.Hosting.DesktopWindowXamlSource())
+        {
+            CheckRegionRecovery();
+            CheckPixels();
+            var blue=new NativeBrush(Windows.UI.Colors.Blue);
+            var green=new NativeBrush(Windows.UI.Colors.Green);
+            var white=new NativeBrush(Windows.UI.Colors.White);
+            var back=new NativeRectangle();
+            var edge=new NativeRectangle();
+            var other=new NativeRectangle{Fill=green};
+            var grid=new Windows.UI.Xaml.Controls.Grid();
+            grid.Children.Add(back);
+            grid.Children.Add(edge);
+            first.Content=grid;
+            second.Content=other;
+            bool rejected=false;
+            try
+            {
+                using(var invalid=new XamlAppearance(back,other,null))
+                {
+                    invalid.Apply(2,0);
+                }
+            }
+            catch(ArgumentException) { rejected=true; }
+            Assert(rejected && other.Fill==green,"XAML reject cross-host border");
+            using(var primary=new XamlAppearance(back,edge,null))
+            using(var secondary=new XamlAppearance(other,null,null))
+            {
+                Assert(!primary.Apply(0,0) && !primary.Applied,"XAML no write before initialization");
+                back.Fill=blue;
+                Assert(back.Fill==blue && !primary.Apply(2,0) && back.Fill==blue,"XAML wait for border, keep latest request");
+                edge.Fill=white;
+                Assert(primary.Applied && ((NativeBrush)back.Fill).Color==Windows.UI.Color.FromArgb(255,24,40,61),"XAML dark after last ready");
+                Assert(((NativeBrush)edge.Fill).Color.A==0 && other.Fill==green,"XAML separate border and other host");
+                Assert(secondary.Apply(0,0) && ((NativeBrush)other.Fill).Color.A==0 && other.IsHitTestVisible,"XAML clear preserves hit test flag");
+                Assert(primary.Apply(1,0.6),"XAML acrylic");
+                var brush=back.Fill as Windows.UI.Xaml.Media.AcrylicBrush;
+                bool continuous=brush!=null;
+                for(int i=0;i<=100;i++)
+                {
+                    double opacity=1-i/100.0;
+                    continuous&=primary.Apply(1,opacity) && brush!=null && back.Fill==brush && Math.Abs(brush.TintOpacity-opacity)<0.0001;
+                }
+                Assert(continuous,"XAML 101 live tint updates reuse brush");
+                Assert(back.ReadLocalValue(NativeRectangle.FillProperty)==blue && edge.ReadLocalValue(NativeRectangle.FillProperty)==white,"XAML base values intact");
+                // 控件换主题时允许基值更新，退出后应恢复最新值而非接管前的旧颜色。
+                back.Fill=green;
+                edge.Fill=blue;
+                Assert(primary.Restore() && back.Fill==green && edge.Fill==blue && secondary.Applied,"XAML restore updated theme on one host");
+                Assert(secondary.Restore() && other.Fill==green && secondary.Restore(),"XAML independent idempotent restore");
+                Assert(primary.Apply(0,0) && primary.Apply(2,0) && !primary.Apply(Engine.Split,0) && primary.Applied,"XAML switch and reject invalid request");
+            }
+            Assert(back.Fill==green && edge.Fill==blue,"XAML dispose restores both objects");
+            back.ClearValue(NativeRectangle.FillProperty);
+            using(var cancelled=new XamlAppearance(back,edge,null))
+            {
+                Assert(!cancelled.Apply(0,0) && cancelled.Restore(),"XAML cancel pending");
+                back.Fill=white;
+                Assert(!cancelled.Applied && back.Fill==white,"XAML late initialization after cancel is harmless");
+            }
+            // 样式继承的值必须保持 UnsetValue，不能被恢复成一个永久的本地值。
+            var style=new Windows.UI.Xaml.Style(typeof(NativeRectangle));
+            style.Setters.Add(new Windows.UI.Xaml.Setter(NativeRectangle.FillProperty,blue));
+            other.ClearValue(NativeRectangle.FillProperty);
+            other.Style=style;
+            using(var inherited=new XamlAppearance(other,null,null))
+            {
+                Assert(inherited.Apply(0,0) && inherited.Restore() && other.Fill==blue &&
+                    other.ReadLocalValue(NativeRectangle.FillProperty)==Windows.UI.Xaml.DependencyProperty.UnsetValue,"XAML inherited style remains inherited");
+            }
+            // 通过属性绑定改变基值，退出后再改一次，确认没有用一支固定的刷子取代绑定表达式。
+            var binding=new Windows.UI.Xaml.Data.Binding
+            {
+                Source=other,
+                Path=new Windows.UI.Xaml.PropertyPath("Fill"),
+                Mode=Windows.UI.Xaml.Data.BindingMode.OneWay
+            };
+            back.SetBinding(NativeRectangle.FillProperty,binding);
+            using(var bound=new XamlAppearance(back,edge,null))
+            {
+                Assert(back.Fill==blue && bound.Apply(0,0),"XAML bound brush before takeover");
+                other.Fill=green;
+                Assert(bound.Restore() && PumpUntil(()=>back.Fill==green),"XAML restore binding changed while active");
+                other.Fill=white;
+                Assert(PumpUntil(()=>back.Fill==white),"XAML binding still receives later updates");
+            }
+            // 子进程只等待标准输入关闭，直接结束且不发清理通知。父进程继续持有真实 XAML 对象。
+            var start=new System.Diagnostics.ProcessStartInfo(Assembly.GetExecutingAssembly().Location,"--test-owner");
+            start.UseShellExecute=false;
+            start.CreateNoWindow=true;
+            start.RedirectStandardInput=true;
+            using(var owner=System.Diagnostics.Process.Start(start))
+            using(var watched=new XamlAppearance(back,edge,owner))
+            {
+                Assert(watched.Apply(1,0.5) && watched.Applied,"XAML controller alive");
+                owner.StandardInput.Close();
+                Assert(PumpUntil(()=>owner.HasExited && !watched.Applied) && owner.ExitCode==37 && back.Fill==white && edge.Fill==blue,
+                    "XAML controller exit restores on UI thread");
+                Assert(!watched.Apply(2,0),"XAML exited owner blocks further writes");
+            }
+            first.Content=null;
+            second.Content=null;
+        }
+        System.Windows.Forms.Application.DoEvents();
+    }
+#endif
+
+    // 2026/12/23 12:56:44  Xy9peng  在内存中检查两种主题、图标实色、透明噪点与无效输入。
+    /// <summary>用符合实际任务栏尺寸的测试色列验证前景识别。只改测试数组，不访问真实窗口，无参数和返回值。</summary>
+    static void CheckForeground()
+    {
+        int[] data=new int[1920*48];
+        var histogram=new int[256];
+        Assert(!BarImage.Separate(data,1920,48,histogram),"empty capture rejected");
+        foreach(int mid in new[]{33,235})
+        {
+            for(int i=0;i<data.Length;i++)
+            {
+                int shade=mid+(i%5)-2;
+                data[i]=unchecked((int)0xff000000)|(shade*0x10101);
+            }
+            int row=10*1920;
+            for(int i=row;i<row+80;i++)
+            {
+                data[i]=unchecked((int)0xff008b99);
+            }
+            data[row+80]=unchecked((int)0xffffffff);
+            data[row+81]=unchecked((int)0xff000000);
+            data[row+82]=unchecked((int)0xff888888);
+            Assert(BarImage.Separate(data,1920,48,histogram),"recognizes theme "+mid);
+            Assert(data[0]==0 && data[40000]==0,"transparent noise and border "+mid);
+            Assert(data[row]==unchecked((int)0xff008b99) && data[row+80]==-1 && data[row+81]==unchecked((int)0xff000000),
+                "foreground icon and black and white glyphs "+mid);
+            int edge=data[row+82],alpha=(edge>>24)&255;
+            Assert(alpha>0 && alpha<255 && (edge&255)<=alpha,"premultiplied edge "+mid);
+        }
+        for(int i=0;i<data.Length;i++)
+        {
+            data[i]=0x212121;
+        }
+        Assert(!BarImage.Separate(data,1920,48,histogram),"blank foreground rejected");
+    }
+
+    /// <summary>验证偏好、外观及程序集。args 含 --candidate 时只检查构建候选文件，返回失败数。</summary>
+    [STAThread]
+    static int Main(string[] args)
+    {
+#if NATIVE_XAML
+        if(Array.IndexOf(args,"--test-owner")>=0)
+        {
+            Console.ReadLine();
+            return 37;
+        }
+        try
+        {
+            if(Array.IndexOf(args,"--native")>=0)
+            {
+                CheckNativeXaml();
+            }
+        }
+        catch(Exception ex)
+        {
+            Console.Error.WriteLine(ex);
+            return 1;
+        }
+#endif
+        Assert(Engine.Decode(new string[0])==0,"initial mode");
+        Assert(Engine.PanelTransparency==55 && Engine.BarTransparency==60,"initial values");
+        Assert(Engine.Decode(new[]{"100","69"})==0 && Engine.BarTransparency==69,"legacy preferences");
+        Assert(Engine.Decode(new[]{"0","100","1"})==1 && Engine.PanelTransparency==0,"acrylic selection");
+        Assert(Engine.Decode(new[]{"90","45","2"})==2 && Engine.PanelTransparency==90,"dark selection");
+        Assert(Engine.Decode(new[]{"100","41","3"})==Engine.Split && Engine.BarTransparency==41,"split preference");
+        Assert(Engine.Decode(new[]{"20","99","8"})==0,"invalid index");
+        Engine.Decode(new[]{"101","-1","0"});
+        Assert(Engine.PanelTransparency==55 && Engine.BarTransparency==60,"range check");
+        Engine.Decode(new[]{"invalid"});
+        Assert(Engine.PanelTransparency==55,"malformed settings");
+        Assert(Marshal.SizeOf(typeof(Accent))==16,"accent size");
+        Assert(Accent.ForStyle(0).Mode==2 && Engine.ColorValue(0)==0,"clear");
+        Assert(Accent.ForStyle(2).Mode==1 && Engine.ColorValue(2)==0xFF3D2818,"dark blue");
+        Assert(Accent.ForStyle(1).Mode==4 && Engine.ColorValue(1)==0x664D3521,"acrylic");
+        Engine.BarTransparency=0;
+        Assert(Engine.ColorValue(1)==0xFF4D3521,"solid tint");
+        Engine.BarTransparency=100;
+        Assert(Engine.ColorValue(1)==0x004D3521,"zero tint");
+        Assert(Engine.ColorValue(0)==0 && Engine.ColorValue(2)==0xFF3D2818,"independent modes");
+        CheckRecovery();
+        CheckSegments();
+        CheckForeground();
+        string root=AppDomain.CurrentDomain.BaseDirectory;
+        string path=Path.Combine(root,"ClearBar.exe");
+        if(Array.IndexOf(args,"--candidate")>=0 || !File.Exists(path))
+        {
+            path=Path.Combine(root,@"bin\ClearBar.exe");
+        }
+        if(!File.Exists(path))
+        {
+            Assert(false,"missing executable: "+path);
+            return failures;
+        }
+        var app=Assembly.ReflectionOnlyLoadFrom(path);
+        var resources=app.GetManifestResourceNames();
+        Assert(resources.Length==1 && resources[0]=="Panel.xaml","only panel embedded");
+        Assert(app.GetName().Name=="ClearBar","assembly identity");
+        Assert(app.GetName().Version.ToString()=="1.6.0.0","candidate version");
+        foreach(var item in app.GetReferencedAssemblies())
+        {
+            Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||
+                item.Name=="PresentationFramework" || item.Name=="System" || item.Name=="System.Core" ||
+                item.Name=="System.Runtime.WindowsRuntime" || item.Name=="System.Numerics" ||
+                ((item.Name=="Windows.System" || item.Name=="Windows.UI") && item.ContentType==AssemblyContentType.WindowsRuntime) ||
+                item.Name=="UIAutomationClient" || item.Name=="UIAutomationTypes" ||
+                item.Name=="System.Xaml" || item.Name=="System.Drawing" || item.Name=="System.Windows.Forms",item.Name);
+        }
         return failures;
     }
 }

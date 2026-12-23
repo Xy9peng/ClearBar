@@ -1,0 +1,230 @@
+<!-- 2026/12/23 12:50:48  Xy9peng  整条外观与分段提示。 -->
+<!-- 2026/12/23 12:01:10  Xy9peng  标注局部应用范围和原生点击行为。 -->
+<!-- 2026/12/23 10:33:11  Xy9peng  分段模式单独显示图标底色与鼠标穿透提示。 -->
+<!-- 2026/12/23 10:16:45  Xy9peng  增加本机实景试色入口，区分系统状态。 -->
+<!-- 2026/12/23 09:24:08  Xy9peng  澄栏毛玻璃控制面板，随主程序嵌入。 -->
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+      Width="464" x:Name="Panel" TextElement.FontFamily="Microsoft YaHei UI" TextElement.Foreground="#152A42" TextElement.FontSize="14"
+      TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
+    <Grid.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Foreground" Value="#2A4C66"/>
+            <Setter Property="Padding" Value="12,7"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="16" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Opacity" Value="0.78"/></Trigger>
+                            <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value="0.55"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="RadioButton">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="#384F67"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Grid>
+                            <Border x:Name="Pill" CornerRadius="14" Background="Transparent"/>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Pill" Property="Background" Value="#70FFFFFF"/></Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Pill" Property="Background" Value="White"/>
+                                <Setter TargetName="Pill" Property="Effect"><Setter.Value><DropShadowEffect BlurRadius="6" Direction="270" ShadowDepth="1" Opacity=".16" Color="#203954"/></Setter.Value></Setter>
+                                <Setter Property="Foreground" Value="#0068CB"/>
+                                <Setter Property="FontWeight" Value="DemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="Slider">
+            <Setter Property="Minimum" Value="0"/>
+            <Setter Property="Maximum" Value="100"/>
+            <Setter Property="SmallChange" Value="1"/>
+            <Setter Property="LargeChange" Value="10"/>
+            <Setter Property="IsSnapToTickEnabled" Value="True"/>
+            <Setter Property="IsMoveToPointEnabled" Value="True"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Height" Value="32"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Slider">
+                        <Grid Background="Transparent">
+                            <Border Background="#1E26496A" CornerRadius="3" Height="6"/>
+                            <Track Name="PART_Track" VerticalAlignment="Center" Height="30">
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Focusable="False" Command="Slider.DecreaseLarge">
+                                        <RepeatButton.Template><ControlTemplate TargetType="RepeatButton">
+                                            <Grid Background="Transparent"><Border Height="6" Margin="0,0,-13,0" CornerRadius="3" Background="#087DF6"/></Grid>
+                                        </ControlTemplate></RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.DecreaseRepeatButton>
+                                <Track.Thumb>
+                                    <Thumb Width="26" Height="26">
+                                        <Thumb.Template><ControlTemplate TargetType="Thumb">
+                                            <Ellipse Fill="White" Stroke="#1606396A">
+                                                <Ellipse.Effect><DropShadowEffect BlurRadius="5" ShadowDepth="1.6" Direction="270" Color="#1B3860" Opacity=".28"/></Ellipse.Effect>
+                                            </Ellipse>
+                                        </ControlTemplate></Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Focusable="False" Command="Slider.IncreaseLarge">
+                                        <RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template>
+                                    </RepeatButton>
+                                </Track.IncreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Grid.Resources>
+    <Border x:Name="Tint" Background="#F0F6FF"/>
+    <Border IsHitTestVisible="False">
+        <Border.Background>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#CBE1F5FF" Offset=".085"/>
+                <GradientStop Color="#35F3FBFF" Offset=".46"/>
+                <GradientStop Color="#CADDE7FF" Offset=".94"/>
+            </LinearGradientBrush>
+        </Border.Background>
+    </Border>
+    <StackPanel Margin="22,0,22,18">
+        <Grid Height="76" Background="Transparent" x:Name="Header">
+            <Image x:Name="Logo" Width="42" Height="42" HorizontalAlignment="Left"/>
+            <StackPanel Margin="54,0,0,0" VerticalAlignment="Center" Orientation="Horizontal">
+                <TextBlock Text="澄栏" FontSize="23" FontWeight="Bold"/>
+                <TextBlock Text="ClearBar" FontFamily="Segoe UI Semibold" FontSize="15" Margin="9,7,0,0" Foreground="#51687D"/>
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <Border Background="#AFFFFFFF" CornerRadius="14" Padding="10,5" x:Name="Badge" VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse x:Name="Dot" Fill="#F29920" Width="8" Height="8" Margin="0,0,6,0"/>
+                        <TextBlock x:Name="Status" FontSize="12" Text="正在准备"/>
+                    </StackPanel>
+                </Border>
+                <Button x:Name="ClosePanel" Margin="10,0,0,0" Padding="0" Width="30" Height="30" Background="#1C3C536E" ToolTip="收起到托盘" AutomationProperties.Name="关闭窗口">
+                    <Path Stroke="#43556A" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 1,1 L 11,11 M 11,1 L 1,11"/>
+                </Button>
+            </StackPanel>
+        </Grid>
+        <!-- 矢量山湖预览，底部色层与真实任务栏使用同一组颜色。 -->
+        <Canvas Width="420" Height="142">
+            <Canvas.Clip><RectangleGeometry Rect="0,0,420,142" RadiusX="20" RadiusY="20"/></Canvas.Clip>
+            <Canvas.Background>
+                <LinearGradientBrush StartPoint=".35,0" EndPoint=".55,1">
+                    <GradientStop Color="#649FE6"/><GradientStop Color="#A3DCEB" Offset=".38"/>
+                    <GradientStop Color="#FFE9C3" Offset=".63"/><GradientStop Color="#84C5DF" Offset="1"/>
+                </LinearGradientBrush>
+            </Canvas.Background>
+            <Ellipse Canvas.Left="216" Canvas.Top="-54" Width="205" Height="205">
+                <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#C7FFF2B5"/><GradientStop Color="#00FFF2B5" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+            </Ellipse>
+            <Ellipse Canvas.Left="296" Canvas.Top="27" Width="44" Height="44" Fill="#FFF6D5"/>
+            <Path Fill="#85B6CF" Data="M0 80 L105 41 122 46 140 41 213 74 245 65 268 71 322 57 358 65 420 48 V100 H0 Z"/>
+            <Path Fill="#528BAE" Data="M0 32 Q40 34 89 63 L119 55 Q142 54 220 88 L286 84 374 53 420 59 V110 H0 Z"/>
+            <Path Fill="#215F80" Data="M0 38 Q67 51 109 76 L186 94 0 102 Z M420 38 Q392 43 367 66 L289 91 420 98 Z"/>
+            <Rectangle Canvas.Top="89" Width="420" Height="55">
+                <Rectangle.Fill><LinearGradientBrush StartPoint=".2,0" EndPoint=".2,1"><GradientStop Color="#94D4EB"/><GradientStop Color="#277698" Offset="1"/></LinearGradientBrush></Rectangle.Fill>
+            </Rectangle>
+            <Path Stroke="#BDFCF3CE" StrokeThickness="1.6" Data="M290 91 H349 M300 94 H337 M276 97 H328 M303 100 H355 M294 104 H315"/>
+            <Path Fill="#103E59" Data="M0 67 Q21 69 53 83 L89 86 113 93 166 100 60 101 0 115 Z M420 73 L389 79 377 86 339 94 420 98Z"/>
+            <Path Stroke="#34587B" StrokeThickness="1.5" Data="M180 37 q4 -1 7 3 q2 -5 7 -5 M204 29 q3 -1 5 2 q2 -3 5 -3 M157 29 q3 0 5 3 q2 -4 5 -4"/>
+            <Button x:Name="Sample" Canvas.Top="11" Canvas.Left="12" Foreground="White" FontSize="12"
+                    Background="#99204060" Padding="12,5" Content="实景试色" ToolTip="在独立小窗中查看真实桌面材质，不改变系统任务栏"/>
+            <Rectangle x:Name="Strip" Width="420" Height="39" Canvas.Top="103"/>
+            <Rectangle x:Name="Island" Width="194" Height="39" Canvas.Top="103" Canvas.Left="113" RadiusX="12" RadiusY="12" Fill="#BE1B3048" Visibility="Collapsed"/>
+            <Canvas Canvas.Top="114" Canvas.Left="131">
+                <Path Fill="#E5FBFF" Data="M0 0h8v8h-8Z M10 0h8v8h-8Z M0 10h8v8h-8Z M10 10h8v8h-8Z"/>
+                <Ellipse Canvas.Left="36" Width="14" Height="14" Stroke="White" StrokeThickness="2.4"/>
+                <Path Stroke="White" StrokeThickness="2.4" Data="M47 11 L53 17"/>
+                <Path Fill="#FFBC38" Data="M70 2H78L81 5H90V17H70Z"/>
+                <Rectangle Canvas.Left="70" Canvas.Top="7" Width="20" Height="10" RadiusX="2" RadiusY="2" Fill="#FFE088"/>
+                <Ellipse Canvas.Left="106" Width="19" Height="19" Fill="#17D7C1"/>
+                <Path Fill="#1279DE" Data="M106 10 Q115 1 125 11 Q118 11 113 14 Q120 18 124 14 C117 24 106 18 106 10"/>
+                <Rectangle Canvas.Left="142" Width="18" Height="18" RadiusX="5" RadiusY="5" Fill="#48D276"/>
+                <Path Fill="White" Data="M146 8 A5 4 0 1 1 151 12 L147 14 148 11 Q146 10 146 8"/>
+            </Canvas>
+        </Canvas>
+        <Border Margin="0,12,0,16" CornerRadius="17" Background="#B1DFE9F4" Padding="3">
+            <UniformGrid Rows="1" Height="36">
+                <RadioButton x:Name="Style0" Content="全透明" ToolTip="整条透出后方窗口，系统按钮处理点击"/>
+                <RadioButton x:Name="Style1" Content="亚克力" ToolTip="为整条任务栏应用实时磨砂"/>
+                <RadioButton x:Name="Style2" Content="深色" ToolTip="为整条任务栏使用深蓝底色"/>
+                <RadioButton x:Name="Style3" Content="分段透明" ToolTip="空白区透明，保留图标和系统右键菜单"/>
+            </UniformGrid>
+        </Border>
+        <Border CornerRadius="20" BorderThickness="1" BorderBrush="#BAFFFFFF" Background="#D6FFFFFF" Padding="18,14,18,10">
+            <StackPanel>
+                <DockPanel>
+                    <Path Stroke="#087DF6" StrokeThickness="1.6" Data="M1 6L9 2 17 6 9 10Z M1 10L9 14 17 10 M1 14L9 18 17 14" Margin="0,0,9,0"/>
+                    <TextBlock Text="面板透明度" FontWeight="DemiBold"/>
+                    <TextBlock x:Name="PanelValue" TextAlignment="Right" Foreground="#066BC8" FontWeight="DemiBold"/>
+                </DockPanel>
+                <Slider x:Name="PanelSlider" AutomationProperties.Name="面板透明度" Margin="0,4,0,0"/>
+                <StackPanel x:Name="BarOptions" Visibility="Collapsed">
+                    <Border Height="1" Background="#182B4966" Margin="0,9,0,13"/>
+                    <DockPanel>
+                        <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE7F4;" Foreground="#077BF1" FontSize="17" Margin="0,2,9,0"/>
+                        <TextBlock Text="任务栏透明度" FontWeight="DemiBold"/>
+                        <TextBlock Text="亚克力" FontSize="12" Foreground="#62778A" Margin="8,2,0,0"/>
+                        <TextBlock x:Name="BarValue" TextAlignment="Right" Foreground="#066BC8" FontWeight="DemiBold"/>
+                    </DockPanel>
+                    <Slider x:Name="BarSlider" AutomationProperties.Name="亚克力任务栏透明度" Margin="0,4,0,0" ToolTip="调节整条任务栏的底色，100% 时仍保留系统磨砂"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+        <Border Background="#D6FFFFFF" BorderThickness="1" BorderBrush="#AAFFFFFF" CornerRadius="20" Margin="0,14,0,0" Padding="18,0,16,0">
+            <StackPanel>
+                <Grid Height="51" x:Name="LoginRow">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE7E8;" Foreground="#0379F0" FontSize="17" Margin="0,2,9,0"/>
+                        <TextBlock Text="登录 Windows 后自动启动"/>
+                    </StackPanel>
+                    <CheckBox x:Name="Login" AutomationProperties.Name="登录 Windows 后自动启动" HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand" ToolTip="请避免同时启动其他任务栏外观工具">
+                        <CheckBox.Template>
+                            <ControlTemplate TargetType="CheckBox">
+                                <Border Width="48" Height="28" CornerRadius="14" Background="#C8D1DA" x:Name="Rail" Padding="2">
+                                    <Ellipse x:Name="Knob" Fill="White" Width="24" HorizontalAlignment="Left">
+                                        <Ellipse.Effect><DropShadowEffect Opacity=".2" BlurRadius="3" Direction="270" ShadowDepth="1"/></Ellipse.Effect>
+                                    </Ellipse>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsChecked" Value="True">
+                                        <Setter TargetName="Rail" Property="Background" Value="#30C766"/>
+                                        <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </CheckBox.Template>
+                    </CheckBox>
+                </Grid>
+                <Border x:Name="LoginDivider" Height="1" Background="#182B4966"/>
+                <Grid MinHeight="49">
+                    <TextBlock x:Name="Detail" MaxHeight="62" TextTrimming="CharacterEllipsis" Margin="0,7,100,7" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="12" Foreground="#48627B" Text="正在读取桌面状态"/>
+                    <Button x:Name="Refresh" HorizontalAlignment="Right" VerticalAlignment="Center" Content="重新应用" Foreground="#006CD2" FontSize="13" Padding="12,6" Background="#16007AFF"/>
+                </Grid>
+            </StackPanel>
+        </Border>
+        <Grid Margin="0,16,0,0" Height="42">
+            <StackPanel Orientation="Horizontal">
+                <Button x:Name="About" Content="关于澄栏"/>
+                <Button x:Name="Quit" Content="退出" Foreground="#A33744"/>
+            </StackPanel>
+            <Button x:Name="Hide" HorizontalAlignment="Right" Background="#087BEE" Foreground="White" FontWeight="DemiBold" Padding="34,8" Content="收起到托盘"/>
+        </Grid>
+    </StackPanel>
+</Grid>

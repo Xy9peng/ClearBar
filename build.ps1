@@ -1,20 +1,52 @@
+# 2026/12/23 12:50:48  Xy9peng  独立编译整条前景和异常退出保护。
+# 2026/12/23 12:01:10  Xy9peng  将局部材质与主程序编入同一程序集。
+# 2026/12/23 11:19:57  Xy9peng  可选原生 XAML 回归测试，仅测试程序引用系统元数据。
+# 2026/12/23 10:33:11  Xy9peng  使用系统 UI 自动化库检查任务栏按钮边界。
+# 2026/12/23 10:18:56  Xy9peng  支持只生成候选文件与 MSIX 专用构建。
+# 2026/12/23 09:53:15  Xy9peng  仅依赖本机 .NET Framework，先测试候选文件再替换现有程序。
+param([switch]$CandidateOnly,[switch]$Msix,[switch]$TestXaml)
 $ErrorActionPreference='Stop'
 Push-Location $PSScriptRoot
 try {
-    $zip = 'TranslucentTB-portable-x64.zip'
-    if (!(Test-Path -LiteralPath $zip)) {
-        Invoke-WebRequest -UseBasicParsing 'https://github.com/TranslucentTB/TranslucentTB/releases/download/2026.4/TranslucentTB-portable-x64.zip' -OutFile $zip
-    }
-    if ((Get-FileHash -Algorithm SHA256 $zip).Hash -ne '7c0007cc1a1a1f6a3124fee3551fc3653a301d3162aeba78ed9ecf4cdd16aea3') {throw 'Unexpected upstream SHA-256'}
+    [void][IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot 'bin'))
     $csc = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-    & $csc /nologo /out:Icon.exe Icon.cs
+    & $csc /nologo /codepage:65001 /out:Icon.exe Icon.cs
     if($LASTEXITCODE){throw 'Icon build failed'}
     & .\Icon.exe
     if($LASTEXITCODE){throw 'Icon generation failed'}
-    & $csc /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ /out:ClearBar.exe /win32icon:ClearBar.ico /win32manifest:app.manifest /resource:TranslucentTB-portable-x64.zip,portable.zip /resource:GPL-3.0.md,GPL /reference:System.IO.Compression.dll App.cs Probe.cs Recovery.cs Engine.cs
+    $wpf = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\WPF"
+    $flavor=if($Msix){'/define:MSIX'}else{'/define:PORTABLE'}
+    $desktop='/reference:WindowsBase.dll,UIAutomationClient.dll,UIAutomationTypes.dll'
+    $composition=@("/lib:$env:windir\System32\WinMetadata",
+        '/reference:Windows.Foundation.winmd,Windows.UI.winmd,Windows.System.winmd,Windows.Graphics.winmd',
+        '/reference:System.Numerics.dll,System.Numerics.Vectors.dll,System.Runtime.dll,System.Runtime.WindowsRuntime.dll,System.Runtime.InteropServices.WindowsRuntime.dll')
+    & $csc /nologo /codepage:65001 $flavor /lib:$wpf $desktop @composition /reference:PresentationCore.dll,PresentationFramework.dll,System.Xaml.dll /resource:Panel.xaml,Panel.xaml /target:winexe /platform:x64 /optimize+ /out:bin\ClearBar.exe /win32icon:ClearBar.ico /win32manifest:app.manifest App.cs Probe.cs Recovery.cs Engine.cs Segments.cs GapMaterial.cs TaskbarLayer.cs TaskbarGuard.cs
     if($LASTEXITCODE){throw 'ClearBar build failed'}
-    & $csc /nologo /codepage:65001 /platform:x64 /out:Tests.exe /reference:System.IO.Compression.dll /resource:TranslucentTB-portable-x64.zip,portable.zip Tests.cs Probe.cs Recovery.cs Engine.cs
+    $native=@()
+    if($TestXaml) {
+        $native=@('/define:NATIVE_XAML','/win32manifest:app.manifest',"/lib:$env:windir\System32\WinMetadata",
+            '/reference:Windows.Storage.winmd,Windows.Foundation.winmd,Windows.UI.winmd,Windows.UI.Xaml.winmd,Windows.System.winmd,Windows.Graphics.winmd,Windows.ApplicationModel.winmd',
+            '/reference:System.Runtime.dll,System.Runtime.WindowsRuntime.dll,System.Runtime.WindowsRuntime.UI.Xaml.dll,System.Runtime.InteropServices.WindowsRuntime.dll',
+            'XamlAppearance.cs')
+    }
+    & $csc /nologo /codepage:65001 /lib:$wpf $desktop /platform:x64 /out:Tests.exe @composition /reference:PresentationCore.dll,PresentationFramework.dll Tests.cs Probe.cs Recovery.cs Engine.cs Segments.cs GapMaterial.cs TaskbarLayer.cs TaskbarGuard.cs @native
     if($LASTEXITCODE){throw 'Test build failed'}
-    & .\Tests.exe
+    if($TestXaml) {
+        & .\Tests.exe --candidate --native
+    } else {
+        & .\Tests.exe --candidate
+    }
     if($LASTEXITCODE){throw 'Tests failed'}
+    $candidate=Join-Path $PSScriptRoot 'bin\ClearBar.exe'
+    if($CandidateOnly -or $Msix) {
+        Get-FileHash -Algorithm SHA256 $candidate
+        return
+    }
+    $target=Join-Path $PSScriptRoot 'ClearBar.exe'
+    if(Test-Path -LiteralPath $target) {
+        [IO.File]::Replace($candidate,$target,[System.Management.Automation.Language.NullString]::Value)
+    } else {
+        [IO.File]::Move($candidate,$target)
+    }
+    Get-FileHash -Algorithm SHA256 $target
 } finally { Pop-Location }

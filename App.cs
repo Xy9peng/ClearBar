@@ -1,211 +1,605 @@
+// 2026/12/23 13:03:18  Xy9peng  修复跨屏点击只激活无边框面板、未解除最小化的情况。
+// 2026/12/23 12:50:48  Xy9peng  接入整条实时前景、退出保护和原生任务栏输入。
+// 2026/12/23 12:01:10  Xy9peng  四种模式共用空白扫描，主副屏同步着色，保留系统点击区域。
+// 2026/12/23 10:57:43  Xy9peng  从托盘切换或重启后同步全部四个模式的选中状态。
+// 2026/12/23 10:33:11  Xy9peng  异步检测分段位置，切换、退出时同步恢复原始区域。
+// 2026/12/23 10:16:45  Xy9peng  桌面实景试色、显示器重检、合并连续调色和退出核验。
+// 2026/12/23 09:53:15  Xy9peng  单进程运行，区分本地预览和系统任务栏状态。
+// 2026/12/23 09:24:08  Xy9peng  WPF 毛玻璃面板与实时预览，保留托盘及连接检查。
 using System;
-using System.Windows.Forms;
-using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Diagnostics;
-using System.IO;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
-using Timer=System.Windows.Forms.Timer;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using System.Windows.Markup;
+using System.Windows.Media;
+using System.Windows.Shell;
+using System.Windows.Threading;
+using Forms=System.Windows.Forms;
 
 [assembly: AssemblyTitle("澄栏 ClearBar")]
 [assembly: AssemblyProduct("ClearBar")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.6.0.0")]
 [assembly: AssemblyCompany("Xy9peng")]
 
 namespace ClearBar {
-    internal sealed class App : Form {
-        static readonly Color ink=Color.FromArgb(20,43,62), muted=Color.FromArgb(81,103,122), teal=Color.FromArgb(0,104,103);
-        readonly NotifyIcon tray=new NotifyIcon();
-        readonly Timer timer=new Timer();
-        readonly Stopwatch clock=Stopwatch.StartNew();
-        readonly Button[] styles=new Button[3];
-        readonly Label status, detail;
-        readonly Button refresh;
+    internal sealed class App : Window {
+        readonly Forms.NotifyIcon tray=new Forms.NotifyIcon();
+        readonly System.Drawing.Icon icon=System.Drawing.Icon.ExtractAssociatedIcon(Forms.Application.ExecutablePath);
+        readonly DispatcherTimer timer=new DispatcherTimer();
+        readonly DispatcherTimer pointerTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(16)};
+        readonly DispatcherTimer saveTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(150)};
+        readonly RadioButton[] styles=new RadioButton[Engine.Labels.Length];
+        readonly TextBlock status,detail,panelValue,barValue;
+        readonly Border tint,badge;
+        readonly System.Windows.Shapes.Ellipse dot;
+        readonly System.Windows.Shapes.Rectangle strip,island;
+        readonly StackPanel barOptions;
         readonly CheckBox login;
-        readonly PictureBox banner=new PictureBox();
         readonly EventWaitHandle signal;
-        Recovery recovery=new Recovery();
-        double started, stable, next;
-        string lastKey="";
-        int style, launches;
-        bool quitting, blocked, recheckExisting;
-        float scale;
-        int Px(int i){return (int)Math.Round(i*scale);}
-        Font Face(int size,bool bold) {return new Font("Microsoft YaHei UI",Px(size),bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel);}
-        T Add<T>(T c,int x,int y,int w,int h) where T:Control {
-            c.SetBounds(Px(x),Px(y),Px(w),Px(h)); Controls.Add(c); return c;
-        }
-        Label Caption(string t,int x,int y,int w,int size,bool bold) {
-            return Add(new Label{Text=t,Font=Face(size,bold),ForeColor=bold?ink:muted,TextAlign=ContentAlignment.MiddleLeft},x,y,w,size+14);
-        }
-        Button ActionButton(string t,int x,int y,int w,Action fn) {
-            Button b=Add(new Button{Text=t,FlatStyle=FlatStyle.Flat,BackColor=Color.White,Cursor=Cursors.Hand,ForeColor=ink},x,y,w,40);
-            b.FlatAppearance.BorderColor=Color.FromArgb(204,218,223);
-            b.Click+=delegate{Try(fn);}; return b;
-        }
-        public App(EventWaitHandle show) {
+        readonly Recovery recovery=new Recovery(new Probe());
+        readonly Segments segments=new Segments();
+        readonly GapMaterial gaps=new GapMaterial();
+        readonly TaskbarLayer whole;
+        bool scanning;
+        bool refreshLayout=true;
+        int generation;
+        readonly DispatcherTimer applyTimer=new DispatcherTimer();
+        readonly Button sample;
+        Window swatch;
+        readonly SolidColorBrush material=new SolidColorBrush();
+        bool allXaml,ending;
+        readonly uint taskbarCreated=RegisterWindowMessage("TaskbarCreated");
+        int style, untilCheck;
+        bool quitting, glass;
+
+        /// <summary>设置窗口 h 的 DWM 属性 key，传入 value 及字节数 size，返回 HRESULT。</summary>
+        [DllImport("dwmapi.dll")]
+        static extern int DwmSetWindowAttribute(IntPtr h,int key,ref int value,int size);
+
+        /// <summary>注册 name 指定的系统广播名称，返回消息编号，失败为零。</summary>
+        [DllImport("user32.dll",CharSet=CharSet.Unicode)]
+        static extern uint RegisterWindowMessage(string name);
+
+        // 2026/12/23 09:34:36  Xy9peng  窗口图标、组件状态说明与亚克力实时预览。
+        /// <summary>为本窗口 h 同步发送消息 msg，参数为图标类型 kind 和图标句柄 image，返回旧图标句柄。</summary>
+        [DllImport("user32.dll")]
+        static extern IntPtr SendMessage(IntPtr h,uint msg,IntPtr kind,IntPtr image);
+
+        /// <summary>以单实例事件 show 初始化窗口、托盘与计时器，无返回值。</summary>
+        public App(EventWaitHandle show)
+        {
             signal=show;
-            using(var g=Graphics.FromHwnd(IntPtr.Zero))scale=Math.Min(g.DpiX/96f,(Screen.PrimaryScreen.WorkingArea.Height-60)/520f);
-            AutoScaleMode=AutoScaleMode.None; Font=Face(14,false);
-            BackColor=Color.FromArgb(246,249,250); ForeColor=ink;
-            ClientSize=new Size(Px(500),Px(520)); FormBorderStyle=FormBorderStyle.FixedSingle;
-            MaximizeBox=false; StartPosition=FormStartPosition.CenterScreen;
-            Text="澄栏  ClearBar"; Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            whole=new TaskbarLayer(OnFrameLost);
+            Title="澄栏  ClearBar";
+            Icon=Imaging.CreateBitmapSourceFromHIcon(icon.Handle,Int32Rect.Empty,System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
+            WindowStartupLocation=WindowStartupLocation.CenterScreen;
+            ResizeMode=ResizeMode.CanMinimize;
+            WindowStyle=WindowStyle.None;
+            SizeToContent=SizeToContent.WidthAndHeight;
+            Background=Brushes.Transparent;
+            WindowChrome.SetWindowChrome(this,new WindowChrome{GlassFrameThickness=new Thickness(-1),CaptionHeight=0,
+                ResizeBorderThickness=new Thickness(0),UseAeroCaptionButtons=false});
+
+            // 只载入编译时嵌入的界面，不从磁盘读取外部 XAML。
+            Grid panel;
+            using(var stream=typeof(App).Assembly.GetManifestResourceStream("Panel.xaml"))
+                panel=(Grid)XamlReader.Load(stream);
+            Content=panel;
+            panel.MaxHeight=720;
+            double scale=Math.Min(1,(SystemParameters.WorkArea.Height-30)/700);
+            if(scale<1) panel.LayoutTransform=new ScaleTransform(scale,scale);
+            ((Image)panel.FindName("Logo")).Source=Icon;
+            ((Grid)panel.FindName("Header")).MouseLeftButtonDown+=delegate(object s,System.Windows.Input.MouseButtonEventArgs e)
+            {
+                if(e.LeftButton==System.Windows.Input.MouseButtonState.Pressed) DragMove();
+            };
+            tint=(Border)panel.FindName("Tint");
+            badge=(Border)panel.FindName("Badge");
+            dot=(System.Windows.Shapes.Ellipse)panel.FindName("Dot");
+            strip=(System.Windows.Shapes.Rectangle)panel.FindName("Strip");
+            island=(System.Windows.Shapes.Rectangle)panel.FindName("Island");
+            strip.Fill=material;
+            sample=(Button)panel.FindName("Sample");
+            sample.Click+=delegate
+            {
+                if(swatch==null)
+                {
+                    Try(ShowSample);
+                }
+                else
+                {
+                    swatch.Close();
+                }
+            };
+            IsVisibleChanged+=delegate
+            {
+                if(!IsVisible && swatch!=null)
+                {
+                    swatch.Close();
+                }
+            };
+            status=(TextBlock)panel.FindName("Status");
+            detail=(TextBlock)panel.FindName("Detail");
+            panelValue=(TextBlock)panel.FindName("PanelValue");
+            barValue=(TextBlock)panel.FindName("BarValue");
             style=Engine.ReadStyle();
-            Add(banner,0,0,500,158).Paint+=PaintPreview;
-            Caption("任务栏外观",24,174,190,16,true);
-            Caption("选择后立即生效",352,174,134,13,false);
-            for(int i=0;i<3;i++) {
+            for(int i=0;i<styles.Length;i++)
+            {
                 int index=i;
-                styles[i]=ActionButton(Engine.Labels[i],24+i*154,213,144,delegate{Choose(index);});
+                styles[i]=(RadioButton)panel.FindName("Style"+i);
+                // 键盘、鼠标、辅助功能均经过 Checked，程序同步选择时跳过重复发令。
+                styles[i].Checked+=delegate
+                {
+                    if(style!=index)
+                    {
+                        Try(delegate{Choose(index);});
+                        Highlight();
+                    }
+                };
             }
-            Highlight();
-            status=Caption("正在准备任务栏",24,276,310,16,true);
-            detail=Caption("正在读取 Windows 桌面状态",24,313,452,13,false);
-            refresh=ActionButton("重新应用",355,271,121,RefreshStyle);
-            login=Add(new CheckBox{Text="登录 Windows 后自动启动",Checked=Engine.AutoStart,Cursor=Cursors.Hand},26,351,430,32);
-            login.Click+=delegate{Try(delegate{Engine.AutoStart=login.Checked;});login.Checked=Engine.AutoStart;};
-            Caption("启用前，请先关闭其他任务栏美化工具的自启动。",24,384,456,13,false);
-            ActionButton("关于澄栏",24,451,115,About);
-            ActionButton("退出",215,451,95,Quit);
-            Button hide=ActionButton("收起到托盘",322,451,154,Hide);
-            hide.BackColor=ink;hide.ForeColor=Color.White;hide.FlatAppearance.BorderSize=0;
-            var menu=new ContextMenuStrip();
+
+            // 拖动时即时预览，暂停 150 ms 后合并落盘，避免每个像素都触发配置重载。
+            barOptions=(StackPanel)panel.FindName("BarOptions");
+            Slider panelSlider=(Slider)panel.FindName("PanelSlider");
+            Slider barSlider=(Slider)panel.FindName("BarSlider");
+            panelSlider.Value=Engine.PanelTransparency;
+            barSlider.Value=Engine.BarTransparency;
+            panelSlider.ValueChanged+=delegate
+            {
+                Engine.PanelTransparency=(int)panelSlider.Value;
+                DelaySave();
+            };
+            barSlider.ValueChanged+=delegate
+            {
+                if(style!=1)
+                {
+                    return;
+                }
+                Engine.BarTransparency=(int)barSlider.Value;
+                // 先更新视觉反馈和窗口颜色，延时只影响偏好保存。
+                DelaySave();
+                if(!allXaml && !applyTimer.IsEnabled)
+                {
+                    // 连续拖动只处理当前帧的最终值。已知全是独立背景时省去重复跨窗口查询。
+                    applyTimer.Interval=TimeSpan.FromMilliseconds(16);
+                    applyTimer.Start();
+                }
+            };
+            applyTimer.Tick+=delegate{Try(Check);};
+            saveTimer.Tick+=delegate{Try(SaveChanges);};
+            login=(CheckBox)panel.FindName("Login");
+#if MSIX
+            // 包内程序路径会随更新变化，测试包不访问便携版的启动项。
+            ((Grid)panel.FindName("LoginRow")).Visibility=Visibility.Collapsed;
+            ((Border)panel.FindName("LoginDivider")).Visibility=Visibility.Collapsed;
+#else
+            login.IsChecked=Engine.AutoStart;
+            login.Click+=delegate
+            {
+                Try(delegate{Engine.AutoStart=login.IsChecked==true;});
+                login.IsChecked=Engine.AutoStart;
+            };
+#endif
+            ((Button)panel.FindName("Refresh")).Click+=delegate{refreshLayout=true;Try(Check);};
+            ((Button)panel.FindName("Quit")).Click+=delegate{Quit();};
+            ((Button)panel.FindName("About")).Click+=delegate{About();};
+            ((Button)panel.FindName("Hide")).Click+=delegate{Hide();};
+            ((Button)panel.FindName("ClosePanel")).Click+=delegate{Hide();};
+            SourceInitialized+=delegate
+            {
+                // DWMWA_SYSTEMBACKDROP_TYPE=38，3 为桌面亚克力。不可用时保留浅色可读背景。
+                var hwnd=new WindowInteropHelper(this).Handle;
+                HwndSource.FromHwnd(hwnd).AddHook(OnDesktopMessage);
+                // 无边框窗口也需提供 WM_SETICON 大小图标，供任务栏及窗口切换器读取。
+                SendMessage(hwnd,0x80,IntPtr.Zero,icon.Handle);
+                SendMessage(hwnd,0x80,new IntPtr(1),icon.Handle);
+                int acrylic=3,rounded=2;
+                glass=DwmSetWindowAttribute(hwnd,38,ref acrylic,4)==0;
+                DwmSetWindowAttribute(hwnd,33,ref rounded,4);
+                Highlight();
+            };
+            var menu=new Forms.ContextMenuStrip();
             menu.Items.Add("打开澄栏",null,delegate{Reveal();});
-            menu.Items.Add(new ToolStripSeparator());
-            for(int j=0;j<3;j++) {
+            menu.Items.Add(new Forms.ToolStripSeparator());
+            for(int j=0;j<Engine.Labels.Length;j++) {
                 int ix=j;
                 menu.Items.Add(Engine.Labels[j],null,delegate{Try(delegate{Choose(ix);});});
             }
-            menu.Items.Add("重新应用",null,delegate{Try(RefreshStyle);});
-            menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add("重新应用",null,delegate{refreshLayout=true;Try(Check);});
+            menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add("退出澄栏",null,delegate{Quit();});
-            tray.Icon=Icon;tray.Text="澄栏 ClearBar";tray.ContextMenuStrip=menu;
-            tray.MouseClick+=delegate(object o,MouseEventArgs e){if(e.Button==MouseButtons.Left)Reveal();};
+            tray.Icon=icon;tray.Text="澄栏 ClearBar";tray.ContextMenuStrip=menu;
+            tray.MouseClick+=delegate(object o,Forms.MouseEventArgs e){if(e.Button==Forms.MouseButtons.Left)Reveal();};
             tray.Visible=true;
-            timer.Interval=1000;
+            // 光标在外部时仅读取坐标，不处理任何按键。只有存在空白时才启动。
+            pointerTimer.Tick+=delegate{segments.FollowPointer();};
+            timer.Interval=TimeSpan.FromSeconds(1);
             timer.Tick+=delegate{
                 if(signal.WaitOne(0))Reveal();
-                if(!blocked && clock.Elapsed.TotalSeconds>=next)Try(Check);
+                if(--untilCheck<=0)
+                {
+                    Try(Check);
+                }
             };
+            // 首次异步扫描在 WPF 消息循环开始后发起，保证续体在界面线程执行。
+            Dispatcher.BeginInvoke(new Action(delegate{Try(Check);}));
             timer.Start();
         }
+
+        /// <summary>监听本窗口 hwnd 的消息 msg，w 和 l 为系统附加信息。合并桌面变更后重检，保持 handled 不变并返回零。</summary>
+        IntPtr OnDesktopMessage(IntPtr hwnd,int msg,IntPtr w,IntPtr l,ref bool handled)
+        {
+            // 跨屏点击有时只发 WM_ACTIVATE，不发 SC_RESTORE。让系统先处理激活，再补回仍最小化的可见面板。
+            if(msg==0x0006 && (w.ToInt64()&0xffff)!=0 && !quitting && WindowState==WindowState.Minimized)
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Background,new Action(delegate
+                {
+                    if(!quitting && IsVisible && IsActive && WindowState==WindowState.Minimized)
+                    {
+                        WindowState=WindowState.Normal;
+                    }
+                }));
+            }
+            // WM_DISPLAYCHANGE、WM_POWERBROADCAST 恢复事件和桌面重建后，等待任务栏窗口就绪。
+            if(!quitting && (msg==0x7E || (msg==0x218 && w.ToInt64()==18) || (taskbarCreated!=0 && msg==taskbarCreated)))
+            {
+                generation++;
+                pointerTimer.Stop();
+                gaps.Dispose();
+                whole.Stop();
+                refreshLayout=true;
+                untilCheck=1;
+            }
+            return IntPtr.Zero;
+        }
+
+        /// <summary>在工作区内打开仅属于澄栏的材质样窗，使用当前色刷。无参数和返回值，不覆盖任务栏。</summary>
+        void ShowSample()
+        {
+            var area=Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).WorkingArea;
+            var transform=PresentationSource.FromVisual(this).CompositionTarget.TransformFromDevice;
+            Point min=transform.Transform(new Point(area.Left,area.Top));
+            Point max=transform.Transform(new Point(area.Right,area.Bottom));
+            double x=swatch==null?Left+ActualWidth+14:swatch.Left;
+            double y=swatch==null?Top+76:swatch.Top;
+            if(swatch!=null)
+            {
+                swatch.Close();
+            }
+            else if(x+292>max.X)
+            {
+                x=Left-306;
+            }
+            // 色刷只控制着色。样窗失焦后仍需透出桌面，避免 DWM 临时窗口材质退回纯色。
+            var view=new Window{Title="澄栏实景试色",Owner=this,ShowInTaskbar=false,ShowActivated=false,
+                Width=292,Height=148,Left=Math.Max(min.X,Math.Min(x,max.X-292)),Top=Math.Max(min.Y,Math.Min(y,max.Y-148)),
+                WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,AllowsTransparency=true,Background=Brushes.Transparent};
+            var label=new TextBlock{Text="实景试色  ·  "+Engine.Labels[style],Foreground=Brushes.White,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(12,0,0,0)};
+            var close=new Button{Content="×",FontSize=17,Width=30,Height=26,HorizontalAlignment=HorizontalAlignment.Right,
+                Foreground=Brushes.White,Background=Brushes.Transparent,BorderThickness=new Thickness(0),ToolTip="关闭试色"};
+            close.Click+=delegate{view.Close();};
+            var header=new Grid{Height=34,Background=new SolidColorBrush(Color.FromRgb(28,53,79)),VerticalAlignment=VerticalAlignment.Top};
+            header.Children.Add(label);
+            header.Children.Add(close);
+            header.MouseLeftButtonDown+=delegate{view.DragMove();};
+            view.Content=new Border{BorderBrush=Brushes.White,BorderThickness=new Thickness(1),Background=material,Child=header};
+            if(style==1)
+            {
+                view.SourceInitialized+=delegate
+                {
+                    // 只给澄栏新建的试色窗设置近乎无色的磨砂底，窗口销毁时随之释放。
+                    var acrylic=new Accent{Mode=4,Flags=2,Color=0x014D3521};
+                    object enabled=Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","EnableTransparency",1);
+                    if(SystemParameters.HighContrast || object.Equals(enabled,0) ||
+                        !new Probe().Access(new WindowInteropHelper(view).Handle,ref acrylic,true))
+                    {
+                        label.Text="实景试色  ·  系统磨砂不可用";
+                    }
+                };
+            }
+            view.Closed+=delegate{swatch=null;sample.Content="实景试色";};
+            view.Show();
+            swatch=view;
+            sample.Content="结束试色";
+        }
+
+        /// <summary>即时重绘面板并将连续的偏好写入合并。无参数和返回值。</summary>
+        void DelaySave()
+        {
+            Highlight();
+            saveTimer.Stop();
+            saveTimer.Start();
+        }
+
+        /// <summary>停止计时并持久化当前选项。无参数和返回值。</summary>
+        void SaveChanges()
+        {
+            saveTimer.Stop();
+            Engine.Save(style);
+        }
+
         void Try(Action f) {
-            try{f();}catch(Exception ex){blocked=true;Set("操作未完成",ex.Message,false);Reveal();}
+            try{f();}catch(Exception ex){untilCheck=20;Set("操作未完成",ex.Message,false);Reveal();}
         }
         void Set(string text,string more,bool ok) {
-            status.Text=text; status.ForeColor=ok?teal:ink; detail.Text=more;
+            if(status.Text==text && detail.Text==more && dot.Fill==(ok?Brushes.MediumSeaGreen:Brushes.DarkOrange))
+            {
+                return;
+            }
+            status.Text=text;
+            dot.Fill=ok?Brushes.MediumSeaGreen:Brushes.DarkOrange;
+            detail.Text=more;
+            detail.ToolTip=more;
+            badge.ToolTip=more;
             tray.Text="澄栏 · "+text;
         }
-        void RestartChecks(){
-            recovery=new Recovery(); started=clock.Elapsed.TotalSeconds; next=0; blocked=false;
+        /// <summary>前景帧中断时撤销材质，并通知用户系统外观已接管。无参数和返回值。</summary>
+        void OnFrameLost()
+        {
+            gaps.Dispose();
+            untilCheck=5;
+            Set("重新检测","任务栏前景暂不可用，正在还原并等待重试。",false);
         }
-        void Check() {
-            double now=clock.Elapsed.TotalSeconds; next=now+2;
-            Probe p=Probe.Read();
-            int pid=p.Engine!=0?p.Engine:Engine.Existing();
-            if(pid!=0 && !Engine.Ours(pid)) {
-                Set("其他版本正在运行","请退出原版 TranslucentTB，澄栏会自动继续。",false);
-                lastKey="";next=now+5;return;
+
+        /// <summary>后台读取按钮位置，回到界面线程复核模式后更新分段，丢弃切换前的结果。无参数和返回值。</summary>
+        async void CheckSegments()
+        {
+            if(scanning)
+            {
+                return;
             }
-            if(lastKey!=p.Key) {lastKey=p.Key;stable=now;RestartChecks();}
-            if(!p.Ready) {
-                stable=now;
-                Set("等待桌面就绪",p.Problem,false);next=now+4;return;
-            }
-            if(pid==0) {
-                if(launches>=2) {blocked=true;Set("外观组件已停止","请检查运行库，或点击「重新应用」重试。",false);Reveal();return;}
-                if(now-stable<(launches==0?2:10)) {Set("正在准备外观","待 Windows 任务栏稳定后应用所选外观。",false);return;}
-                recheckExisting=p.Attached;
-                launches++; Engine.Launch(style); next=now+4;
-                Set("正在应用"+Engine.Labels[style],"等待外观组件就绪。",false);return;
-            }
-            // Explorer can keep a DLL mapped after a previous session ends.
-            // Ask our new process to enumerate taskbars once before reporting a match.
-            if(recheckExisting && p.Engine!=0 && p.Supported) {
-                recheckExisting=false;
-                if(Link.Refresh(p,true)) {
-                    Set("正在确认外观","等待新会话完成初始化。",false);next=now+3;return;
+            scanning=true;
+            int version=generation;
+            try
+            {
+                bool refresh=refreshLayout;
+                refreshLayout=false;
+                var layouts=await System.Threading.Tasks.Task.Run(()=>segments.Scan(refresh));
+                if(quitting || generation!=version)
+                {
+                    return;
                 }
-                blocked=true;Set("无法确认连接","点击「重新应用」再次尝试。",false);Reveal();return;
-            }
-            if(recovery.Success && !p.Attached) RestartChecks();
-            recovery.Tick(p,now-started,delegate(Probe q){return Engine.Ours(q.Engine) && Link.Refresh(q,false);});
-            if(recovery.Success) {
-                next=now+20;
-                Set("任务栏已连接","当前外观 · "+Engine.Labels[style]+"     /     自动检测已开启",true);
-            } else {
-                Set(recovery.Status,recovery.Done?"可点击「重新应用」再次检查。":"等待连接 · 已请求刷新 "+recovery.Requests+" / 3 次",false);
-                if(recovery.Done){blocked=true;Reveal();}
-            }
-        }
-        void RefreshStyle() {
-            launches=0; RestartChecks(); Engine.Save(style);
-            Probe p=Probe.Read();
-            if(Engine.Ours(p.Engine) && Link.Refresh(p,true)) {
-                Set("已请求重新应用","正在检查任务栏连接。",false); next=clock.Elapsed.TotalSeconds+3;
-            } else Check();
-        }
-        void Choose(int i) {
-            Engine.Save(i);style=i;Highlight();RestartChecks();Check();
-        }
-        void Highlight() {
-            for(int i=0;i<3;i++){
-                bool selected=i==style;
-                styles[i].BackColor=selected?teal:Color.White;
-                styles[i].ForeColor=selected?Color.White:ink;
-                styles[i].FlatAppearance.BorderSize=selected?0:1;
-                styles[i].AccessibleName=Engine.Labels[i]+(selected?" 已选":"");
-            }
-            banner.Invalidate();
-        }
-        void PaintPreview(object sender,PaintEventArgs e) {
-            Graphics g=e.Graphics;g.ScaleTransform(banner.Width/500f,banner.Height/158f);
-            g.SmoothingMode=SmoothingMode.AntiAlias;
-            using(var bg=new LinearGradientBrush(new Rectangle(0,0,500,158),Color.FromArgb(9,44,69),Color.FromArgb(72,183,179),8f))
-                g.FillRectangle(bg,0,0,500,158);
-            using(var sun=new SolidBrush(Color.FromArgb(255,234,187)))g.FillEllipse(sun,374,25,54,54);
-            for(int k=0;k<3;k++) {
-                using(var path=new GraphicsPath())using(var brush=new SolidBrush(new[]{Color.FromArgb(67,152,156),Color.FromArgb(25,111,126),Color.FromArgb(12,72,91)}[k])) {
-                    int offset=30*k;
-                    path.AddBezier(-5,95+offset,130,160+offset,259,30+offset,325,63+offset);
-                    path.AddBezier(325,63+offset,415,98+offset,455,22+offset,505,50+offset);
-                    path.AddLine(505,200,-5,200);path.CloseFigure();g.FillPath(brush,path);
+                int failed;
+                int count=segments.Update(layouts,out failed);
+                pointerTimer.IsEnabled=count>0 && failed==0;
+                if(failed!=0)
+                {
+                    Set("待还原","部分窗口未能恢复，正在重试。",false);
+                }
+                else if(count==0)
+                {
+                    Set("等待布局","未检测到足够的任务栏空白，保留系统区域。",false);
+                }
+                else
+                {
+                    bool all=count==layouts.Count;
+                    Set(all?"已分段":"部分生效",count+" / "+layouts.Count+" 个任务栏分段，图标和托盘保留系统底色。",all);
                 }
             }
-            using(var title=new Font("Microsoft YaHei UI",26,FontStyle.Bold,GraphicsUnit.Pixel))
-                g.DrawString("澄栏",title,Brushes.White,20,18);
-            using(var small=new Font("Segoe UI",14,FontStyle.Regular,GraphicsUnit.Pixel))
-                g.DrawString("C L E A R B A R",small,Brushes.White,24,59);
-            using(var strip=new SolidBrush(new[]{Color.Transparent,Color.FromArgb(108,213,244,248),Color.FromArgb(24,40,61)}[style]))g.FillRectangle(strip,0,119,500,40);
-            for(int n=0;n<4;n++)g.FillRectangle(Brushes.White,192+(n%2)*9,131+(n/2)*9,7,7);
-            using(var pen=new Pen(Color.White,2)){g.DrawEllipse(pen,226,131,12,12);g.DrawLine(pen,236,141,242,147);}
-            g.FillRectangle(Brushes.Khaki,259,133,17,13);g.FillRectangle(Brushes.Gold,259,130,8,4);
-            g.FillEllipse(Brushes.PaleTurquoise,292,130,17,17);
-            g.FillEllipse(Brushes.Teal,297,135,7,7);
+            catch(Exception ex)
+            {
+                Trace.WriteLine(ex.Message);
+                if(!quitting && generation==version)
+                {
+                    pointerTimer.Stop();
+                    gaps.Dispose();
+                    int failed;
+                    segments.Update(null,out failed);
+                    Set("检测中断",failed==0?"已恢复任务栏，稍后自动重试。":"未能还原所有窗口，正在重试。",false);
+                }
+            }
+            finally
+            {
+                scanning=false;
+                if(!quitting && version!=generation)
+                {
+                    Try(Check);
+                }
+            }
         }
-        void Reveal(){Show();WindowState=FormWindowState.Normal;Activate();}
+
+        /// <summary>检查系统任务栏可用性，更新每屏外观和面板提示。无参数和返回值。</summary>
+        void Check()
+        {
+            applyTimer.Stop();
+            untilCheck=1;
+            if(style==Engine.Split)
+            {
+                if(!whole.Stop() || recovery.Restore()!=0)
+                {
+                    Set("待还原","上次外观未能恢复，正在重试。",false);
+                    return;
+                }
+                CheckSegments();
+                return;
+            }
+            int total,xaml;
+            int applied=recovery.Apply(style,out total,out xaml);
+            allXaml=total>0 && xaml==total;
+            pointerTimer.Stop();
+            int failed;
+            segments.Update(null,out failed);
+            if(failed!=0)
+            {
+                Set("待还原","分段区域未能还原，正在重试。",false);
+                return;
+            }
+            if(allXaml)
+            {
+                try
+                {
+                    if(whole.Apply(gaps,style))
+                    {
+                        Set(Engine.Labels[style],total+" / "+total+" 个任务栏 · 整条显示，系统处理点击。",true);
+                    }
+                    else
+                    {
+                        untilCheck=5;
+                        Set("等待前景","暂时无法显示整条任务栏，正在还原并等待重试。",false);
+                    }
+                }
+                catch(Exception ex)
+                {
+                    untilCheck=8;
+                    Set("检测中断",ex.Message,false);
+                }
+                return;
+            }
+            gaps.Dispose();
+            if(!whole.Stop())
+            {
+                Set("待还原","原始任务栏暂时无法还原，正在重试。",false);
+                return;
+            }
+            untilCheck=total==0?3:20;
+            if(total==0)
+            {
+                Set("等待任务栏","暂时没有检测到 Windows 任务栏。",false);
+            }
+            else if(applied==0)
+            {
+                Set("仅预览","无法安全还原任务栏原值，已保留系统外观。",false);
+            }
+            else
+            {
+                Set(applied==total?"已写入":"部分写入","系统已回读 "+applied+" / "+total+" 个任务栏的外观参数，请以屏幕显示为准。",applied==total);
+            }
+        }
+
+        /// <summary>切换外观索引 i，更新面板并尝试设置当前系统窗口。无返回值。</summary>
+        void Choose(int i)
+        {
+            generation++;
+            if(i!=style)
+            {
+                gaps.Dispose();
+            }
+            if(i==Engine.Split)
+            {
+                refreshLayout=true;
+                if(swatch!=null)
+                {
+                    swatch.Close();
+                }
+                Set("识别中","正在检查图标和托盘位置。",false);
+            }
+            bool recreate=swatch!=null && style!=i;
+            style=i;
+            Highlight();
+            if(recreate)
+            {
+                ShowSample();
+            }
+            Check();
+            SaveChanges();
+        }
+
+        /// <summary>按当前样式更新选中项和两种独立透明度，仅重绘面板。无参数和返回值。</summary>
+        void Highlight()
+        {
+            for(int i=0;i<styles.Length;i++)
+            {
+                styles[i].IsChecked=i==style;
+            }
+            barOptions.Visibility=style==1?Visibility.Visible:Visibility.Collapsed;
+            sample.Visibility=style==Engine.Split?Visibility.Collapsed:Visibility.Visible;
+            island.Visibility=style==Engine.Split?Visibility.Visible:Visibility.Collapsed;
+            panelValue.Text=Engine.PanelTransparency+"%";
+            barValue.Text=Engine.BarTransparency+"%";
+            tint.Opacity=glass?1-Engine.PanelTransparency/100.0:1;
+            uint color=Engine.ColorValue(style);
+            gaps.SetColor(color);
+            material.Color=Color.FromArgb((byte)(color>>24),(byte)color,(byte)(color>>8),(byte)(color>>16));
+        }
+
+        void Reveal(){Show();WindowState=WindowState.Normal;Activate();}
         void About(){
-            MessageBox.Show(this,"澄栏 ClearBar   1.0.0   ·   Windows 11 x64\n\n© 2026 Xy9peng   ·   MITNC-1.0\n外观组件  TranslucentTB 2026.4   ·   GPLv3\n\n关闭窗口后在托盘运行，选择「退出」恢复系统外观。\n项目主页  github.com/Xy9peng/ClearBar","关于澄栏");
+            MessageBox.Show(this,"澄栏 ClearBar   1.6.0   ·   Windows 11 x64\n\n© 2026 Xy9peng   ·   MITNC-1.0\n\n只在内存中处理任务栏前景，点击交给系统。\n实景试色只展示澄栏窗口的材质。\n关闭面板后在托盘运行。\n项目主页  github.com/Xy9peng/ClearBar","关于澄栏");
         }
         void Quit(){quitting=true;Close();}
-        protected override void OnFormClosing(FormClosingEventArgs e) {
-            if(!quitting && e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Hide();return;}
-            timer.Stop();tray.Visible=false;tray.Dispose();Engine.CloseOwn();base.OnFormClosing(e);
+
+        /// <summary>参数 e 指示是否取消关闭。普通关闭收起面板，退出时清理本进程的资源，无返回值。</summary>
+        protected override void OnClosing(System.ComponentModel.CancelEventArgs e)
+        {
+            if(!quitting)
+            {
+                e.Cancel=true;
+                Hide();
+                return;
+            }
+            timer.Stop();
+            pointerTimer.Stop();
+            applyTimer.Stop();
+            gaps.Dispose();
+            if(saveTimer.IsEnabled)
+            {
+                try { SaveChanges(); }
+                catch(Exception ex) { Trace.WriteLine(ex.Message); }
+            }
+            while(true)
+            {
+                int failed;
+                segments.Update(null,out failed);
+                bool restored=whole.Stop();
+                if((recovery.Restore()+failed==0 && restored) || ending)
+                {
+                    break;
+                }
+                if(MessageBox.Show(this,"部分任务栏未能确认恢复。是否重试？选择“否”将直接退出。","澄栏",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)
+                {
+                    break;
+                }
+            }
+            tray.Visible=false;
+            tray.Dispose();
+            base.OnClosing(e);
         }
-        [STAThread] static void Main(string[] args) {
-            Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
+
+        /// <summary>处理启动参数 args 和单实例唤醒，运行桌面消息循环，无返回值。</summary>
+        [STAThread] static void Main(string[] args)
+        {
+            // 保护实例不创建面板、托盘或启动项，主实例退出后自动结束。
+            if(args.Length>0 && args[0]=="--restore-on-exit")
+            {
+                int id;
+                if(args.Length==2 && int.TryParse(args[1],out id) && id>0)
+                {
+                    TaskbarGuard.Watch(id);
+                }
+                return;
+            }
+            Forms.Application.EnableVisualStyles();
             bool first;
-            using(var show=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\ClearBar.Show.15C09FD6",out first)) {
+            using(var show=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\ClearBar.Show.15C09FD6",out first))
+            {
                 if(!first){show.Set();return;}
-                try {
-                    using(var app=new App(show)){
-                        if(args.Length>0 && args[0]=="--login")
-                            app.Shown+=delegate{app.Hide();};
-                        Application.Run(app);
+                try
+                {
+                    if(!TaskbarGuard.Recover(0))
+                    {
+                        MessageBox.Show("未能确认上次任务栏还原，请待桌面就绪后重试。","澄栏");
+                        return;
                     }
-                } catch(Exception e){MessageBox.Show(e.Message,"澄栏");}
+                    var application=new Application();
+                    var app=new App(show);
+                    application.MainWindow=app;
+                    application.SessionEnding+=delegate{app.ending=true;app.quitting=true;};
+                    if(args.Length>0 && args[0]=="--login")
+                    {
+                        new WindowInteropHelper(app).EnsureHandle();
+                    }
+                    else
+                    {
+                        app.Show();
+                    }
+                    application.Run();
+                    app.icon.Dispose();
+                }
+                catch(Exception e){MessageBox.Show(e.Message,"澄栏");}
             }
         }
     }

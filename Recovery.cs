@@ -1,54 +1,129 @@
+// 2026/12/23 10:16:45  Xy9peng  按窗口代际核实还原结果，保留可重试的原值。
+// 2026/12/23 09:53:15  Xy9peng  独立窗口外观管理。先核实可还原性，再按屏幕保存和恢复原值。
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
-using System.Diagnostics;
 
-namespace ClearBar {
-    // Times use a monotonic clock. One short session, never an endless watchdog.
-    internal sealed class Recovery {
-        public const int Limit = 120;
-        public int Requests;
-        public bool Done, Success;
-        public string Status = "正在检查";
-        private string key;
-        private double stableSince, lastSent = -100;
-        private bool issued;
-        public void Tick(Probe p, double seconds, Func<Probe,bool> refresh) {
-            if(Done) return;
-            if(seconds >= Limit) { Done=true; Status="检查已超时"; return; }
-            if(!p.Ready || p.Engine==0) {
-                key=null; Status=p.Problem; return;
-            }
-            if(!p.Supported) { Done=true; Status="暂不支持此版本"; return; }
-            if(p.Attached) { Done=Success=true; Status=Requests==0?"组件已连接":"已检测到连接恢复"; return; }
-            if(p.Key!=key) { key=p.Key; stableSince=seconds; }
-            double next=Math.Max(stableSince+8, lastSent+(Requests==1?15:25));
-            if(seconds<next) {
-                Status=Requests==0?"等待任务栏稳定":(issued?"正在复查连接":"稍后重试");
-                return;
-            }
-            if(Requests>=3 || Limit-seconds<8) { Done=true; Status="未检测到连接恢复"; return; }
-            Requests++;
-            lastSent=seconds;
-            issued=refresh(p);
-            Status=issued?"已请求刷新":"未能发送请求";
+namespace ClearBar
+{
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct Accent
+    {
+        public int Mode,Flags;
+        public uint Color;
+        public int Animation;
+
+        /// <summary>由 style 生成对应的窗口属性，返回透明、亚克力或纯色策略，无副作用。</summary>
+        internal static Accent ForStyle(int style)
+        {
+            return new Accent{Mode=style==0?2:style==1?4:1,Flags=2,Color=Engine.ColorValue(style)};
         }
     }
 
-    internal static class Link {
-        [DllImport("user32.dll", CharSet=CharSet.Unicode)]
-        private static extern IntPtr FindWindow(string cls, string title);
-        [DllImport("user32.dll")]
-        private static extern uint GetWindowThreadProcessId(IntPtr h, out int id);
-        [DllImport("user32.dll", SetLastError=true)]
-        private static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
-        // Only our own verified 2026.4 child. Use its reset command without a second-launch balloon.
-        public static bool Refresh(Probe previous, bool force) {
-            Probe now=Probe.Read();
-            if(now.Key!=previous.Key || !now.Ready || !now.Supported || now.Engine==0 || (!force && now.Attached)) return false;
-            IntPtr h=FindWindow("TrayWindow","TranslucentTB");
-            int id;
-            if(h==IntPtr.Zero || GetWindowThreadProcessId(h,out id)==0 || id!=now.Engine) return false;
-            return Engine.Ours(id) && PostMessage(h,0x0312,new IntPtr(2),new IntPtr(0x00700007));
+    internal sealed class Recovery
+    {
+        sealed class Snapshot
+        {
+            public uint Owner;
+            public Accent Original,Last;
+        }
+        readonly Dictionary<IntPtr,Snapshot> changed=new Dictionary<IntPtr,Snapshot>();
+        readonly Probe probe;
+
+        /// <summary>使用 windows 访问本次会话的任务栏。构造时不读写桌面，无返回值。</summary>
+        internal Recovery(Probe windows)
+        {
+            probe=windows;
+        }
+
+        /// <summary>向系统任务栏请求 style。返回可读回新值的窗口数，total 返回总数，xaml 返回独立背景窗口数。</summary>
+        internal int Apply(int style,out int total,out int xaml)
+        {
+            List<IntPtr> windows=probe.Read();
+            total=windows.Count;
+            xaml=0;
+            int accepted=0;
+            foreach(IntPtr window in new List<IntPtr>(changed.Keys))
+            {
+                if(probe.Owner(window)!=changed[window].Owner)
+                {
+                    changed.Remove(window);
+                }
+            }
+            foreach(IntPtr window in windows)
+            {
+                // 独立绘制的 XAML 背景会遮挡窗口级效果，不能将窗口调用成功当作画面已生效。
+                if(probe.HasXaml(window))
+                {
+                    xaml++;
+                    continue;
+                }
+                uint owner=probe.Owner(window);
+                var current=new Accent{Mode=-1};
+                if(owner==0 || !probe.Access(window,ref current,false))
+                {
+                    continue;
+                }
+                Snapshot saved;
+                if(!changed.TryGetValue(window,out saved) || saved.Owner!=owner || !saved.Last.Equals(current))
+                {
+                    saved=new Snapshot{Owner=owner,Original=current};
+                }
+                Accent requested=Accent.ForStyle(style);
+                if(!requested.Equals(current))
+                {
+                    if(probe.Owner(window)!=owner || !probe.Access(window,ref requested,true))
+                    {
+                        continue;
+                    }
+                    saved.Last=requested;
+                    changed[window]=saved;
+                    if(probe.Owner(window)!=owner || !probe.Access(window,ref current,false) || !current.Equals(requested))
+                    {
+                        continue;
+                    }
+                }
+                accepted++;
+            }
+            return accepted;
+        }
+
+        /// <summary>仅还原仍属于原进程且仍为澄栏所设值的窗口，返回未成功恢复的数量。无参数。</summary>
+        internal int Restore()
+        {
+            if(changed.Count==0)
+            {
+                return 0;
+            }
+            var windows=probe.Read();
+            foreach(IntPtr window in new List<IntPtr>(changed.Keys))
+            {
+                var state=changed[window];
+                if(probe.Owner(window)!=state.Owner)
+                {
+                    changed.Remove(window);
+                    continue;
+                }
+                var current=new Accent{Mode=-1};
+                if(!windows.Contains(window) || !probe.Access(window,ref current,false))
+                {
+                    continue;
+                }
+                // 桌面或其他工具已切换颜色时保留新值。仅当仍持有最后一次写入时恢复原值。
+                if(current.Equals(state.Last))
+                {
+                    if(probe.Owner(window)!=state.Owner || !probe.Access(window,ref state.Original,true))
+                    {
+                        continue;
+                    }
+                    if(probe.Owner(window)==state.Owner && (!probe.Access(window,ref current,false) || !current.Equals(state.Original)))
+                    {
+                        continue;
+                    }
+                }
+                changed.Remove(window);
+            }
+            return changed.Count;
         }
     }
 }

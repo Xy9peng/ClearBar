@@ -1,22 +1,25 @@
+// 2026/12/23 12:50:48  Xy9peng  统一整条效果的托盘名称。
+// 2026/12/23 12:11:01  Xy9peng  面板、托盘统一注明 XAML 任务栏的局部效果。
+// 2026/12/23 11:25:50  Xy9peng  原子写入使用目标所在目录，隔离测试恢复记录与用户偏好。
+// 2026/12/23 10:33:11  Xy9peng  增加分段透明选项，保留原三种外观的偏好编号。
+// 2026/12/23 10:18:56  Xy9peng  打包版本不编译便携版的自启注册表逻辑。
+// 2026/12/23 09:53:15  Xy9peng  使用独立本地偏好，直接构造窗口色值，不再加载外部渲染程序。
 using System;
 using System.IO;
-using System.IO.Compression;
-using System.Diagnostics;
-using System.Reflection;
-using System.Security.Cryptography;
-using System.Text;
-using System.Runtime.InteropServices;
 using Microsoft.Win32;
 using System.Windows.Forms;
 
-namespace ClearBar {
-    internal static class Engine {
-        public static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ClearBar","2026.4-x64");
-        public static string Exe {get{return Path.Combine(Root,"TranslucentTB.exe");}}
-        public static string Settings {get{return Path.Combine(Root,"settings.json");}}
-        public static readonly string[] Styles={"clear","acrylic","opaque"};
-        public static readonly string[] Labels={"全透明","亚克力","深色"};
-        const string Digest="7c0007cc1a1a1f6a3124fee3551fc3653a301d3162aeba78ed9ecf4cdd16aea3";
+namespace ClearBar
+{
+    internal static class Engine
+    {
+        static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ClearBar");
+        static readonly string Preferences=Path.Combine(Root,"appearance.txt");
+        internal static readonly string Regions=Path.Combine(Root,"segments.txt");
+        public static int PanelTransparency=55, BarTransparency=60;
+        internal const int Split=3;
+        public static readonly string[] Labels={"全透明","亚克力","深色","分段透明"};
+#if !MSIX
         const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
         static string Command {get{return "\""+Application.ExecutablePath+"\" --login";}}
         public static bool AutoStart {
@@ -26,90 +29,79 @@ namespace ClearBar {
                 else if((string)k.GetValue("ClearBar")==Command) k.DeleteValue("ClearBar",false);
             }}
         }
-        static string Hash(Stream s) {
-            using(var sha=SHA256.Create()) return BitConverter.ToString(sha.ComputeHash(s)).Replace("-","").ToLowerInvariant();
-        }
-        public static void Unpack(string directory) {
-            using(Stream input=typeof(Engine).Assembly.GetManifestResourceStream("portable.zip")) {
-                if(input==null || Hash(input)!=Digest) throw new InvalidDataException("组件校验失败。");
-                input.Position=0;
-                using(var zip=new ZipArchive(input,ZipArchiveMode.Read)) {
-                    foreach(var part in zip.Entries) {
-                        if(String.IsNullOrEmpty(part.Name)) continue;
-                        string file=Path.GetFullPath(Path.Combine(directory,part.FullName));
-                        if(!file.StartsWith(Path.GetFullPath(directory)+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
-                            throw new InvalidDataException("无效路径");
-                        Directory.CreateDirectory(Path.GetDirectoryName(file));
-                        if(File.Exists(file)) {
-                            using(var disk=File.OpenRead(file)) using(var src=part.Open())
-                                if(Hash(src)==Hash(disk)) continue;
-                        }
-                        using(var src=part.Open()) using(var f=new FileStream(file,FileMode.Create,FileAccess.Write,FileShare.None)) src.CopyTo(f);
-                    }
-                }
+
+#endif
+        /// <summary>校验 lines 中两项透明度和样式，更新面板参数并返回样式索引。缺失项取默认值。</summary>
+        internal static int Decode(string[] lines)
+        {
+            int panel,bar,style;
+            PanelTransparency=55;
+            BarTransparency=60;
+            if(lines.Length>=2 && int.TryParse(lines[0],out panel) && int.TryParse(lines[1],out bar)
+                && panel>=0 && panel<=100 && bar>=0 && bar<=100)
+            {
+                PanelTransparency=panel;
+                BarTransparency=bar;
             }
-        }
-        public static int ReadStyle() {
-            if(File.Exists(Settings)) {
-                string json=File.ReadAllText(Settings);
-                for(int n=0;n<Styles.Length;n++) if(json.Contains("\"accent\":\""+Styles[n]+"\"")) return n;
+            if(lines.Length>=3 && int.TryParse(lines[2],out style) && style>=0 && style<Labels.Length)
+            {
+                return style;
             }
             return 0;
         }
-        public static string Config(int i) {
-            string color=new string[]{"#00000000","#6821354D","#FF18283D"}[i];
-            return "{\r\n  \"desktop_appearance\":{\"accent\":\""+Styles[i]+"\",\"color\":\""+color+"\",\"show_peek\":false,\"show_line\":false,\"blur_radius\":9.0},\r\n"+
-                "  \"visible_window_appearance\":{\"enabled\":false},\"maximized_window_appearance\":{\"enabled\":false},\r\n"+
-                "  \"start_opened_appearance\":{\"enabled\":false},\"search_opened_appearance\":{\"enabled\":false},\r\n"+
-                "  \"task_view_opened_appearance\":{\"enabled\":false},\"battery_saver_appearance\":{\"enabled\":false},\r\n"+
-                "  \"hide_tray\":true,\"disable_saving\":true,\"verbosity\":\"warn\"\r\n}\r\n";
+
+        /// <summary>读取本机偏好，返回上次选中的外观并恢复两个滑块。无参数。</summary>
+        public static int ReadStyle()
+        {
+            return Decode(File.Exists(Preferences)?File.ReadAllLines(Preferences):new string[0]);
         }
-        public static void Save(int i) {
-            Directory.CreateDirectory(Root);
-            string tmp=Path.Combine(Root,Guid.NewGuid().ToString("N")+".tmp");
-            File.WriteAllText(tmp,Config(i),new UTF8Encoding(false));
-            if(File.Exists(Settings)) File.Replace(tmp,Settings,null);
-            else File.Move(tmp,Settings);
+
+        /// <summary>保存样式索引 i 及两个百分比，不改变登录设置。无返回值。</summary>
+        public static void Save(int i)
+        {
+            WriteSettings(Preferences,new[]{PanelTransparency.ToString(),BarTransparency.ToString(),i.ToString()});
         }
-        public static bool Ours(int pid) {
-            if(pid==0)return false;
-            try {using(var p=Process.GetProcessById(pid))return String.Equals(p.MainModule.FileName,Exe,StringComparison.OrdinalIgnoreCase);}
-            catch{return false;}
+
+        /// <summary>在澄栏目录内原子写入 path 的各行 lines。写入失败清理本次临时文件，无返回值。</summary>
+        internal static void WriteSettings(string path,string[] lines)
+        {
+            string directory=Path.GetDirectoryName(path);
+            Directory.CreateDirectory(directory);
+            string temp=Path.Combine(directory,Guid.NewGuid().ToString("N")+".tmp");
+            try
+            {
+                File.WriteAllLines(temp,lines);
+                if(File.Exists(path))
+                {
+                    File.Replace(temp,path,null);
+                }
+                else
+                {
+                    File.Move(temp,path);
+                }
+            }
+            finally
+            {
+                if(File.Exists(temp))
+                {
+                    File.Delete(temp);
+                }
+            }
         }
-        // Do not start a competing copy, even if the other app is still initializing.
-        public static int Existing() {
-            int sid;
-            using(var me=Process.GetCurrentProcess()) sid=me.SessionId;
-            int result=0;
-            foreach(Process p in Process.GetProcessesByName("TranslucentTB"))
-                using(p) try {if(p.SessionId==sid && !p.HasExited) result=p.Id;}catch(InvalidOperationException){}
-            return result;
-        }
-        public static void Launch(int style) {
-            Unpack(Root);
-            using(var license=typeof(Engine).Assembly.GetManifestResourceStream("GPL"))
-            using(var target=File.Create(Path.Combine(Root,"GPL-3.0.md"))) license.CopyTo(target);
-            File.WriteAllText(Path.Combine(Root,"SOURCE.txt"),
-                "TranslucentTB 2026.4 by Charles Milette and contributors (GPL-3.0)\r\n"+
-                "https://github.com/TranslucentTB/TranslucentTB/tree/2026.4\r\n"+
-                "https://github.com/TranslucentTB/TranslucentTB/releases/tag/2026.4\r\n");
-            Save(style);
-            if(Existing()!=0)return;
-            using(Process p=Process.Start(new ProcessStartInfo(Exe){WorkingDirectory=Root,UseShellExecute=false})){}
-        }
-        [DllImport("user32.dll", CharSet=CharSet.Unicode)]
-        static extern IntPtr FindWindow(string cls,string title);
-        [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,out int id);
-        [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h,uint msg,IntPtr w,IntPtr l);
-        public static bool CloseOwn() {
-            int child=Existing();
-            if(!Ours(child))return false;
-            for(int i=0;i<30 && FindWindow("TrayWindow","TranslucentTB")==IntPtr.Zero;i++)
-                System.Threading.Thread.Sleep(100);
-            IntPtr h=FindWindow("TrayWindow","TranslucentTB");
-            int id;
-            if(h==IntPtr.Zero || GetWindowThreadProcessId(h,out id)==0 || !Ours(id)) return false;
-            return PostMessage(h,0x10,IntPtr.Zero,IntPtr.Zero);
+
+        /// <summary>按索引 i 返回 Windows 窗口的 AABBGGRR 色值。无副作用。</summary>
+        public static uint ColorValue(int i)
+        {
+            if(i==0 || i==Split)
+            {
+                return 0;
+            }
+            if(i==2)
+            {
+                return 0xFF3D2818;
+            }
+            uint alpha=(uint)((255*(100-BarTransparency)+50)/100);
+            return (alpha<<24)|0x004D3521;
         }
     }
 }
