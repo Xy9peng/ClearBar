@@ -1,6 +1,6 @@
 # 澄栏 ClearBar
 
-[下载澄栏 ClearBar 1.0.20261223.01](https://github.com/Xy9peng/ClearBar/releases/download/1.0.20261223.01/ClearBar-1.0.20261223.01-win-x64-Setup.exe) · [发布说明与 SHA-256](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261223.01)
+[下载澄栏 ClearBar 1.0.20261223.01](https://github.com/Xy9peng/ClearBar/releases/download/1.0.20261223.01/ClearBar-1.0.20261223.01-win-x64-Setup.exe) · [发布说明与 SHA-256](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261223.01) · [Code signing policy](#code-signing-policy)
 
 在 Windows 11 x64 上切换任务栏的透明、磨砂与深色外观。安装后从开始菜单打开「澄栏 ClearBar」，从面板或托盘选择模式。关闭面板后程序会留在托盘，选择「退出澄栏」还原系统外观。
 
@@ -8,6 +8,7 @@
 
 安装前请先从托盘退出已运行的澄栏。安装程序只为当前用户创建开始菜单快捷方式，不自动启用登录启动。卸载前如曾为安装版开启登录启动，请先在面板中关闭，再退出澄栏。从 Windows「设置 → 应用 → 安装的应用」卸载后，个人外观偏好会保留。
 
+<!-- 2026/12/23 15:19:38  Xy9peng  更新项目许可，说明首版签名状态、签名计划及隐私政策。 -->
 <!-- 2026/12/23 15:01:36  Xy9peng  首版安装、签名状态、版本编号与打包说明。 -->
 <!-- 2026/12/23 14:30:44  Xy9peng  补充 1.6.1 的分段切换、原生两端和四种模式的退出保护。 -->
 <!-- 2026/12/23 13:08:51  Xy9peng  说明 1.6.0 独立前景、双屏输入、还原边界、实机录制与本地签名。 -->
@@ -36,6 +37,12 @@
 - **整条显示**用澄栏自己的窗口合成系统任务栏前景。背景来自后方正在显示的窗口，程序不复制壁纸。系统的任务栏按钮仍负责点击。文字和图标的抗锯齿边缘可能有色差，动画更新可能略有延迟。高对比度或关闭系统透明效果时，磨砂可能无法启用。
 - **分段显示**会改变任务栏内容子窗口的形状，保留父窗口的输入范围。指针进入空白区时，程序会在指针处保留一个原生像素供右键命中。快速点击可能早于指针位置刷新。
 - **尚待验证**的场景包括自动隐藏、显示器热插拔、触摸、手写笔、不同系统主题和其他 Windows 版本。全透明模式在纯白背景上可能使白色时钟不易辨认。
+
+## Privacy policy
+
+澄栏在本机处理任务栏画面和外观偏好，不上传画面、设置或使用记录，不提供遥测。用户主动访问本页的外部链接时，由浏览器打开相应网站。
+
+ClearBar processes taskbar images and settings locally. It does not send data over the network or collect telemetry.
 
 ## 本地数据和退出恢复
 
@@ -75,7 +82,19 @@
 
 正式打包需要同时提供 Partner Center 分配的 `-Identity`、`-Publisher`、`-PublisherDisplayName`，不能与本地测试签名混用。包内不含便携版的登录启动开关和注册表逻辑。[Microsoft Store 的 MSIX 签名](https://learn.microsoft.com/windows/apps/package-and-deploy/code-signing-options)在通过商店认证后完成，单独分发的 EXE 仍需另行签名。
 
-项目自有代码按 [MITNC-1.0](LICENSE) 授权。
+当前源码按 [MIT 许可证](LICENSE) 授权。已发布的 [1.0.20261223.01](https://github.com/Xy9peng/ClearBar/blob/1.0.20261223.01/LICENSE) 保留发布时附带的许可文本。
+
+## Code signing policy
+
+首版安装包和主程序均未签名。澄栏计划为后续版本申请 SignPath Foundation 的免费代码签名，目前尚未获批。
+
+The first release is unsigned. If the application is approved, future releases signed through the program will carry this credit:
+
+> Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+
+- Source maintenance, code review and release approval: [Xy9peng](https://github.com/Xy9peng).
+- Only builds traceable to this repository and manually approved by the maintainer will be submitted for signing.
+- [Privacy policy](#privacy-policy)
 
 计划中的功能见[后续开发清单](docs/ROADMAP.md)。
 
