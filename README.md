@@ -1,10 +1,14 @@
+<!-- 2026/12/23 18:25:27  Xy9peng  更新第三版下载入口，链接维护者公告与版本推送指南。 -->
+<!-- 2026/12/23 17:57:18  Xy9peng  说明语言、动画约束、通知策略与维护者公告发布步骤。 -->
 <!-- 2026/12/23 16:41:53  Xy9peng  更新第二版下载链接、崩溃恢复说明与签名状态。 -->
 <!-- 2026/12/23 16:27:55  Xy9peng  说明自动重启开关与关于窗口的仓库链接。 -->
 # 澄栏 ClearBar
 
-[下载澄栏 ClearBar 1.0.20261223.02](https://github.com/Xy9peng/ClearBar/releases/download/1.0.20261223.02/ClearBar-1.0.20261223.02-win-x64-Setup.exe) · [发布说明与 SHA-256](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261223.02) · [Code signing policy](#code-signing-policy)
+[下载澄栏 ClearBar 1.0.20261223.03](https://github.com/Xy9peng/ClearBar/releases/download/1.0.20261223.03/ClearBar-1.0.20261223.03-win-x64-Setup.exe) · [发布说明与 SHA-256](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261223.03) · [Code signing policy](#code-signing-policy) · [公告与版本推送指南](docs/RELEASING.md)
 
-在 Windows 11 x64 上切换任务栏的透明、磨砂与深色外观。安装后从开始菜单打开「澄栏 ClearBar」，从面板或托盘选择模式。关闭面板后程序会留在托盘，选择「退出澄栏」还原系统外观。
+从 `1.0.20261223.03` 起支持十二种界面语言、动画任务栏和更新公告。使用 `.01` 或 `.02` 的用户请先手动升级一次，以后可从托盘接收更新提醒。
+
+在 Windows 11 x64 上切换任务栏的透明、磨砂、深色与动画外观。安装后从开始菜单打开「澄栏 ClearBar」，从面板或托盘选择模式。关闭面板后程序会留在托盘，选择「退出澄栏」还原系统外观。
 
 本版安装程序及主程序均未签名，Windows 可能提示发布者未知。可用 PowerShell 的 `Get-FileHash` 核对下载文件与发布页的 SHA-256。散列值用于比对文件，无法验证发布者身份。
 
@@ -19,7 +23,9 @@
 <!-- 2026/12/23 12:19:30  Xy9peng  双屏局部材质、点击恢复、实时调色与整条任务栏限制。 -->
 <!-- 2026/12/23 11:32:26  Xy9peng  区分原生控件测试、分段中断恢复与系统任务栏效果。 -->
 <!-- 2026/12/23 10:55:35  Xy9peng  四种效果全部在 Windows 主屏任务栏实测通过后，才开始统一录制。只录主屏完整任务栏的日常桌面状态，保留真实图标和托盘，不使用测试背景、试色窗或合成画面。文末按全透明、亚克力、深色、分段透明顺序放置四张 60 fps 动图。正式发布前核对仓库名称字符限制，About 和发布标题使用「澄栏 ClearBar」。 -->
-## 四种外观
+## 语言和外观
+
+首次启动按 Windows 显示语言选择，无法匹配时使用美式英语。面板下方的语言列表可即时切换简体中文、繁體中文（台灣）、繁體中文（香港）、粵語、English (US)、English (UK)、日本語、한국어、Русский、Deutsch、Tiếng Việt、Polski。安装向导使用 Inno Setup 随附的英语、简体中文、繁体中文、日语、韩语、俄语、德语和波兰语，系统文件对话框使用 Windows 的语言。
 
 | 模式 | 任务栏效果 |
 | --- | --- |
@@ -27,12 +33,27 @@
 | 亚克力 | 整条使用 Windows 的实时背景模糊，拖动滑块可调节覆盖在磨砂上的底色浓度 |
 | 深色 | 整条使用不透明的深蓝色 `#18283D`，适合希望图标与背景保持稳定对比的场景 |
 | 分段透明 | 仅在控件之间最大的空白区域透出后方窗口。图标和托盘两端由 Windows 按当前主题绘制，内侧保留圆角 |
+| 动画 | 在深蓝底色上静音循环播放本机 GIF 或视频。图标和托盘位于动画前方，点击由 Windows 处理 |
 
 只有「亚克力」显示任务栏透明度。调到 100% 会去掉底色，仍保留模糊。「面板透明度」只影响澄栏窗口。「实景试色」打开独立的材质样窗，效果以真实任务栏为准。
 
-右上角显示当前外观及处理结果，下面一行给出检测到的任务栏数量。澄栏无需联网或额外宿主。面板收起后，重新运行程序可以唤回它。「关于澄栏」中提供项目主页链接，点击后用默认浏览器打开 GitHub 仓库。
+右上角显示当前外观及处理结果，下面一行给出检测到的任务栏数量。切换外观和播放媒体无需联网或额外宿主。面板收起后，重新运行程序可以唤回它。「关于澄栏」中提供项目主页链接，点击后用默认浏览器打开 GitHub 仓库。
 
 切入分段时，澄栏先撤下自己的底色，再让 Windows 绘制两端。如果系统使用深色主题，保留区域也可能偏暗。切出时各屏同时读取新的图标画面，准备好后再撤销中间的裁剪。面板中的分段预览仅示意透明范围。
+
+### 使用动画
+
+选择「动画 → 选择文件」，打开本机磁盘上的 GIF、MP4、M4V 或 WMV。视频依赖系统解码器，建议使用 H.264 MP4。GIF 最大 24 MiB，画布最多 4,194,304 像素。文件丢失或格式不支持时保留深色背景，可重新选择文件或点「重新应用」重试。
+
+「大小」在 5% 至 100% 之间调整。100% 表示在当前任务栏的宽高内按原比例放到最大。「左右位置」从左端 0% 到右端 100%，50% 居中。各屏共用播放器，按每屏任务栏的物理尺寸分别计算。面板中的山湖图按预览条自身的宽高示意，不代表实际屏幕比例。
+
+低配置电脑建议先用短小的低分辨率素材。播放 GIF 时复用按任务栏尺寸缩小的帧缓存，绘制频率上限约为每秒 30 帧。视频使用 Windows 自带解码器。切回其他模式会关闭播放器。
+
+### 更新与公告
+
+默认开启「接收更新和公告」。运行约 30 秒后查询一次 [GitHub 最新正式版](https://github.com/Xy9peng/ClearBar/releases/latest)，之后运行期间约每 6 小时检查一次。关闭后停止自动查询，仍可手动点「检查更新」。离线或 GitHub 受限时不影响任务栏。Windows 可能隐藏托盘通知，面板里也有查看入口。下载和安装均由用户决定。
+
+维护者可编辑最新正式版的发布说明发送公告，或发布更高版本提醒用户升级。操作步骤、可复制的公告模板和验证方法见[在 GitHub 发布公告和推送新版本](docs/RELEASING.md)。
 
 ## 适用范围
 
@@ -44,21 +65,21 @@
 
 ## Privacy policy
 
-澄栏在本机处理任务栏画面和外观偏好，不上传画面、设置或使用记录，不提供遥测。用户主动访问本页的外部链接时，由浏览器打开相应网站。
+澄栏在本机处理任务栏画面和外观偏好，不上传画面、设置或使用记录，不提供遥测。默认开启的更新和公告检查及用户主动检查会向 GitHub 请求公开发布信息。GitHub 可见请求的 IP 地址与应用名称。不会上传媒体文件、文件路径或用户标识。自动检查可在面板关闭。
 
-ClearBar processes taskbar images and settings locally. It does not send data over the network or collect telemetry.
+ClearBar processes taskbar images and settings locally. Automatic checks (on by default, optional) and manual checks request the latest public release from GitHub. GitHub receives the request IP address and application name. No telemetry, media, file paths, taskbar images or preferences are uploaded.
 
 ## 本地数据和退出恢复
 
 整条模式只在内存中读取 Windows 提供的任务栏窗口内容，分离图标、文字和监控数字，不采集任务栏以外的桌面图像，不保存任务栏画面。分段模式只需控件布局。程序不向资源管理器加载扩展。文末实录由开发时的独立采集工具制作，便携版没有录制功能。
 
-- `%LOCALAPPDATA%\ClearBar\appearance.txt` 保存面板透明度、任务栏透明度、上次选择的模式和「崩溃后自动重启」开关。开关修改后立即保存，与登录启动互相独立。切换模式和拖动滑块时立即更新面板，操作停止约 150 毫秒后合并保存偏好。正常退出前会写完最后一次选择。便携版只有在手动操作登录启动开关时才改写登录项。
-- 四种模式共用同一份 EXE 启动的恢复进程。它等待主程序退出，不读取任务栏画面。切换外观时无需反复启动它。正常退出时主程序先还原两屏，恢复进程随后关闭。
+- `%LOCALAPPDATA%\ClearBar\appearance.txt` 保存面板透明度、任务栏透明度、上次选择的模式、「崩溃后自动重启」开关、界面语言、媒体路径、位置、比例与通知开关。`notifications.txt` 记录上次提示的版本和公告编号。开关修改后立即保存，与登录启动互相独立。切换模式和拖动滑块时立即更新面板，操作停止约 150 毫秒后合并保存偏好。正常退出前会写完最后一次选择。便携版只有在手动操作登录启动开关时才改写登录项。
+- 五种模式共用同一份 EXE 启动的恢复进程。它等待主程序退出，不读取任务栏画面。切换外观时无需反复启动它。正常退出时主程序先还原两屏，恢复进程随后关闭。
 - 主程序意外结束时，恢复进程会核对所属实例、窗口和当前样式，撤销澄栏的修改。`foreground.txt` 记录整条显示的窗口和进程编号，`segments.txt` 还记录分段区域和形状。若两个进程一起被结束，可以重新运行澄栏再正常退出。
 - **崩溃恢复** 默认开启，旧配置也沿用此默认值。关闭「崩溃后自动重启」仍会尝试还原系统任务栏。开启后，在退出保护就绪时生效。主循环报错、意外结束或出现可识别的运行时崩溃时，保护进程先还原系统任务栏，成功后等待约 1.2 秒，再从同一路径重启至托盘，读取最后保存的模式和透明度。自动恢复后的前 5 分钟内若再次崩溃，只还原外观，不再自动重启。
 - 选择「退出澄栏」、系统结束会话、未知终止码、还原失败或已有新实例时不会自动重启。程序卡住但进程未退出时不会强制结束进程。恢复过程不修改登录启动项，也不安装服务。
 - `%LOCALAPPDATA%\ClearBar\recovery.log` 在本机记录启动、首次应用状态、退出、异常类型、调用方法、进程号和恢复结果，达到 128 KiB 后在下次写入时清空旧记录。日志不包含任务栏图像，不会上传。
-- 看到「等待前景」「检测中断」或「待还原」时，先等桌面就绪，再点「重新应用」。如有其他外观软件正在管理同一任务栏，先停止重叠操作。显示状态来自窗口和材质回读，仍需目视确认最终效果。
+- 看到「等待任务栏」或「正在重试」时，先等桌面就绪，再点「重新应用」。如有其他外观软件正在管理同一任务栏，先停止重叠操作。显示状态来自窗口和材质回读，仍需目视确认最终效果。
 
 ## 从源码构建
 
@@ -73,7 +94,7 @@ ClearBar processes taskbar images and settings locally. It does not send data ov
 
 第一条生成 `bin\ClearBar.exe` 并运行常规测试，第二条还会测试独立 XAML 窗口中的画刷、命中、像素和恢复。测试需要交互式桌面和可用的系统透明效果。XAML 测试不修改系统任务栏。退出正在运行的澄栏后，执行 `.\build.ps1` 可以在测试通过后更新根目录程序。
 
-制作安装包时，先运行 `.\build.ps1 -CandidateOnly`，再使用 [Inno Setup](https://jrsoftware.org/inno-setup/downloads) 7.1.1 的 `ISCC.exe installer.iss` 编译，输出位于 `bin`。安装脚本读取主程序的产品版本。本版为 `1.0.20261223.02`，Windows 程序集、清单和 MSIX 采用数字构建号 `1.0.2.0`。构建 MSIX 会替换 `bin\ClearBar.exe`，打包桌面安装版前需重新构建桌面程序。
+制作安装包时，先运行 `.\build.ps1 -CandidateOnly`，再使用 [Inno Setup](https://jrsoftware.org/inno-setup/downloads) 7.1.1 的 `ISCC.exe installer.iss` 编译，输出位于 `bin`。安装脚本读取主程序的产品版本。当前源码为 `1.0.20261223.03`，Windows 程序集、清单和 MSIX 采用数字构建号 `1.0.3.0`。构建 MSIX 会替换 `bin\ClearBar.exe`，打包桌面安装版前需重新构建桌面程序。
 
 | 文件 | 职责 |
 | --- | --- |
@@ -81,6 +102,9 @@ ClearBar processes taskbar images and settings locally. It does not send data ov
 | [Engine.cs](Engine.cs) · [Probe.cs](Probe.cs) · [Recovery.cs](Recovery.cs) | 偏好、系统窗口识别和传统外观恢复 |
 | [TaskbarLayer.cs](TaskbarLayer.cs) · [TaskbarGuard.cs](TaskbarGuard.cs) | 整条任务栏实时前景、原生输入保留和异常退出恢复 |
 | [GapMaterial.cs](GapMaterial.cs) · [Segments.cs](Segments.cs) | 逐屏实时模糊、共享色刷、分段布局和区域恢复 |
+| [Locale.cs](Locale.cs) · [Languages.txt](Languages.txt) | 系统语言匹配、压缩词表与界面切换 |
+| [Motion.cs](Motion.cs) | 本地媒体、共享解码、每屏定位和资源释放 |
+| [Updates.cs](Updates.cs) | 正式版本比较、公告识别与去重 |
 | [Tests.cs](Tests.cs) · [XamlAppearance.cs](XamlAppearance.cs) | 自动化检查及独立 XAML 窗口的原生画刷实验 |
 
 系统任务栏的 XAML 对象由资源管理器管理。当前版本没有直接改写其中的背景画刷。测试窗口中的 `Fill` 动画、主题继承和绑定恢复只验证澄栏自己持有的控件。
@@ -95,7 +119,7 @@ ClearBar processes taskbar images and settings locally. It does not send data ov
 
 ## Code signing policy
 
-本版安装包和主程序均未签名。澄栏计划为后续版本申请 SignPath Foundation 的免费代码签名，目前尚未获批。
+本版安装包和主程序均未签名。澄栏尚未获得 SignPath Foundation 的免费代码签名。
 
 The installer and application for this release are unsigned. If the application is approved, future releases signed through the program will carry this credit:
 

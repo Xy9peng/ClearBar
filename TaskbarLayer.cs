@@ -1,3 +1,4 @@
+// 2026/12/23 18:13:23  Xy9peng  空闲时合并图标刷新，鼠标靠近后保持原交互帧率。
 // 2026/12/23 16:19:17  Xy9peng  前景刷新失败时停帧并还原，交给现有检查逻辑重试。
 // 2026/12/23 14:07:28  Xy9peng  分段切回前先备好完整图标与材质，一次检查保护状态，避免逐屏重复等待。
 // 2026/12/23 12:49:24  Xy9peng  分离系统任务栏自身前景，原生窗口保留输入。每屏独立取帧，只使用内存。
@@ -192,7 +193,11 @@ namespace ClearBar
             }
             // 时钟跨秒立即刷新。指针静止时不持续以动画频率重绘全部图标。
             int current=DateTime.Now.Second;
-            bool active=second!=current || unchecked(activeUntil-now)>0;
+            bool interactive=unchecked(activeUntil-now)>0;
+            // 静止时仅轮询位置，跨秒更新时钟；播放画面由独立背景提供，不需要重取系统图标。
+            var interval=TimeSpan.FromMilliseconds(interactive?16:32);
+            if(refresh.Interval!=interval){refresh.Interval=interval;}
+            bool active=second!=current || interactive;
             second=current;
             foreach(var image in bars.Values)
             {
@@ -568,7 +573,7 @@ namespace ClearBar
         /// <summary>按 now 计时与 active 活跃状态申请一帧。每屏至多一个在途任务，失败停止过期前景。无返回值。</summary>
         internal async void Queue(int now,bool active)
         {
-            if(pending!=null || closed || (!active && unchecked(now-lastFrame)<410))
+            if(pending!=null || closed || (!active && unchecked(now-lastFrame)<510))
             {
                 if(pending!=null && unchecked(now-lastFrame)>1400)
                 {

@@ -1,3 +1,4 @@
+; 2026/12/23 18:18:21  Xy9peng  安装向导复用编译器提供的本地语言，程序内可独立切换十二种界面。
 ; 2026/12/23 15:00:08  Xy9peng  澄栏首发安装包，仅安装到当前用户，沿用主程序版本和图标。
 #define Program "bin\ClearBar.exe"
 #define ReleaseVersion GetStringFileInfo(Program, "ProductVersion")
@@ -31,7 +32,24 @@ CloseApplications=no
 RestartApplications=no
 
 [Languages]
+Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "zhcn"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+Name: "zht"; MessagesFile: "compiler:Languages\ChineseTraditional.isl"
+Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl"
+Name: "ko"; MessagesFile: "compiler:Languages\Korean.isl"
+Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
+Name: "de"; MessagesFile: "compiler:Languages\German.isl"
+Name: "pl"; MessagesFile: "compiler:Languages\Polish.isl"
+
+[CustomMessages]
+en.StopClearBar=Please exit ClearBar from the system tray and try again.
+zhcn.StopClearBar=请先在系统托盘中选择「退出澄栏」，还原任务栏后再试。
+zht.StopClearBar=請先從系統匣結束澄欄，還原工作列後再試。
+ja.StopClearBar=システムトレイから ClearBar を終了し、もう一度お試しください。
+ko.StopClearBar=시스템 트레이에서 ClearBar를 종료한 후 다시 시도하세요.
+ru.StopClearBar=Закройте ClearBar в области уведомлений и повторите попытку.
+de.StopClearBar=Beenden Sie ClearBar im Infobereich und versuchen Sie es erneut.
+pl.StopClearBar=Zamknij ClearBar w zasobniku systemowym i spróbuj ponownie.
 
 [Files]
 Source: "{#Program}"; DestDir: "{app}"; Flags: ignoreversion
@@ -41,7 +59,7 @@ Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Name: "{userprograms}\澄栏 ClearBar"; Filename: "{app}\ClearBar.exe"
 
 [Run]
-Filename: "{app}\ClearBar.exe"; Description: "启动澄栏 ClearBar"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\ClearBar.exe"; Description: "{cm:LaunchProgram,ClearBar}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 // 只读打开主程序的单实例事件。Access 是访问权限，Inherit 为继承标志，Name 为事件名。返回需关闭的句柄，失败为零。
@@ -62,7 +80,7 @@ begin
     if not Result then
     begin
         CloseHandle(Handle);
-        SuppressibleMsgBox('请先在系统托盘中选择「退出澄栏」，还原任务栏后再试。', mbInformation, MB_OK, IDOK);
+        SuppressibleMsgBox(CustomMessage('StopClearBar'), mbInformation, MB_OK, IDOK);
     end;
 end;
 

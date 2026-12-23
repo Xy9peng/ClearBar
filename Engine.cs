@@ -1,3 +1,4 @@
+// 2026/12/23 17:57:18  Xy9peng  保留前四行配置，扩展语言、媒体位置、大小及通知选择。
 // 2026/12/23 16:27:55  Xy9peng  偏好第四行记录异常重启开关，兼容旧版配置。
 // 2026/12/23 12:50:48  Xy9peng  统一整条效果的托盘名称。
 // 2026/12/23 12:11:01  Xy9peng  面板、托盘统一注明 XAML 任务栏的局部效果。
@@ -19,8 +20,19 @@ namespace ClearBar
         internal static readonly string Regions=Path.Combine(Root,"segments.txt");
         public static int PanelTransparency=55, BarTransparency=60;
         internal static bool RestartOnCrash=true;
-        internal const int Split=3;
-        public static readonly string[] Labels={"全透明","亚克力","深色","分段透明"};
+        internal const int Split=3,Motion=4;
+        internal static readonly string[] Modes={"Clear","Acrylic","Dark","Split","Motion"};
+        internal static string MediaPath="";
+        internal static int Position=50,Scale=100;
+        internal static bool Notifications;
+        internal static readonly string NoticeState=Path.Combine(Root,"notifications.txt");
+
+        /// <summary>从偏好 lines 的 index 行读取百分比。小于 minimum 或大于 100 时返回 fallback，不改动原值。</summary>
+        static int Percent(string[] lines,int index,int minimum,int fallback)
+        {
+            int value;
+            return lines.Length>index && int.TryParse(lines[index],out value) && value>=minimum && value<=100?value:fallback;
+        }
 #if !MSIX
         const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
         static string Command {get{return "\""+Application.ExecutablePath+"\" --login";}}
@@ -38,6 +50,11 @@ namespace ClearBar
         {
             int panel,bar,style;
             RestartOnCrash=lines.Length<4 || lines[3]=="1";
+            Locale.Index=Locale.Detect(lines.Length>4?lines[4]:System.Globalization.CultureInfo.CurrentUICulture.Name);
+            MediaPath=lines.Length>5?lines[5]:"";
+            Position=Percent(lines,6,0,50);
+            Scale=Percent(lines,7,5,100);
+            Notifications=lines.Length<9 || lines[8]=="1";
             PanelTransparency=55;
             BarTransparency=60;
             if(lines.Length>=2 && int.TryParse(lines[0],out panel) && int.TryParse(lines[1],out bar)
@@ -46,7 +63,7 @@ namespace ClearBar
                 PanelTransparency=panel;
                 BarTransparency=bar;
             }
-            if(lines.Length>=3 && int.TryParse(lines[2],out style) && style>=0 && style<Labels.Length)
+            if(lines.Length>=3 && int.TryParse(lines[2],out style) && style>=0 && style<Modes.Length)
             {
                 return style;
             }
@@ -62,7 +79,8 @@ namespace ClearBar
         /// <summary>保存样式索引 i、透明度和重启设置 restartOnCrash。写入成功后更新内存，不改变登录设置，无返回值。</summary>
         public static void Save(int i,bool restartOnCrash)
         {
-            WriteSettings(Preferences,new[]{PanelTransparency.ToString(),BarTransparency.ToString(),i.ToString(),restartOnCrash?"1":"0"});
+            WriteSettings(Preferences,new[]{PanelTransparency.ToString(),BarTransparency.ToString(),i.ToString(),restartOnCrash?"1":"0",
+                Locale.Codes[Locale.Index],MediaPath,Position.ToString(),Scale.ToString(),Notifications?"1":"0"});
             RestartOnCrash=restartOnCrash;
         }
 
@@ -100,7 +118,7 @@ namespace ClearBar
             {
                 return 0;
             }
-            if(i==2)
+            if(i==2 || i==Motion)
             {
                 return 0xFF3D2818;
             }

@@ -1,0 +1,53 @@
+# 2026/12/23 17:55:28  Xy9peng  桌面界面词条。列顺序对应 Locale.Codes。
+Name|简体中文|繁體中文（台灣）|繁體中文（香港）|粵語|English (US)|English (UK)|日本語|한국어|Русский|Deutsch|Tiếng Việt|Polski
+Clear|全透明|全透明|全透明|全透明|Clear|Clear|透明|투명|Прозрачная|Transparent|Trong suốt|Przezroczysty
+Acrylic|亚克力|壓克力|磨砂|磨砂|Acrylic|Acrylic|アクリル|아크릴|Акрил|Acryl|Acrylic|Akryl
+Dark|深色|深色|深色|深色|Dark|Dark|ダーク|어둡게|Тёмная|Dunkel|Tối|Ciemny
+Split|分段透明|分段透明|分段透明|分段透明|Split|Split|分割|분할|Сегменты|Geteilt|Phân đoạn|Segmenty
+Motion|动画|動畫|動畫|動畫|Animated|Animated|アニメ|애니메이션|Анимация|Animiert|Động|Animacja
+Panel|面板透明度|面板透明度|面板透明度|面板透明度|Panel transparency|Panel transparency|パネルの透明度|패널 투명도|Прозрачность окна|Fenstertransparenz|Độ trong suốt của bảng|Przezroczystość panelu
+Bar|任务栏透明度|工作列透明度|工作列透明度|工作列透明度|Taskbar transparency|Taskbar transparency|タスクバーの透明度|작업 표시줄 투명도|Прозрачность панели|Transparenz der Taskleiste|Độ trong suốt thanh tác vụ|Przezroczystość paska
+Login|登录 Windows 后自动启动|登入 Windows 時啟動|登入 Windows 時啟動|登入 Windows 嗰陣啟動|Start when I sign in to Windows|Start when I sign in to Windows|Windows サインイン時に起動|Windows 로그인 시 시작|Запуск при входе в Windows|Bei Windows-Anmeldung starten|Chạy khi đăng nhập Windows|Uruchom po zalogowaniu do Windows
+Restart|崩溃后自动重启|當機後自動重新啟動|程式崩潰後自動重啟|程式閃退後自動重開|Restart after a crash|Restart after a crash|クラッシュ後に自動再起動|오류로 종료되면 다시 시작|Перезапуск после сбоя|Nach Absturz neu starten|Khởi động lại sau sự cố|Uruchom ponownie po awarii
+Alerts|接收更新和公告|接收更新與公告|接收更新及公告|收更新同公告|Updates and announcements|Updates and announcements|更新とお知らせを受け取る|업데이트 및 공지 알림|Обновления и объявления|Updates und Mitteilungen|Bản cập nhật và thông báo|Aktualizacje i ogłoszenia
+Language|语言|語言|語言|語言|Language|Language|言語|언어|Язык|Sprache|Ngôn ngữ|Język
+Tray|收起到托盘|縮到系統匣|收起至通知區|收埋去通知區|Hide to tray|Hide to tray|トレイに格納|트레이로 숨기기|Свернуть в трей|In den Infobereich|Ẩn vào khay|Ukryj w zasobniku
+About|关于澄栏|關於澄欄|關於澄欄|關於澄欄|About|About|このアプリについて|정보|О программе|Über ClearBar|Giới thiệu|O programie
+Quit|退出|結束|退出|退出|Exit|Exit|終了|종료|Выход|Beenden|Thoát|Zakończ
+Close|关闭|關閉|關閉|閂埋|Close|Close|閉じる|닫기|Закрыть|Schließen|Đóng|Zamknij
+Apply|重新应用|重新套用|重新套用|再套用|Reapply|Reapply|再適用|다시 적용|Применить|Anwenden|Áp dụng lại|Zastosuj
+Open|打开澄栏|開啟澄欄|開啟澄欄|開啟澄欄|Open ClearBar|Open ClearBar|ClearBar を開く|ClearBar 열기|Открыть ClearBar|ClearBar öffnen|Mở ClearBar|Otwórz ClearBar
+Sample|实景试色|實景預覽|實景預覽|睇效果|Preview color|Preview colour|色をプレビュー|색상 미리 보기|Просмотр цвета|Farbvorschau|Xem trước màu|Podgląd koloru
+End|结束试色|結束預覽|結束預覽|閂預覽|End preview|End preview|プレビューを終了|미리 보기 닫기|Закрыть просмотр|Vorschau schließen|Đóng xem trước|Zamknij podgląd
+Blur|系统磨砂不可用|無法使用系統模糊效果|系統模糊效果無法使用|用唔到磨砂效果|Blur unavailable|Blur unavailable|ぼかしは利用できません|흐림 효과 사용 불가|Размытие недоступно|Unschärfe nicht verfügbar|Không thể làm mờ|Rozmycie niedostępne
+Site|项目主页|專案首頁|項目主頁|項目主頁|Project|Project|プロジェクト|프로젝트|Проект|Projekt|Dự án|Projekt
+Info|任务栏前景仅在内存中处理，点击交给系统。收起面板后，澄栏会留在系统托盘。|工作列前景只在記憶體中處理，點按由系統處理。收起面板後，澄欄會留在系統匣。|工作列前景只在記憶體內處理，點擊由系統處理。收起面板後，澄欄會留在通知區。|工作列前景只會喺記憶體處理，撳掣交畀系統。收埋面板之後，澄欄會留喺通知區。|Taskbar images stay in memory. Windows handles clicks. Closing the panel keeps ClearBar in the tray.|Taskbar images stay in memory. Windows handles clicks. Closing the panel keeps ClearBar in the tray.|タスクバーの画像はメモリ内だけで処理し、クリックは Windows に任せます。パネルを閉じてもトレイに常駐します。|작업 표시줄 이미지는 메모리에서만 처리하며 클릭은 Windows가 처리합니다. 창을 닫아도 트레이에 남습니다.|Изображения панели остаются в памяти. Щелчки обрабатывает Windows. При закрытии окна ClearBar остаётся в трее.|Bilder bleiben im Speicher. Windows verarbeitet Klicks. Beim Schließen bleibt ClearBar im Infobereich.|Hình ảnh chỉ được xử lý trong bộ nhớ. Windows xử lý thao tác nhấp. Đóng bảng sẽ giữ ClearBar trong khay hệ thống.|Obrazy są przetwarzane tylko w pamięci. Kliknięcia obsługuje Windows. Po zamknięciu panelu ClearBar pozostaje w zasobniku.
+Browse|选择文件|選擇檔案|選擇檔案|揀檔案|Choose file|Choose file|ファイルを選択|파일 선택|Выбрать файл|Datei wählen|Chọn tệp|Wybierz plik
+Size|大小|大小|大小|大細|Size|Size|サイズ|크기|Размер|Größe|Kích thước|Rozmiar
+Position|左右位置|左右位置|左右位置|左右位置|Position|Position|左右の位置|가로 위치|Позиция|Position|Vị trí|Położenie
+MediaError|无法播放，请选择其他本地文件|無法播放，請選擇其他本機檔案|無法播放，請選擇其他本機檔案|播唔到，請揀另一個本機檔案|Cannot play. Choose another local file.|Cannot play. Choose another local file.|再生できません。別のローカルファイルを選択してください。|재생할 수 없습니다. 다른 로컬 파일을 선택하세요.|Выберите другой локальный файл.|Andere lokale Datei wählen.|Không phát được. Chọn tệp khác trên máy.|Nie można odtworzyć. Wybierz inny plik lokalny.
+Check|检查更新|檢查更新|檢查更新|睇吓有冇更新|Check for updates|Check for updates|更新を確認|업데이트 확인|Проверить обновления|Updates suchen|Kiểm tra cập nhật|Sprawdź aktualizacje
+Checking|正在检查…|檢查中…|正在檢查…|搵緊更新…|Checking…|Checking…|確認中…|확인 중…|Проверка…|Suche läuft…|Đang kiểm tra…|Sprawdzanie…
+Current|已是最新版|已是最新版本|已是最新版本|已經係最新版|Up to date|Up to date|最新版です|최신 버전입니다|Обновлений нет|Aktuell|Đã cập nhật|Masz najnowszą wersję
+Offline|无法连接 GitHub，稍后重试|無法連線至 GitHub，請稍後再試|無法連接 GitHub，請稍後重試|連唔到 GitHub，遲啲再試|GitHub unavailable. Try again later.|GitHub unavailable. Try again later.|GitHub に接続できません。後で再試行してください。|GitHub에 연결할 수 없습니다. 나중에 다시 시도하세요.|Нет связи с GitHub. Повторите позже.|GitHub nicht erreichbar. Später erneut versuchen.|Không kết nối được GitHub. Thử lại sau.|Brak połączenia z GitHub. Spróbuj później.
+Update|发现新版本|有新版本|有新版本|有新版|Update available|Update available|新しいバージョン|새 버전|Новая версия|Neue Version|Phiên bản mới|Nowa wersja
+Notice|公告|公告|公告|公告|Announcement|Announcement|お知らせ|공지|Объявление|Mitteilung|Thông báo|Ogłoszenie
+Privacy|定时向 GitHub 查询，不自动安装|定期向 GitHub 查詢，不會自動安裝|定期向 GitHub 查詢，不會自動安裝|定時去 GitHub 睇更新，唔會自動安裝|Check GitHub periodically. No automatic installs.|Check GitHub periodically. No automatic installs.|GitHub を定期確認。自動インストールはしません。|GitHub를 주기적으로 확인합니다. 자동 설치하지 않습니다.|Проверять GitHub периодически без автоустановки.|GitHub regelmäßig prüfen. Keine automatische Installation.|Định kỳ kiểm tra GitHub. Không tự cài đặt.|Okresowo sprawdzaj GitHub. Bez automatycznej instalacji.
+Loading|正在准备|準備中|準備中|準備緊|Preparing|Preparing|準備中|준비 중|Подготовка|Vorbereitung|Đang chuẩn bị|Przygotowanie
+Wait|等待任务栏|等待工作列|等待工作列|等緊工作列|Waiting|Waiting|待機中|대기 중|Ожидание|Warten|Đang chờ|Oczekiwanie
+Retry|正在重试|正在重試|正在重試|試緊多次|Retrying|Retrying|再試行中|재시도 중|Повтор|Neuer Versuch|Đang thử lại|Ponawianie
+Partial|部分生效|部分生效|部分生效|部分生效|Partial|Partial|一部適用|일부 적용|Частично|Teilweise|Một phần|Częściowo
+Error|操作未完成|操作未完成|操作未完成|未完成|Failed|Failed|失敗|실패|Ошибка|Fehler|Thất bại|Błąd
+FullInfo|个任务栏 · 整条显示，系统处理点击。|個工作列 · 完整顯示，由系統處理點按。|個工作列 · 完整顯示，系統處理點擊。|個工作列 · 全條顯示，撳掣交畀系統。|taskbars · Windows handles clicks.|taskbars · Windows handles clicks.|タスクバー・クリックは Windows が処理|작업 표시줄 · 클릭은 Windows가 처리|панелей · Щелчки обрабатывает Windows.|Taskleisten · Windows verarbeitet Klicks.|thanh tác vụ · Windows xử lý nhấp chuột.|pasków · Kliknięcia obsługuje Windows.
+SplitInfo|个任务栏分段，图标和托盘保留原样。|個工作列分段，圖示與系統匣維持原樣。|個工作列分段，圖示及通知區維持原樣。|個工作列分段，圖示同通知區保留原樣。|taskbars split · Native icons and tray.|taskbars split · Native icons and tray.|分割済み・アイコンとトレイは標準のまま|분할됨 · 아이콘과 트레이 유지|панелей · Значки и трей без изменений.|Taskleisten geteilt · Originalsymbole bleiben.|thanh đã chia · Giữ biểu tượng và khay.|pasków · Ikony i zasobnik bez zmian.
+Restore|正在还原系统任务栏并重试。|正在還原系統工作列並重試。|正在還原系統工作列並重試。|還原緊工作列，稍後再試。|Restoring the taskbar and retrying.|Restoring the taskbar and retrying.|タスクバーを復元して再試行します。|작업 표시줄 복원 후 다시 시도합니다.|Восстанавливаем панель и повторяем попытку.|Taskleiste wird wiederhergestellt. Neuer Versuch folgt.|Đang khôi phục thanh tác vụ và thử lại.|Przywracanie paska i ponawianie próby.
+NoSpace|没有足够的任务栏空白区域。|工作列空白區域不足。|工作列空白區域不足。|工作列唔夠位。|No suitable gap in the taskbar.|No suitable gap in the taskbar.|タスクバーに空きがありません。|작업 표시줄에 빈 공간이 부족합니다.|Нет свободного места на панели.|Kein freier Bereich in der Taskleiste.|Thanh tác vụ không đủ chỗ trống.|Za mało miejsca na pasku.
+NoBar|任务栏暂不可用。|工作列暫時無法使用。|工作列暫時無法使用。|暫時用唔到工作列。|Taskbar unavailable.|Taskbar unavailable.|タスクバーを利用できません。|작업 표시줄 사용 불가.|Панель недоступна.|Taskleiste nicht verfügbar.|Thanh tác vụ không khả dụng.|Pasek niedostępny.
+Confirm|未能确认所有任务栏已还原。是否重试？选择“否”将退出。|無法確認所有工作列復原。要重試嗎？選「否」將結束。|未能確認所有工作列已還原。是否重試？選「否」將退出。|未確定工作列還原晒。要再試嗎？揀「否」就退出。|Could not verify taskbar restoration. Retry? Choose No to exit.|Could not verify taskbar restoration. Retry? Choose No to exit.|復元を確認できません。再試行しますか？「いいえ」で終了します。|복원을 확인하지 못했습니다. 다시 시도할까요? 아니요를 누르면 종료됩니다.|Восстановление не подтверждено. Повторить? «Нет» для выхода.|Wiederherstellung nicht bestätigt. Erneut versuchen? Nein zum Beenden.|Chưa xác nhận được khôi phục. Thử lại? Chọn Không để thoát.|Nie potwierdzono przywrócenia. Spróbować ponownie? Nie kończy program.
+Browser|请在浏览器打开|請在瀏覽器開啟|請在瀏覽器開啟|請用瀏覽器開|Open in your browser|Open in your browser|ブラウザーで開く|브라우저에서 열기|Откройте в браузере|Im Browser öffnen|Mở trong trình duyệt|Otwórz w przeglądarce
+AcrylicHint|100% 时仍保留磨砂|100% 時仍保留模糊效果|100% 時仍保留磨砂|100% 都仲有磨砂|Blur remains at 100%|Blur remains at 100%|100% でもぼかしを維持|100%에서도 흐림 유지|Размытие остаётся при 100%|Unschärfe bleibt bei 100 %|Vẫn làm mờ ở 100%|Rozmycie zostaje przy 100%
+SplitHint|只让中间空白区透明，两端沿用系统外观|只讓中間空白區透明，保留兩端外觀|只讓中間空白區透明，保留兩端外觀|淨係中間空位透明，兩邊照舊|Clear gap with native sides|Clear gap with native sides|中央の余白のみ透明|가운데 여백만 투명|Прозрачный промежуток между значками|Nur die Lücke in der Mitte wird transparent|Chỉ làm trong phần trống ở giữa|Tylko środek jest przezroczysty
+CrashHint|关闭后仍会尝试还原任务栏。手动退出不会重启。|關閉後仍會嘗試還原工作列。手動結束不重啟。|關閉後仍會嘗試還原工作列。手動退出不重啟。|閂咗都會試吓還原工作列。自己退出唔會重開。|Restore is still attempted when off. Exiting never restarts the app.|Restore is still attempted when off. Exiting never restarts the app.|オフでも復元を試みます。手動終了時は再起動しません。|꺼도 복구를 시도합니다. 직접 종료하면 재시작하지 않습니다.|Восстановление работает и без перезапуска. При выходе перезапуска нет.|Wiederherstellung auch ohne Neustart. Kein Neustart beim Beenden.|Vẫn thử khôi phục khi tắt. Không tự mở lại khi chủ động thoát.|Próba przywrócenia także po wyłączeniu. Ręczne wyjście nie wznawia aplikacji.
+Readback|个任务栏已回读参数，请以实景为准。|個工作列已讀取參數，請確認畫面。|個工作列已讀取參數，請確認畫面。|個工作列已讀取設定，請睇實際效果。|taskbars accepted settings. Check the result.|taskbars accepted settings. Check the result.|設定を読み取りました。表示をご確認ください。|설정 확인됨. 실제 화면을 확인하세요.|панелей приняли настройки. Проверьте результат.|Taskleisten konfiguriert. Darstellung prüfen.|thanh đã nhận thiết lập. Kiểm tra hiển thị.|pasków przyjęło ustawienia. Sprawdź efekt.
+Missing|请选择 GIF 或视频文件|請選擇 GIF 或影片檔|請選擇 GIF 或影片檔案|請揀 GIF 或影片|Choose a GIF or video|Choose a GIF or video|GIF または動画を選択|GIF 또는 동영상 선택|Выберите GIF или видео|GIF oder Video wählen|Chọn GIF hoặc video|Wybierz GIF lub film
+Release|打开发布页|開啟發布頁|開啟發佈頁|開發佈頁|Open release page|Open release page|リリースページを開く|릴리스 페이지 열기|Страница выпуска|Zur Veröffentlichung|Mở trang phát hành|Otwórz stronę wydania

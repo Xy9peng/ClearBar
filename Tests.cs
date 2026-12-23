@@ -1,3 +1,4 @@
+// 2026/12/23 17:57:18  Xy9peng  核对程序资源、语言、动画边界和发布通知。
 // 2026/12/23 16:41:53  Xy9peng  同步 1.0.20261223.02 产品版本及数字构建号。
 // 2026/12/23 16:27:55  Xy9peng  验证新旧偏好和自动重启开关互不影响。
 // 2026/12/23 16:19:17  Xy9peng  核对崩溃重试范围，禁止正常退出、关机、未知终止和连续崩溃时误重启。
@@ -596,6 +597,98 @@ class Tests
         Assert(!BarImage.Separate(data,1920,48,histogram,gap),"reject stale split dimensions");
     }
 
+    /// <summary>离线测量十二种界面，验证各词条、工具提示和常用按钮。只创建内存中的控件，无参数和返回值。</summary>
+    static void CheckLanguages()
+    {
+        var app=new Application();
+        string template;
+        using(var reader=new StreamReader(typeof(Tests).Assembly.GetManifestResourceStream("Panel.xaml")))
+        {
+            template=reader.ReadToEnd();
+        }
+        foreach(System.Text.RegularExpressions.Match key in System.Text.RegularExpressions.Regex.Matches(template,@"DynamicResource CB(\w+)"))
+        {
+            if(!Locale.Rows.ContainsKey(key.Groups[1].Value)){throw new InvalidDataException(key.Value);}
+        }
+        for(int index=0;index<Locale.Codes.Length;index++)
+        {
+            Locale.Index=index;
+            bool complete=Locale.Detect(Locale.Codes[index])==index;
+            foreach(var row in Locale.Rows)
+            {
+                complete&=!string.IsNullOrWhiteSpace(Locale.Text(row.Key));
+                app.Resources["CB"+row.Key]=Locale.Text(row.Key);
+            }
+            var panel=(System.Windows.Controls.Grid)System.Windows.Markup.XamlReader.Parse(template);
+            ((FrameworkElement)panel.FindName("MediaOptions")).Visibility=Visibility.Visible;
+            panel.Measure(new Size(464,double.PositiveInfinity));
+            panel.Arrange(new Rect(panel.DesiredSize));
+            panel.UpdateLayout();
+            for(int i=0;i<Engine.Modes.Length;i++)
+            {
+                var button=(System.Windows.Controls.RadioButton)panel.FindName("Style"+i);
+                complete&=(string)button.Content==Locale.Text(Engine.Modes[i]);
+            }
+            var exit=(FrameworkElement)panel.FindName("Quit");
+            var hide=(FrameworkElement)panel.FindName("Hide");
+            double right=exit.TranslatePoint(new Point(exit.ActualWidth,0),panel).X;
+            double left=hide.TranslatePoint(new Point(),panel).X;
+            var combo=(FrameworkElement)panel.FindName("Language");
+            var news=(FrameworkElement)panel.FindName("News");
+            complete&=combo.TranslatePoint(new Point(combo.ActualWidth,0),panel).X<=news.TranslatePoint(new Point(),panel).X;
+            Assert(complete && right<=left && panel.DesiredSize.Height<=820,"UI "+Locale.Codes[index]+" height="+panel.DesiredSize.Height+" margin="+(left-right));
+        }
+        Assert(Locale.Detect("zh-MO")==2 && Locale.Detect("zh-Hant")==1 && Locale.Detect("fr-FR")==4,"locale fallback");
+    }
+
+    /// <summary>核对配置兼容、宽高上限、位置边界和网络通知判定。使用内存样本，不修改桌面或访问 GitHub。</summary>
+    static void CheckNewOptions()
+    {
+        Assert(Engine.Decode(new[]{"100","67","4","0","yue-HK","test.gif","13","64","0"})==Engine.Motion &&
+            Engine.MediaPath=="test.gif" && Engine.Position==13 && Engine.Scale==64 && !Engine.Notifications &&
+            !Engine.RestartOnCrash && Locale.Index==3,"media and language preferences");
+        Assert(Engine.Decode(new[]{"90","50","0","0"})==0 && Engine.Notifications && !Engine.RestartOnCrash &&
+            Engine.Position==50 && Engine.Scale==100 && Engine.MediaPath=="","upgrade preserves settings and enables notices");
+        Engine.Decode(new[]{"100","60","4","1","en-GB","","-1","200","1"});
+        Assert(Engine.Position==50 && Engine.Scale==100 && Locale.Index==5,"layout preference bounds");
+        Assert(Engine.ColorValue(Engine.Motion)==Engine.ColorValue(2),"animation uses dark backing");
+        Assert(Motion.Fit(3072,72,360,72,100,0)==new Rect(0,0,360,72),"animation left");
+        Assert(Motion.Fit(1920,48,360,72,50,100)==new Rect(1800,12,120,24),"animation right and scaled");
+        Assert(Motion.Fit(120,48,8000,10,110,110)==new Rect(0,23,120,1),"panoramic frame clamped");
+        Assert(Motion.Fit(1,0,100,100,100,10).IsEmpty,"invalid surface");
+        bool bounded=true;
+        foreach(int pos in new[]{-1,0,33,50,99,100,101})
+        foreach(int scale in new[]{-50,5,55,100,101})
+        foreach(int width in new[]{1,72,500,7680})
+        foreach(int height in new[]{1,24,1080})
+        {
+            var r=Motion.Fit(1920,48,width,height,scale,pos);
+            bounded&=r.Left>=0 && r.Right<=1920 && r.Top>=0 && r.Bottom<=48 && r.Width>0 && r.Height>0;
+        }
+        Assert(bounded,"588 media bounds combinations");
+        Assert(!Motion.Local(@"\\server\share\danger.gif") && !Motion.Local("https://example.com/a.mp4") &&
+            !Motion.Local(@"C:\foo.m3u") && !Motion.Local(@"C:\file.exe:stream.gif"),"reject remote paths, playlists and streams");
+
+        var sample=System.Text.Encoding.UTF8.GetBytes("{\"tag_name\":\"v1.0.20261223.10\",\"draft\":false,\"prerelease\":false,"+
+            "\"body\":\"<!-- ClearBar:n1 -->测试公告<!-- /ClearBar -->\"}");
+        var result=Updates.Decode(sample,"1.0.20261223.02");
+        Assert(result.NewVersion && result.Id=="n1" && result.Notice=="测试公告","release and notice");
+        Assert(result.Unseen("","") && !result.Unseen(result.Tag,"n1") && result.Unseen(result.Tag,"old"),"deduplicate notifications");
+        result=Updates.Decode(sample,"1.0.20261224.01");
+        Assert(!result.NewVersion && result.Unseen("","") && !result.Unseen("","n1"),"new notice without upgrade");
+        Assert(Updates.ParseVersion("1.0.20261223.02")==Updates.ParseVersion("v1.0.20261223.2"),"numeric versions");
+        bool rejected=false;
+        try {Updates.ParseVersion("1.0.20261223.01/other");}catch(InvalidDataException){rejected=true;}
+        Assert(rejected,"reject malformed tag");
+        rejected=false;
+        try {Updates.Decode(new byte[262145],"1.0.20261223.02");}catch(InvalidDataException){rejected=true;}
+        Assert(rejected,"reject oversized response");
+        rejected=false;
+        try {Updates.Decode(System.Text.Encoding.UTF8.GetBytes("{\"tag_name\":\"1.0.20261223.05\",\"draft\":false,\"prerelease\":true}"),"1.0.20261223.02");}
+        catch(InvalidDataException){rejected=true;}
+        Assert(rejected,"reject preview");
+    }
+
     /// <summary>验证偏好、外观及程序集。args 含 --candidate 时只检查构建候选文件，返回失败数。</summary>
     [STAThread]
     static int Main(string[] args)
@@ -655,6 +748,8 @@ class Tests
         Assert(!TaskbarGuard.ShouldRestart(TaskbarGuard.CrashExit,false,shortRun,true),"shutdown stays stopped");
         Assert(!TaskbarGuard.ShouldRestart(TaskbarGuard.CrashExit,true,TimeSpan.FromSeconds(299),false),"crash loop blocked");
         Assert(TaskbarGuard.ShouldRestart(TaskbarGuard.CrashExit,true,TimeSpan.FromMinutes(5),false),"stable instance can recover again");
+        CheckNewOptions();
+        CheckLanguages();
         CheckRecovery();
         CheckSegments();
         CheckForeground();
@@ -671,10 +766,10 @@ class Tests
         }
         var app=Assembly.ReflectionOnlyLoadFrom(path);
         var resources=app.GetManifestResourceNames();
-        Assert(resources.Length==1 && resources[0]=="Panel.xaml","only panel embedded");
+        Assert(resources.Length==2 && Array.IndexOf(resources,"Panel.xaml")>=0 && Array.IndexOf(resources,"Languages.gz")>=0,"only panel and compressed languages embedded");
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.0.2.0","candidate version");
-        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261223.02","release product version");
+        Assert(app.GetName().Version.ToString()=="1.0.3.0","candidate version");
+        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261223.03","release product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||
@@ -682,7 +777,7 @@ class Tests
                 item.Name=="System.Runtime.WindowsRuntime" || item.Name=="System.Numerics" ||
                 ((item.Name=="Windows.System" || item.Name=="Windows.UI") && item.ContentType==AssemblyContentType.WindowsRuntime) ||
                 item.Name=="UIAutomationClient" || item.Name=="UIAutomationTypes" ||
-                item.Name=="System.Xaml" || item.Name=="System.Drawing" || item.Name=="System.Windows.Forms",item.Name);
+                item.Name=="System.Runtime.Serialization" || item.Name=="System.Xaml" || item.Name=="System.Drawing" || item.Name=="System.Windows.Forms",item.Name);
         }
         return failures;
     }

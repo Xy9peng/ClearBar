@@ -1,3 +1,4 @@
+// 2026/12/23 17:57:18  Xy9peng  动画沿用深色背景的窗口定位和原生前景检查，退出及时释放解码器。
 // 2026/12/23 14:08:34  Xy9peng  复用两屏的材质目标和色刷，隐藏时解除背景采样，避免每次切换重建合成器。
 // 2026/12/23 12:50:48  Xy9peng  整条材质放在真实前景后面，保持两屏共享底色。
 // 2026/12/23 12:14:06  Xy9peng  用同一个 Windows 合成器和色刷控制主副屏任务栏的空白区。
@@ -149,6 +150,28 @@ namespace ClearBar
         DispatcherQueueController controller;
         Compositor compositor;
         CompositionColorBrush color;
+        Motion motion;
+        internal event Action MediaChanged=delegate{};
+        internal System.Windows.Media.ImageSource Preview {get{return motion==null?null:motion.Preview;}}
+        internal bool MediaFailed {get{return motion!=null && motion.Failed;}}
+
+        /// <summary>只更新正在播放的各屏矩形，不改变窗口层级，无参数和返回值。</summary>
+        internal void ArrangeMedia()
+        {
+            if(motion!=null){motion.Arrange();}
+        }
+
+        /// <summary>离开动画或更换文件时释放所有媒体资源。无参数和返回值。</summary>
+        internal void StopMedia()
+        {
+            if(motion!=null)
+            {
+                motion.Dispose();
+                motion=null;
+                MediaChanged();
+            }
+        }
+
         int current=-1;
         internal bool Initialized { get { return compositor!=null; } }
 
@@ -203,6 +226,7 @@ namespace ClearBar
         /// <summary>隐藏此前材质，解除实时模糊并保留空闲窗口供下次使用。无参数及返回值。</summary>
         internal void Hide()
         {
+            StopMedia();
             if(current>0)
             {
                 foreach(var surface in surfaces.Values)
@@ -216,7 +240,7 @@ namespace ClearBar
         /// <summary>按 layouts 和 style 更新材质，返回是否成功。预备参数 warm 只允许创建隐藏目标，失败清除自有材质。</summary>
         internal bool Update(IReadOnlyDictionary<IntPtr,Segments.Layout> layouts,int style,bool warm=false)
         {
-            if(!warm && style!=1 && style!=2)
+            if(!warm && style!=1 && style!=2 && style!=Engine.Motion)
             {
                 Hide();
                 return true;
@@ -236,9 +260,19 @@ namespace ClearBar
             bool success=false;
             try
             {
-                if(compositor==null)
+                if(style==Engine.Motion)
                 {
-                    Initialize();
+                    if(motion==null)
+                    {
+                        Hide();
+                        motion=new Motion(MediaChanged);
+                    }
+                    motion.Prune(layouts);
+                }
+                else
+                {
+                    StopMedia();
+                    if(compositor==null){Initialize();}
                 }
                 if(current!=style)
                 {
@@ -267,6 +301,14 @@ namespace ClearBar
                         return false;
                     }
                     int x=box.Left+gap.Start,y=box.Top,w=gap.End-gap.Start,h=gap.Height;
+                    if(style==Engine.Motion)
+                    {
+                        if(!motion.Place(bar,gap.Front==IntPtr.Zero?bar:gap.Front,x,y,w,h))
+                        {
+                            return false;
+                        }
+                        continue;
+                    }
                     Surface surface;
                     bool added=!surfaces.TryGetValue(bar,out surface);
                     if(added)
@@ -284,7 +326,7 @@ namespace ClearBar
                         return false;
                     }
                 }
-                current=style;
+                current=style==Engine.Motion?0:style;
                 success=true;
                 return true;
             }
@@ -301,6 +343,7 @@ namespace ClearBar
         /// <summary>先释放目标窗口，再释放共用色刷和合成器。无参数与返回值，可重复执行。</summary>
         public void Dispose()
         {
+            StopMedia();
             foreach(var surface in surfaces.Values)
             {
                 surface.Dispose();

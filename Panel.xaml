@@ -1,3 +1,4 @@
+<!-- 2026/12/23 17:57:18  Xy9peng  语言切换、第五种模式、媒体布局及通知入口。 -->
 <!-- 2026/12/23 16:27:55  Xy9peng  共用开关样式，增加崩溃重启设置和带仓库链接的关于窗口。 -->
 <!-- 2026/12/23 14:21:52  Xy9peng  分段预览标出两侧图标和中间空白，不使用深色模式的固定底色。 -->
 <!-- 2026/12/23 12:50:48  Xy9peng  整条外观与分段提示。 -->
@@ -36,7 +37,7 @@
                     <ControlTemplate TargetType="RadioButton">
                         <Grid>
                             <Border x:Name="Pill" CornerRadius="14" Background="Transparent"/>
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            <Viewbox StretchDirection="DownOnly" Margin="3,0"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Viewbox>
                         </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Pill" Property="Background" Value="#70FFFFFF"/></Trigger>
@@ -106,25 +107,39 @@
                 </Trigger>
             </ControlTemplate.Triggers>
         </ControlTemplate>
+        <DataTemplate x:Key="NewsCard">
+            <StackPanel Width="368" Margin="20" TextElement.Foreground="#152A42">
+                <TextBlock Text="{Binding Heading}" FontSize="18" FontWeight="DemiBold" TextWrapping="Wrap"/>
+                <Border CornerRadius="14" Background="White" Margin="0,14,0,16" Padding="14,12">
+                    <ScrollViewer MaxHeight="240" VerticalScrollBarVisibility="Auto">
+                        <TextBlock Text="{Binding Summary}" TextWrapping="Wrap" LineHeight="21"/>
+                    </ScrollViewer>
+                </Border>
+                <DockPanel LastChildFill="False">
+                    <Button DockPanel.Dock="Right" IsCancel="True" Content="{DynamicResource CBClose}" Padding="12,7"/>
+                    <Button Tag="Release" Content="{DynamicResource CBRelease}" Padding="16,7" Foreground="White" Background="#087BEE"/>
+                </DockPanel>
+            </StackPanel>
+        </DataTemplate>
         <DataTemplate x:Key="AboutCard">
             <StackPanel Width="360" Margin="22,20" TextElement.FontFamily="Microsoft YaHei UI" TextElement.Foreground="#152A42">
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
                     <Image Width="50" Height="50" Margin="0,0,12,0" Source="{Binding Icon, RelativeSource={RelativeSource AncestorType=Window}}"/>
                     <StackPanel VerticalAlignment="Center">
-                        <TextBlock FontSize="19" FontWeight="DemiBold" Text="澄栏 ClearBar"/>
+                        <TextBlock FontSize="19" FontWeight="DemiBold" Text="ClearBar"/>
                         <TextBlock FontSize="12" Foreground="#48627B" Margin="0,3,0,0"><Run Text="{Binding Mode=OneWay}"/>  ·  Windows 11 x64</TextBlock>
                     </StackPanel>
                 </StackPanel>
                 <Border CornerRadius="14" Background="White" Padding="14,12">
                     <StackPanel>
-                        <TextBlock FontSize="13" LineHeight="22" TextWrapping="Wrap" Text="只在内存中处理任务栏前景，点击交给系统。&#10;实景试色只展示澄栏窗口的材质。&#10;关闭面板后，澄栏会留在系统托盘。"/>
+                        <TextBlock FontSize="13" LineHeight="22" TextWrapping="Wrap" Text="{DynamicResource CBInfo}"/>
                         <Border Height="1" Margin="0,12" Background="#182B4966"/>
-                        <TextBlock FontSize="13">项目主页　<Hyperlink NavigateUri="https://github.com/Xy9peng/ClearBar" Foreground="#0068C7" ToolTip="在默认浏览器中打开 GitHub 仓库">github.com/Xy9peng/ClearBar</Hyperlink></TextBlock>
+                        <TextBlock FontSize="13"><Run Text="{DynamicResource CBSite}"/>　<Hyperlink NavigateUri="https://github.com/Xy9peng/ClearBar" Foreground="#0068C7" ToolTip="{DynamicResource CBSite}">github.com/Xy9peng/ClearBar</Hyperlink></TextBlock>
                     </StackPanel>
                 </Border>
                 <Grid Margin="2,16,0,0">
                     <TextBlock VerticalAlignment="Center" Foreground="#48627B" FontSize="12" Text="© 2026 Xy9peng  ·  MIT"/>
-                    <Button IsCancel="True" HorizontalAlignment="Right" Padding="22,6" Content="关闭" FontSize="13" Cursor="Hand"/>
+                    <Button IsCancel="True" HorizontalAlignment="Right" Padding="22,6" Content="{DynamicResource CBClose}" FontSize="13" Cursor="Hand"/>
                 </Grid>
             </StackPanel>
         </DataTemplate>
@@ -139,27 +154,28 @@
             </LinearGradientBrush>
         </Border.Background>
     </Border>
-    <StackPanel Margin="22,0,22,18">
-        <Grid Height="76" Background="Transparent" x:Name="Header">
+    <StackPanel Margin="22,0,22,14">
+        <Grid Height="64" Background="Transparent" x:Name="Header">
             <Image x:Name="Logo" Width="42" Height="42" HorizontalAlignment="Left"/>
             <StackPanel Margin="54,0,0,0" VerticalAlignment="Center" Orientation="Horizontal">
-                <TextBlock Text="澄栏" FontSize="23" FontWeight="Bold"/>
-                <TextBlock Text="ClearBar" FontFamily="Segoe UI Semibold" FontSize="15" Margin="9,7,0,0" Foreground="#51687D"/>
+                <TextBlock x:Name="Brand" FontSize="22" FontWeight="Bold"/>
+                <TextBlock x:Name="EnglishBrand" Text="ClearBar" FontFamily="Segoe UI Semibold" FontSize="15" Margin="9,7,0,0" Foreground="#51687D"/>
             </StackPanel>
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                 <Border Background="#AFFFFFFF" CornerRadius="14" Padding="10,5" x:Name="Badge" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">
                         <Ellipse x:Name="Dot" Fill="#F29920" Width="8" Height="8" Margin="0,0,6,0"/>
-                        <TextBlock x:Name="Status" FontSize="12" Text="正在准备"/>
+                        <TextBlock x:Name="Status" MaxWidth="161" TextTrimming="CharacterEllipsis" FontSize="12" Text="{DynamicResource CBLoading}"/>
                     </StackPanel>
                 </Border>
-                <Button x:Name="ClosePanel" Margin="10,0,0,0" Padding="0" Width="30" Height="30" Background="#1C3C536E" ToolTip="收起到托盘" AutomationProperties.Name="关闭窗口">
+                <Button x:Name="ClosePanel" Margin="10,0,0,0" Padding="0" Width="30" Height="30" Background="#1C3C536E" ToolTip="{DynamicResource CBTray}" AutomationProperties.Name="{DynamicResource CBTray}">
                     <Path Stroke="#43556A" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 1,1 L 11,11 M 11,1 L 1,11"/>
                 </Button>
             </StackPanel>
         </Grid>
         <!-- 矢量山湖预览，底部色层与真实任务栏使用同一组颜色。 -->
-        <Canvas Width="420" Height="142">
+        <Border Height="142" ClipToBounds="True" CornerRadius="20">
+        <Canvas Width="420" Height="142" VerticalAlignment="Bottom">
             <Canvas.Clip><RectangleGeometry Rect="0,0,420,142" RadiusX="20" RadiusY="20"/></Canvas.Clip>
             <Canvas.Background>
                 <LinearGradientBrush StartPoint=".35,0" EndPoint=".55,1">
@@ -181,8 +197,9 @@
             <Path Fill="#103E59" Data="M0 67 Q21 69 53 83 L89 86 113 93 166 100 60 101 0 115 Z M420 73 L389 79 377 86 339 94 420 98Z"/>
             <Path Stroke="#34587B" StrokeThickness="1.5" Data="M180 37 q4 -1 7 3 q2 -5 7 -5 M204 29 q3 -1 5 2 q2 -3 5 -3 M157 29 q3 0 5 3 q2 -4 5 -4"/>
             <Button x:Name="Sample" Canvas.Top="11" Canvas.Left="12" Foreground="White" FontSize="12"
-                    Background="#99204060" Padding="12,5" Content="实景试色" ToolTip="在独立小窗中查看真实桌面材质，不改变系统任务栏"/>
+                    Background="#99204060" Padding="12,5" Content="{DynamicResource CBSample}" ToolTip="{DynamicResource CBSample}"/>
             <Rectangle x:Name="Strip" Width="420" Height="39" Canvas.Top="103"/>
+            <Image x:Name="MediaPreview" Stretch="Fill" IsHitTestVisible="False"/>
             <!-- 预览只示意系统保留范围，实机两端由 Windows 自行绘制。 -->
             <Canvas x:Name="Island" Width="420" Height="39" Canvas.Top="103" Visibility="Collapsed">
                 <Border Width="134" Height="39" CornerRadius="0,12,12,0" Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}" Opacity=".28"/>
@@ -202,64 +219,101 @@
                 <Path Fill="White" Data="M146 8 A5 4 0 1 1 151 12 L147 14 148 11 Q146 10 146 8"/>
             </Canvas>
         </Canvas>
-        <Border Margin="0,12,0,16" CornerRadius="17" Background="#B1DFE9F4" Padding="3">
-            <UniformGrid Rows="1" Height="36">
-                <RadioButton x:Name="Style0" Content="全透明" ToolTip="整条透出后方窗口，系统按钮处理点击"/>
-                <RadioButton x:Name="Style1" Content="亚克力" ToolTip="为整条任务栏应用实时磨砂"/>
-                <RadioButton x:Name="Style2" Content="深色" ToolTip="为整条任务栏使用深蓝底色"/>
-                <RadioButton x:Name="Style3" Content="分段透明" ToolTip="只让中间空白区透明，两端由 Windows 按当前主题绘制"/>
+        </Border>
+        <Border Margin="0,10,0,10" CornerRadius="17" Background="#B1DFE9F4" Padding="3">
+            <UniformGrid Rows="1" Height="36" TextElement.FontSize="13">
+                <RadioButton x:Name="Style0" Content="{DynamicResource CBClear}" ToolTip="{DynamicResource CBClear}"/>
+                <RadioButton x:Name="Style1" Content="{DynamicResource CBAcrylic}" ToolTip="{DynamicResource CBAcrylicHint}"/>
+                <RadioButton x:Name="Style2" Content="{DynamicResource CBDark}" ToolTip="{DynamicResource CBDark}"/>
+                <RadioButton x:Name="Style3" Content="{DynamicResource CBSplit}" ToolTip="{DynamicResource CBSplitHint}"/>
+                <RadioButton x:Name="Style4" Content="{DynamicResource CBMotion}" ToolTip="{DynamicResource CBMissing}"/>
             </UniformGrid>
         </Border>
         <Border CornerRadius="20" BorderThickness="1" BorderBrush="#BAFFFFFF" Background="#D6FFFFFF" Padding="18,14,18,10">
             <StackPanel>
                 <DockPanel>
                     <Path Stroke="#087DF6" StrokeThickness="1.6" Data="M1 6L9 2 17 6 9 10Z M1 10L9 14 17 10 M1 14L9 18 17 14" Margin="0,0,9,0"/>
-                    <TextBlock Text="面板透明度" FontWeight="DemiBold"/>
+                    <TextBlock Text="{DynamicResource CBPanel}" FontWeight="DemiBold"/>
                     <TextBlock x:Name="PanelValue" TextAlignment="Right" Foreground="#066BC8" FontWeight="DemiBold"/>
                 </DockPanel>
-                <Slider x:Name="PanelSlider" AutomationProperties.Name="面板透明度" Margin="0,4,0,0"/>
+                <Slider x:Name="PanelSlider" AutomationProperties.Name="{DynamicResource CBPanel}" Margin="0,4,0,0"/>
+                <StackPanel x:Name="MediaOptions" Visibility="Collapsed">
+                    <Border Height="1" Background="#182B4966" Margin="0,5,0,7"/>
+                    <DockPanel>
+                        <Button x:Name="Browse" Padding="12,5" Background="#16007AFF" Foreground="#006CD2" FontSize="13" Content="{DynamicResource CBBrowse}"/>
+                        <TextBlock x:Name="FileName" FontSize="12" VerticalAlignment="Center" Foreground="#48627B" Margin="10,0,0,0" TextTrimming="CharacterEllipsis"/>
+                    </DockPanel>
+                    <Grid Margin="0,6,0,0">
+                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <StackPanel Margin="0,0,10,0">
+                            <DockPanel><TextBlock Text="{DynamicResource CBPosition}"/><TextBlock x:Name="PositionValue" Foreground="#066BC8" TextAlignment="Right"/></DockPanel>
+                            <Slider x:Name="PositionSlider" AutomationProperties.Name="{DynamicResource CBPosition}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Margin="10,0,0,0">
+                            <DockPanel><TextBlock Text="{DynamicResource CBSize}"/><TextBlock x:Name="SizeValue" Foreground="#066BC8" TextAlignment="Right"/></DockPanel>
+                            <Slider x:Name="SizeSlider" Minimum="5" AutomationProperties.Name="{DynamicResource CBSize}"/>
+                        </StackPanel>
+                    </Grid>
+                </StackPanel>
                 <StackPanel x:Name="BarOptions" Visibility="Collapsed">
                     <Border Height="1" Background="#182B4966" Margin="0,9,0,13"/>
                     <DockPanel>
                         <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE7F4;" Foreground="#077BF1" FontSize="17" Margin="0,2,9,0"/>
-                        <TextBlock Text="任务栏透明度" FontWeight="DemiBold"/>
-                        <TextBlock Text="亚克力" FontSize="12" Foreground="#62778A" Margin="8,2,0,0"/>
+                        <TextBlock Text="{DynamicResource CBBar}" FontWeight="DemiBold"/>
+                        <TextBlock Text="{DynamicResource CBAcrylic}" FontSize="12" Foreground="#62778A" Margin="8,2,0,0"/>
                         <TextBlock x:Name="BarValue" TextAlignment="Right" Foreground="#066BC8" FontWeight="DemiBold"/>
                     </DockPanel>
-                    <Slider x:Name="BarSlider" AutomationProperties.Name="亚克力任务栏透明度" Margin="0,4,0,0" ToolTip="调节整条任务栏的底色，100% 时仍保留系统磨砂"/>
+                    <Slider x:Name="BarSlider" AutomationProperties.Name="{DynamicResource CBBar}" Margin="0,4,0,0" ToolTip="{DynamicResource CBAcrylicHint}"/>
                 </StackPanel>
             </StackPanel>
         </Border>
-        <Border Background="#D6FFFFFF" BorderThickness="1" BorderBrush="#AAFFFFFF" CornerRadius="20" Margin="0,14,0,0" Padding="18,0,16,0">
+        <Border Background="#D6FFFFFF" BorderThickness="1" BorderBrush="#AAFFFFFF" CornerRadius="20" Margin="0,10,0,0" Padding="18,0,16,0">
             <StackPanel>
-                <Grid Height="51" x:Name="LoginRow">
+                <Grid Height="43" x:Name="LoginRow">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE7E8;" Foreground="#0379F0" FontSize="17" Margin="0,2,9,0"/>
-                        <TextBlock Text="登录 Windows 后自动启动"/>
+                        <TextBlock Text="{DynamicResource CBLogin}"/>
                     </StackPanel>
-                    <CheckBox x:Name="Login" AutomationProperties.Name="登录 Windows 后自动启动" HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand" Template="{StaticResource Switch}" ToolTip="请避免同时启动其他任务栏外观工具"/>
+                    <CheckBox x:Name="Login" AutomationProperties.Name="{DynamicResource CBLogin}" HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand" Template="{StaticResource Switch}" ToolTip="{DynamicResource CBLogin}"/>
                 </Grid>
                 <Border x:Name="LoginDivider" Height="1" Background="#182B4966"/>
-                <Grid Height="51">
+                <Grid Height="43">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE72C;" Foreground="#0379F0" FontSize="17" Margin="0,2,9,0"/>
-                        <TextBlock Text="崩溃后自动重启"/>
+                        <TextBlock Text="{DynamicResource CBRestart}"/>
                     </StackPanel>
-                    <CheckBox x:Name="RestartOnCrash" AutomationProperties.Name="崩溃后自动重启" HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand" Template="{StaticResource Switch}" ToolTip="关闭后仍会还原任务栏。手动退出时不会自动重启。"/>
+                    <CheckBox x:Name="RestartOnCrash" AutomationProperties.Name="{DynamicResource CBRestart}" HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand" Template="{StaticResource Switch}" ToolTip="{DynamicResource CBCrashHint}"/>
                 </Grid>
                 <Border Height="1" Background="#182B4966"/>
-                <Grid MinHeight="49">
-                    <TextBlock x:Name="Detail" MaxHeight="62" TextTrimming="CharacterEllipsis" Margin="0,7,100,7" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="12" Foreground="#48627B" Text="正在读取桌面状态"/>
-                    <Button x:Name="Refresh" HorizontalAlignment="Right" VerticalAlignment="Center" Content="重新应用" Foreground="#006CD2" FontSize="13" Padding="12,6" Background="#16007AFF"/>
+                <Grid Height="43">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center" ToolTip="{DynamicResource CBPrivacy}">
+                        <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xEA8F;" Foreground="#0379F0" FontSize="17" Margin="0,2,9,0"/>
+                        <TextBlock Text="{DynamicResource CBAlerts}"/>
+                        <TextBlock Text=" · GitHub" FontSize="12" Foreground="#48627B" VerticalAlignment="Center"/>
+                    </StackPanel>
+                    <CheckBox x:Name="Alerts" AutomationProperties.Name="{DynamicResource CBAlerts}" HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand" Template="{StaticResource Switch}" ToolTip="{DynamicResource CBPrivacy}"/>
+                </Grid>
+                <Border Height="1" Background="#182B4966"/>
+                <Grid Height="44">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xF2B7;" Foreground="#0379F0" FontSize="17" Margin="0,2,9,0"/>
+                        <ComboBox x:Name="Language" AutomationProperties.Name="{DynamicResource CBLanguage}" Width="151" FontSize="13" Padding="6,3" Cursor="Hand"/>
+                    </StackPanel>
+                    <Button x:Name="News" HorizontalAlignment="Right" VerticalAlignment="Center" Content="{DynamicResource CBCheck}" ToolTip="{DynamicResource CBPrivacy}" Foreground="#006CD2" FontSize="13" Padding="6,5"/>
+                </Grid>
+                <Border Height="1" Background="#182B4966"/>
+                <Grid MinHeight="46">
+                    <TextBlock x:Name="Detail" MaxHeight="62" TextTrimming="CharacterEllipsis" Margin="0,7,112,7" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="12" Foreground="#48627B" Text="{DynamicResource CBLoading}"/>
+                    <Button x:Name="Refresh" HorizontalAlignment="Right" VerticalAlignment="Center" Content="{DynamicResource CBApply}" Foreground="#006CD2" FontSize="13" Padding="12,6" Background="#16007AFF"/>
                 </Grid>
             </StackPanel>
         </Border>
         <Grid Margin="0,16,0,0" Height="42">
             <StackPanel Orientation="Horizontal">
-                <Button x:Name="About" Content="关于澄栏"/>
-                <Button x:Name="Quit" Content="退出" Foreground="#A33744"/>
+                <Button x:Name="About" Content="{DynamicResource CBAbout}"/>
+                <Button x:Name="Quit" Content="{DynamicResource CBQuit}" Foreground="#A33744"/>
             </StackPanel>
-            <Button x:Name="Hide" HorizontalAlignment="Right" Background="#087BEE" Foreground="White" FontWeight="DemiBold" Padding="34,8" Content="收起到托盘"/>
+            <Button x:Name="Hide" HorizontalAlignment="Right" Background="#087BEE" Foreground="White" FontWeight="DemiBold" Padding="18,8" Content="{DynamicResource CBTray}"/>
         </Grid>
     </StackPanel>
 </Grid>
