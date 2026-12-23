@@ -1,3 +1,4 @@
+<!-- 2026/12/23 16:27:55  Xy9peng  共用开关样式，增加崩溃重启设置和带仓库链接的关于窗口。 -->
 <!-- 2026/12/23 14:21:52  Xy9peng  分段预览标出两侧图标和中间空白，不使用深色模式的固定底色。 -->
 <!-- 2026/12/23 12:50:48  Xy9peng  整条外观与分段提示。 -->
 <!-- 2026/12/23 12:01:10  Xy9peng  标注局部应用范围和原生点击行为。 -->
@@ -92,6 +93,41 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <ControlTemplate x:Key="Switch" TargetType="CheckBox">
+            <Border Width="48" Height="28" CornerRadius="14" Background="#C8D1DA" x:Name="Rail" Padding="2">
+                <Ellipse x:Name="Knob" Fill="White" Width="24" HorizontalAlignment="Left">
+                    <Ellipse.Effect><DropShadowEffect Opacity=".2" BlurRadius="3" Direction="270" ShadowDepth="1"/></Ellipse.Effect>
+                </Ellipse>
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter TargetName="Rail" Property="Background" Value="#30C766"/>
+                    <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
+        <DataTemplate x:Key="AboutCard">
+            <StackPanel Width="360" Margin="22,20" TextElement.FontFamily="Microsoft YaHei UI" TextElement.Foreground="#152A42">
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,16">
+                    <Image Width="50" Height="50" Margin="0,0,12,0" Source="{Binding Icon, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock FontSize="19" FontWeight="DemiBold" Text="澄栏 ClearBar"/>
+                        <TextBlock FontSize="12" Foreground="#48627B" Margin="0,3,0,0"><Run Text="{Binding Mode=OneWay}"/>  ·  Windows 11 x64</TextBlock>
+                    </StackPanel>
+                </StackPanel>
+                <Border CornerRadius="14" Background="White" Padding="14,12">
+                    <StackPanel>
+                        <TextBlock FontSize="13" LineHeight="22" TextWrapping="Wrap" Text="只在内存中处理任务栏前景，点击交给系统。&#10;实景试色只展示澄栏窗口的材质。&#10;关闭面板后，澄栏会留在系统托盘。"/>
+                        <Border Height="1" Margin="0,12" Background="#182B4966"/>
+                        <TextBlock FontSize="13">项目主页　<Hyperlink NavigateUri="https://github.com/Xy9peng/ClearBar" Foreground="#0068C7" ToolTip="在默认浏览器中打开 GitHub 仓库">github.com/Xy9peng/ClearBar</Hyperlink></TextBlock>
+                    </StackPanel>
+                </Border>
+                <Grid Margin="2,16,0,0">
+                    <TextBlock VerticalAlignment="Center" Foreground="#48627B" FontSize="12" Text="© 2026 Xy9peng  ·  MIT"/>
+                    <Button IsCancel="True" HorizontalAlignment="Right" Padding="22,6" Content="关闭" FontSize="13" Cursor="Hand"/>
+                </Grid>
+            </StackPanel>
+        </DataTemplate>
     </Grid.Resources>
     <Border x:Name="Tint" Background="#F0F6FF"/>
     <Border IsHitTestVisible="False">
@@ -201,25 +237,17 @@
                         <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE7E8;" Foreground="#0379F0" FontSize="17" Margin="0,2,9,0"/>
                         <TextBlock Text="登录 Windows 后自动启动"/>
                     </StackPanel>
-                    <CheckBox x:Name="Login" AutomationProperties.Name="登录 Windows 后自动启动" HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand" ToolTip="请避免同时启动其他任务栏外观工具">
-                        <CheckBox.Template>
-                            <ControlTemplate TargetType="CheckBox">
-                                <Border Width="48" Height="28" CornerRadius="14" Background="#C8D1DA" x:Name="Rail" Padding="2">
-                                    <Ellipse x:Name="Knob" Fill="White" Width="24" HorizontalAlignment="Left">
-                                        <Ellipse.Effect><DropShadowEffect Opacity=".2" BlurRadius="3" Direction="270" ShadowDepth="1"/></Ellipse.Effect>
-                                    </Ellipse>
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsChecked" Value="True">
-                                        <Setter TargetName="Rail" Property="Background" Value="#30C766"/>
-                                        <Setter TargetName="Knob" Property="HorizontalAlignment" Value="Right"/>
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </CheckBox.Template>
-                    </CheckBox>
+                    <CheckBox x:Name="Login" AutomationProperties.Name="登录 Windows 后自动启动" HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand" Template="{StaticResource Switch}" ToolTip="请避免同时启动其他任务栏外观工具"/>
                 </Grid>
                 <Border x:Name="LoginDivider" Height="1" Background="#182B4966"/>
+                <Grid Height="51">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE72C;" Foreground="#0379F0" FontSize="17" Margin="0,2,9,0"/>
+                        <TextBlock Text="崩溃后自动重启"/>
+                    </StackPanel>
+                    <CheckBox x:Name="RestartOnCrash" AutomationProperties.Name="崩溃后自动重启" HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand" Template="{StaticResource Switch}" ToolTip="关闭后仍会还原任务栏。手动退出时不会自动重启。"/>
+                </Grid>
+                <Border Height="1" Background="#182B4966"/>
                 <Grid MinHeight="49">
                     <TextBlock x:Name="Detail" MaxHeight="62" TextTrimming="CharacterEllipsis" Margin="0,7,100,7" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="12" Foreground="#48627B" Text="正在读取桌面状态"/>
                     <Button x:Name="Refresh" HorizontalAlignment="Right" VerticalAlignment="Center" Content="重新应用" Foreground="#006CD2" FontSize="13" Padding="12,6" Background="#16007AFF"/>

@@ -1,3 +1,6 @@
+// 2026/12/23 16:41:53  Xy9peng  同步 1.0.20261223.02 产品版本及数字构建号。
+// 2026/12/23 16:27:55  Xy9peng  验证新旧偏好和自动重启开关互不影响。
+// 2026/12/23 16:19:17  Xy9peng  核对崩溃重试范围，禁止正常退出、关机、未知终止和连续崩溃时误重启。
 // 2026/12/23 14:59:28  Xy9peng  分别核对内部构建号和面向用户的完整版本号。
 // 2026/12/23 14:11:47  Xy9peng  验证分段首帧、恢复记录兼容性及保护进程归属。
 // 2026/12/23 12:50:48  Xy9peng  核对独立整条版本和系统引用。
@@ -616,7 +619,12 @@ class Tests
             return 1;
         }
 #endif
-        Assert(Engine.Decode(new string[0])==0,"initial mode");
+        Assert(Engine.Decode(new[]{"81","63","1","0"})==1 && !Engine.RestartOnCrash &&
+            Engine.PanelTransparency==81 && Engine.BarTransparency==63,"disable restart without changing acrylic");
+        Assert(Engine.Decode(new[]{"81","63","3"})==3 && Engine.RestartOnCrash,"legacy profile keeps restart enabled");
+        Assert(Engine.Decode(new[]{"27","54","2","invalid"})==2 && !Engine.RestartOnCrash,"unknown flag skips restart");
+        Assert(Engine.Decode(new[]{"81","63","1","1"})==1 && Engine.RestartOnCrash,"enable restart");
+        Assert(Engine.Decode(new string[0])==0 && Engine.RestartOnCrash,"initial mode and restart");
         Assert(Engine.PanelTransparency==55 && Engine.BarTransparency==60,"initial values");
         Assert(Engine.Decode(new[]{"100","69"})==0 && Engine.BarTransparency==69,"legacy preferences");
         Assert(Engine.Decode(new[]{"0","100","1"})==1 && Engine.PanelTransparency==0,"acrylic selection");
@@ -637,6 +645,16 @@ class Tests
         Assert(Engine.ColorValue(1)==0x004D3521,"zero tint");
         Assert(Engine.ColorValue(0)==0 && Engine.ColorValue(2)==0xFF3D2818,"independent modes");
         Assert(Engine.ColorValue(Engine.Split)==0,"no application tint on native segments");
+        // 仅核对退出决策，不真实结束桌面进程。
+        var shortRun=TimeSpan.FromSeconds(10);
+        Assert(TaskbarGuard.ShouldRestart(TaskbarGuard.CrashExit,false,shortRun,false),"main loop crash restarts");
+        Assert(TaskbarGuard.ShouldRestart(unchecked((int)0xE0434352),false,shortRun,false),"CLR crash restarts");
+        Assert(TaskbarGuard.ShouldRestart(unchecked((int)0xC0000005),false,shortRun,false),"native crash restarts");
+        Assert(!TaskbarGuard.ShouldRestart(0,false,shortRun,false),"normal exit stays stopped");
+        Assert(!TaskbarGuard.ShouldRestart(1,false,shortRun,false),"unknown termination stays stopped");
+        Assert(!TaskbarGuard.ShouldRestart(TaskbarGuard.CrashExit,false,shortRun,true),"shutdown stays stopped");
+        Assert(!TaskbarGuard.ShouldRestart(TaskbarGuard.CrashExit,true,TimeSpan.FromSeconds(299),false),"crash loop blocked");
+        Assert(TaskbarGuard.ShouldRestart(TaskbarGuard.CrashExit,true,TimeSpan.FromMinutes(5),false),"stable instance can recover again");
         CheckRecovery();
         CheckSegments();
         CheckForeground();
@@ -655,8 +673,8 @@ class Tests
         var resources=app.GetManifestResourceNames();
         Assert(resources.Length==1 && resources[0]=="Panel.xaml","only panel embedded");
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.0.1.0","candidate version");
-        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261223.01","release product version");
+        Assert(app.GetName().Version.ToString()=="1.0.2.0","candidate version");
+        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261223.02","release product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||

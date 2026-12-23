@@ -1,3 +1,4 @@
+// 2026/12/23 16:19:17  Xy9peng  前景刷新失败时停帧并还原，交给现有检查逻辑重试。
 // 2026/12/23 14:07:28  Xy9peng  分段切回前先备好完整图标与材质，一次检查保护状态，避免逐屏重复等待。
 // 2026/12/23 12:49:24  Xy9peng  分离系统任务栏自身前景，原生窗口保留输入。每屏独立取帧，只使用内存。
 using System;
@@ -148,6 +149,21 @@ namespace ClearBar
 
         /// <summary>处理计时器 sender 的事件 e。鼠标靠近任务栏或前台切换时优先刷新，其余时间降低取帧频率，无返回值。</summary>
         void Tick(object sender,EventArgs e)
+        {
+            try
+            {
+                RefreshFrames();
+            }
+            catch(Exception error)
+            {
+                TaskbarGuard.Log("frame update",error);
+                Stop();
+                interrupted();
+            }
+        }
+
+        /// <summary>按光标活动和时钟变化给各屏排队取帧，已有帧异常时停止合成并通知主窗口。无参数和返回值。</summary>
+        void RefreshFrames()
         {
             int now=Environment.TickCount;
             Point pos;

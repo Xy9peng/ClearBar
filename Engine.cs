@@ -1,3 +1,4 @@
+// 2026/12/23 16:27:55  Xy9peng  偏好第四行记录异常重启开关，兼容旧版配置。
 // 2026/12/23 12:50:48  Xy9peng  统一整条效果的托盘名称。
 // 2026/12/23 12:11:01  Xy9peng  面板、托盘统一注明 XAML 任务栏的局部效果。
 // 2026/12/23 11:25:50  Xy9peng  原子写入使用目标所在目录，隔离测试恢复记录与用户偏好。
@@ -17,6 +18,7 @@ namespace ClearBar
         static readonly string Preferences=Path.Combine(Root,"appearance.txt");
         internal static readonly string Regions=Path.Combine(Root,"segments.txt");
         public static int PanelTransparency=55, BarTransparency=60;
+        internal static bool RestartOnCrash=true;
         internal const int Split=3;
         public static readonly string[] Labels={"全透明","亚克力","深色","分段透明"};
 #if !MSIX
@@ -31,10 +33,11 @@ namespace ClearBar
         }
 
 #endif
-        /// <summary>校验 lines 中两项透明度和样式，更新面板参数并返回样式索引。缺失项取默认值。</summary>
+        /// <summary>校验 lines 中的透明度、样式和重启开关，更新偏好并返回样式索引。旧版没有第四行时保留自动重启。</summary>
         internal static int Decode(string[] lines)
         {
             int panel,bar,style;
+            RestartOnCrash=lines.Length<4 || lines[3]=="1";
             PanelTransparency=55;
             BarTransparency=60;
             if(lines.Length>=2 && int.TryParse(lines[0],out panel) && int.TryParse(lines[1],out bar)
@@ -56,10 +59,11 @@ namespace ClearBar
             return Decode(File.Exists(Preferences)?File.ReadAllLines(Preferences):new string[0]);
         }
 
-        /// <summary>保存样式索引 i 及两个百分比，不改变登录设置。无返回值。</summary>
-        public static void Save(int i)
+        /// <summary>保存样式索引 i、透明度和重启设置 restartOnCrash。写入成功后更新内存，不改变登录设置，无返回值。</summary>
+        public static void Save(int i,bool restartOnCrash)
         {
-            WriteSettings(Preferences,new[]{PanelTransparency.ToString(),BarTransparency.ToString(),i.ToString()});
+            WriteSettings(Preferences,new[]{PanelTransparency.ToString(),BarTransparency.ToString(),i.ToString(),restartOnCrash?"1":"0"});
+            RestartOnCrash=restartOnCrash;
         }
 
         /// <summary>在澄栏目录内原子写入 path 的各行 lines。写入失败清理本次临时文件，无返回值。</summary>

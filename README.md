@@ -1,14 +1,17 @@
+<!-- 2026/12/23 16:41:53  Xy9peng  更新第二版下载链接、崩溃恢复说明与签名状态。 -->
+<!-- 2026/12/23 16:27:55  Xy9peng  说明自动重启开关与关于窗口的仓库链接。 -->
 # 澄栏 ClearBar
 
-[下载澄栏 ClearBar 1.0.20261223.01](https://github.com/Xy9peng/ClearBar/releases/download/1.0.20261223.01/ClearBar-1.0.20261223.01-win-x64-Setup.exe) · [发布说明与 SHA-256](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261223.01) · [Code signing policy](#code-signing-policy)
+[下载澄栏 ClearBar 1.0.20261223.02](https://github.com/Xy9peng/ClearBar/releases/download/1.0.20261223.02/ClearBar-1.0.20261223.02-win-x64-Setup.exe) · [发布说明与 SHA-256](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261223.02) · [Code signing policy](#code-signing-policy)
 
 在 Windows 11 x64 上切换任务栏的透明、磨砂与深色外观。安装后从开始菜单打开「澄栏 ClearBar」，从面板或托盘选择模式。关闭面板后程序会留在托盘，选择「退出澄栏」还原系统外观。
 
-首版安装程序及主程序均未签名，Windows 可能提示发布者未知。可用 PowerShell 的 `Get-FileHash` 核对下载文件与发布页的 SHA-256。散列值用于比对文件，无法验证发布者身份。
+本版安装程序及主程序均未签名，Windows 可能提示发布者未知。可用 PowerShell 的 `Get-FileHash` 核对下载文件与发布页的 SHA-256。散列值用于比对文件，无法验证发布者身份。
 
 安装前请先从托盘退出已运行的澄栏。安装程序只为当前用户创建开始菜单快捷方式，不自动启用登录启动。卸载前如曾为安装版开启登录启动，请先在面板中关闭，再退出澄栏。从 Windows「设置 → 应用 → 安装的应用」卸载后，个人外观偏好会保留。
 
 <!-- 2026/12/23 15:19:38  Xy9peng  更新项目许可，说明首版签名状态、签名计划及隐私政策。 -->
+<!-- 2026/12/23 16:19:17  Xy9peng  说明本地故障日志、崩溃后自动恢复及停止重试的条件。 -->
 <!-- 2026/12/23 15:28:25  Xy9peng  补充手动构建与测试产物的范围。 -->
 <!-- 2026/12/23 15:01:36  Xy9peng  首版安装、签名状态、版本编号与打包说明。 -->
 <!-- 2026/12/23 14:30:44  Xy9peng  补充 1.6.1 的分段切换、原生两端和四种模式的退出保护。 -->
@@ -27,7 +30,7 @@
 
 只有「亚克力」显示任务栏透明度。调到 100% 会去掉底色，仍保留模糊。「面板透明度」只影响澄栏窗口。「实景试色」打开独立的材质样窗，效果以真实任务栏为准。
 
-右上角显示当前外观及处理结果，下面一行给出检测到的任务栏数量。澄栏无需联网或额外宿主。面板收起后，重新运行程序可以唤回它。
+右上角显示当前外观及处理结果，下面一行给出检测到的任务栏数量。澄栏无需联网或额外宿主。面板收起后，重新运行程序可以唤回它。「关于澄栏」中提供项目主页链接，点击后用默认浏览器打开 GitHub 仓库。
 
 切入分段时，澄栏先撤下自己的底色，再让 Windows 绘制两端。如果系统使用深色主题，保留区域也可能偏暗。切出时各屏同时读取新的图标画面，准备好后再撤销中间的裁剪。面板中的分段预览仅示意透明范围。
 
@@ -49,9 +52,12 @@ ClearBar processes taskbar images and settings locally. It does not send data ov
 
 整条模式只在内存中读取 Windows 提供的任务栏窗口内容，分离图标、文字和监控数字，不采集任务栏以外的桌面图像，不保存任务栏画面。分段模式只需控件布局。程序不向资源管理器加载扩展。文末实录由开发时的独立采集工具制作，便携版没有录制功能。
 
-- `%LOCALAPPDATA%\ClearBar\appearance.txt` 保存面板透明度、任务栏透明度和上次选择。切换模式和拖动滑块时立即更新面板，操作停止约 150 毫秒后合并保存偏好。正常退出前会写完最后一次选择。便携版只有在手动操作登录启动开关时才改写登录项。
+- `%LOCALAPPDATA%\ClearBar\appearance.txt` 保存面板透明度、任务栏透明度、上次选择的模式和「崩溃后自动重启」开关。开关修改后立即保存，与登录启动互相独立。切换模式和拖动滑块时立即更新面板，操作停止约 150 毫秒后合并保存偏好。正常退出前会写完最后一次选择。便携版只有在手动操作登录启动开关时才改写登录项。
 - 四种模式共用同一份 EXE 启动的恢复进程。它等待主程序退出，不读取任务栏画面。切换外观时无需反复启动它。正常退出时主程序先还原两屏，恢复进程随后关闭。
 - 主程序意外结束时，恢复进程会核对所属实例、窗口和当前样式，撤销澄栏的修改。`foreground.txt` 记录整条显示的窗口和进程编号，`segments.txt` 还记录分段区域和形状。若两个进程一起被结束，可以重新运行澄栏再正常退出。
+- **崩溃恢复** 默认开启，旧配置也沿用此默认值。关闭「崩溃后自动重启」仍会尝试还原系统任务栏。开启后，在退出保护就绪时生效。主循环报错、意外结束或出现可识别的运行时崩溃时，保护进程先还原系统任务栏，成功后等待约 1.2 秒，再从同一路径重启至托盘，读取最后保存的模式和透明度。自动恢复后的前 5 分钟内若再次崩溃，只还原外观，不再自动重启。
+- 选择「退出澄栏」、系统结束会话、未知终止码、还原失败或已有新实例时不会自动重启。程序卡住但进程未退出时不会强制结束进程。恢复过程不修改登录启动项，也不安装服务。
+- `%LOCALAPPDATA%\ClearBar\recovery.log` 在本机记录启动、首次应用状态、退出、异常类型、调用方法、进程号和恢复结果，达到 128 KiB 后在下次写入时清空旧记录。日志不包含任务栏图像，不会上传。
 - 看到「等待前景」「检测中断」或「待还原」时，先等桌面就绪，再点「重新应用」。如有其他外观软件正在管理同一任务栏，先停止重叠操作。显示状态来自窗口和材质回读，仍需目视确认最终效果。
 
 ## 从源码构建
@@ -67,7 +73,7 @@ ClearBar processes taskbar images and settings locally. It does not send data ov
 
 第一条生成 `bin\ClearBar.exe` 并运行常规测试，第二条还会测试独立 XAML 窗口中的画刷、命中、像素和恢复。测试需要交互式桌面和可用的系统透明效果。XAML 测试不修改系统任务栏。退出正在运行的澄栏后，执行 `.\build.ps1` 可以在测试通过后更新根目录程序。
 
-制作安装包时，先运行 `.\build.ps1 -CandidateOnly`，再使用 [Inno Setup](https://jrsoftware.org/inno-setup/downloads) 7.1.1 的 `ISCC.exe installer.iss` 编译，输出位于 `bin`。安装脚本读取主程序的产品版本。首版为 `1.0.20261223.01`，Windows 程序集、清单和 MSIX 采用数字构建号 `1.0.1.0`。构建 MSIX 会替换 `bin\ClearBar.exe`，打包桌面安装版前需重新构建桌面程序。
+制作安装包时，先运行 `.\build.ps1 -CandidateOnly`，再使用 [Inno Setup](https://jrsoftware.org/inno-setup/downloads) 7.1.1 的 `ISCC.exe installer.iss` 编译，输出位于 `bin`。安装脚本读取主程序的产品版本。本版为 `1.0.20261223.02`，Windows 程序集、清单和 MSIX 采用数字构建号 `1.0.2.0`。构建 MSIX 会替换 `bin\ClearBar.exe`，打包桌面安装版前需重新构建桌面程序。
 
 | 文件 | 职责 |
 | --- | --- |
@@ -89,9 +95,9 @@ ClearBar processes taskbar images and settings locally. It does not send data ov
 
 ## Code signing policy
 
-首版安装包和主程序均未签名。澄栏计划为后续版本申请 SignPath Foundation 的免费代码签名，目前尚未获批。
+本版安装包和主程序均未签名。澄栏计划为后续版本申请 SignPath Foundation 的免费代码签名，目前尚未获批。
 
-The first release is unsigned. If the application is approved, future releases signed through the program will carry this credit:
+The installer and application for this release are unsigned. If the application is approved, future releases signed through the program will carry this credit:
 
 > Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
 

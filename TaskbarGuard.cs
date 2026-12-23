@@ -1,3 +1,5 @@
+// 2026/12/23 16:27:55  Xy9peng  恢复外观后再核对用户的自动重启偏好。
+// 2026/12/23 16:19:17  Xy9peng  记录退出原因，核对恢复结果并限制崩溃重启频率。
 // 2026/12/23 14:06:56  Xy9peng  四种外观复用同一退出保护，分段中断也按控制进程编号核对恢复。
 // 2026/12/23 12:48:34  Xy9peng  独立记录任务栏显示状态，正常退出、进程中断或下次启动时精确撤销。
 using System;
@@ -130,8 +132,60 @@ namespace ClearBar
             catch(UnauthorizedAccessException){return false;}
         }
 
-        /// <summary>同一 EXE 的退出保护入口。parentId 须为同路径同会话实例。只等待父实例关闭管道，不绘制或读取屏幕，无返回值。</summary>
-        internal static void Watch(int parentId)
+        internal const string SignalName=@"Local\ClearBar.Show.15C09FD6";
+        internal const int CrashExit=0x4342;
+        internal bool Restarted;
+
+        /// <summary>读取 index 对应的系统指标。SM_SHUTTINGDOWN 为 0x2000，非零表示会话即将结束。无副作用。</summary>
+        [DllImport("user32.dll")]
+        static extern int GetSystemMetrics(int index);
+
+        /// <summary>把 eventName 和可选异常 error 的类型、调用位置写到本机限长日志。不记录任务栏内容，写入失败不影响恢复，无返回值。</summary>
+        internal static void Log(string eventName,Exception error=null)
+        {
+            try
+            {
+                var folder=Path.GetDirectoryName(Journal);
+                Directory.CreateDirectory(folder);
+                var file=new FileInfo(Path.Combine(folder,"recovery.log"));
+                if(error!=null)
+                {
+                    // 不记录可能夹带用户数据的异常消息或文件路径。
+                    var frames=new StackTrace(error,false);
+                    eventName+=" "+error.GetType().FullName+" 0x"+error.HResult.ToString("X8");
+                    for(int i=0;i<Math.Min(6,frames.FrameCount);i++)
+                    {
+                        var method=frames.GetFrame(i).GetMethod();
+                        if(method!=null)
+                        {
+                            eventName+=" "+method.DeclaringType+"."+method.Name;
+                        }
+                    }
+                }
+                using(var self=Process.GetCurrentProcess())
+                using(var writer=new StreamWriter(file.FullName,!file.Exists || file.Length<131072))
+                {
+                    writer.WriteLine("{0:yyyy-MM-dd HH:mm:ss.fff} [{1}] {2}",DateTime.Now,self.Id,eventName);
+                }
+            }
+            catch(Exception) { /* 故障记录不能中断退出或再次触发异常。 */ }
+        }
+
+        /// <summary>按退出码 code、是否已重启 restarted、运行时长 uptime 和关机状态 ending 判断是否允许重启。无副作用。</summary>
+        internal static bool ShouldRestart(int code,bool restarted,TimeSpan uptime,bool ending)
+        {
+            if(ending || (restarted && uptime<TimeSpan.FromMinutes(5)))
+            {
+                return false;
+            }
+            // 仅接受主循环报告的故障或明确的 CLR、访问冲突、栈溢出、快速失败和堆损坏码。
+            // 手动终止或未知退出码只撤销外观，不推测用户意图。
+            return code==CrashExit || code==unchecked((int)0xE0434352) || code==unchecked((int)0xC0000005) ||
+                code==unchecked((int)0xC00000FD) || code==unchecked((int)0xC0000409) || code==unchecked((int)0xC0000374);
+        }
+
+        /// <summary>监护同路径同会话的 parentId，restarted 表示其是否由恢复进程启动。先还原任务栏，再按崩溃类型决定是否重启至托盘，无返回值。</summary>
+        internal static void Watch(int parentId,bool restarted)
         {
             try
             {
@@ -142,28 +196,90 @@ namespace ClearBar
                     {
                         return;
                     }
+                    // 就绪前持有进程句柄，父进程消失后仍能读取同一实例的退出码。
+                    if(parent.Handle==IntPtr.Zero)
+                    {
+                        return;
+                    }
+                    var started=parent.StartTime.ToUniversalTime();
                     Console.WriteLine("ClearBar.Ready");
                     Console.Out.Flush();
-                    if(Console.ReadLine()!="restored" && parent.WaitForExit(4000))
+                    var message=Console.ReadLine();
+                    bool closing=message=="closing";
+                    if(closing)
                     {
-                        // 仅接管已退出主进程的记录。若新实例已写入，不能撤销新实例的外观。
-                        try
+                        message=Console.ReadLine();
+                    }
+                    if(message=="restored" || !parent.WaitForExit(4000))
+                    {
+                        return;
+                    }
+                    int failed;
+                    bool restored;
+                    try
+                    {
+                        new Segments(expectedController:parentId).Update(null,out failed);
+                    }
+                    finally
+                    {
+                        // 分段和整条可能同时有记录，两者都必须成功还原才能重启。
+                        restored=Recover(parentId);
+                    }
+                    var code=parent.ExitCode;
+                    var uptime=DateTime.UtcNow-started;
+                    bool recovered=restored && failed==0;
+                    Log("parent="+parentId+" exit=0x"+code.ToString("X8")+" restored="+recovered+" uptime="+(long)uptime.TotalSeconds);
+                    if(!recovered || closing || !ShouldRestart(code,restarted,uptime,GetSystemMetrics(0x2000)!=0))
+                    {
+                        Log("restart skipped");
+                        return;
+                    }
+
+                    // 主进程可能在保护启动后调整开关。还原完成后才读取最终偏好，关闭时仅停止重启。
+                    Engine.ReadStyle();
+                    if(!Engine.RestartOnCrash)
+                    {
+                        Log("restart disabled");
+                        return;
+                    }
+
+                    // 留出系统恢复和用户手动启动的时间。已有实例或会话结束时不重复拉起。
+                    System.Threading.Thread.Sleep(1200);
+                    System.Threading.EventWaitHandle existing;
+                    if(System.Threading.EventWaitHandle.TryOpenExisting(SignalName,out existing))
+                    {
+                        existing.Dispose();
+                        Log("restart skipped: instance active");
+                        return;
+                    }
+                    if(GetSystemMetrics(0x2000)==0)
+                    {
+                        using(var next=Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--recover"){UseShellExecute=false}))
                         {
-                            int failed;
-                            new Segments(expectedController:parentId).Update(null,out failed);
-                        }
-                        finally
-                        {
-                            // 切换时两份记录可能短暂并存，分段恢复异常不能阻止原生窗口重新显示。
-                            Recover(parentId);
+                            Log("restart pid="+next.Id);
                         }
                     }
                 }
             }
-            catch(ArgumentException){return;}
-            catch(InvalidOperationException){return;}
-            catch(System.ComponentModel.Win32Exception){return;}
-            catch(IOException){return;}
+            catch(Exception error)
+            {
+                Log("recovery failed",error);
+            }
+        }
+
+        /// <summary>通知当前保护进程用户或系统要求退出。无参数、无返回值，若后续清理失败仍允许恢复外观。</summary>
+        internal void BeginExit()
+        {
+            try
+            {
+                if(Alive)
+                {
+                    monitor.StandardInput.WriteLine("closing");
+                    monitor.StandardInput.Flush();
+                }
+            }
+            catch(IOException error) { Log("exit notification",error); }
+            catch(InvalidOperationException error) { Log("exit notification",error); }
         }
 
         // WAIT_TIMEOUT 表示子进程仍在运行，不为每个显示器反复复制句柄。
@@ -179,7 +295,7 @@ namespace ClearBar
             CloseMonitor();
             int process=Process.GetCurrentProcess().Id;
             // 匿名标准管道不监听网络端口，正常退出后保护进程随之结束。
-            monitor=Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--restore-on-exit "+process)
+            monitor=Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--restore-on-exit "+process+(Restarted?" --recover":""))
             {
                 UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true
             });

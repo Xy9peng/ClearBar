@@ -1,3 +1,6 @@
+// 2026/12/23 16:41:53  Xy9peng  同步 1.0.20261223.02 产品版本及数字构建号。
+// 2026/12/23 16:27:55  Xy9peng  立即保存崩溃重启开关，关于窗口支持用默认浏览器访问仓库。
+// 2026/12/23 16:19:17  Xy9peng  隔离指针跟踪错误，异常退出交由保护进程恢复，自动启动时仅回到托盘。
 // 2026/12/23 15:19:38  Xy9peng  关于窗口显示项目采用的 MIT 许可证。
 // 2026/12/23 14:59:28  Xy9peng  首发使用完整日期产品版本，程序集与 MSIX 单独使用数字构建号。
 // 2026/12/23 14:21:52  Xy9peng  分段交接先撤下自有材质，两端由 Windows 直接绘制，预览只表示保留范围。
@@ -21,14 +24,15 @@ using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Navigation;
 using System.Windows.Shell;
 using System.Windows.Threading;
 using Forms=System.Windows.Forms;
 
 [assembly: AssemblyTitle("澄栏 ClearBar")]
 [assembly: AssemblyProduct("ClearBar")]
-[assembly: AssemblyVersion("1.0.1.0")]
-[assembly: AssemblyInformationalVersion("1.0.20261223.01")]
+[assembly: AssemblyVersion("1.0.2.0")]
+[assembly: AssemblyInformationalVersion("1.0.20261223.02")]
 [assembly: AssemblyCompany("Xy9peng")]
 
 namespace ClearBar {
@@ -52,7 +56,7 @@ namespace ClearBar {
         readonly GapMaterial gaps=new GapMaterial();
         readonly TaskbarGuard guard=new TaskbarGuard();
         readonly TaskbarLayer whole;
-        bool scanning,preparing;
+        bool scanning,preparing,readyLogged;
         bool refreshLayout=true;
         int generation;
         readonly DispatcherTimer applyTimer=new DispatcherTimer();
@@ -181,6 +185,14 @@ namespace ClearBar {
             };
             applyTimer.Tick+=delegate{Try(Check);};
             saveTimer.Tick+=delegate{Try(SaveChanges);};
+            var restart=(CheckBox)panel.FindName("RestartOnCrash");
+            restart.IsChecked=Engine.RestartOnCrash;
+            restart.Click+=delegate
+            {
+                // 开关立即落盘，保护进程可在本次运行中读取。保存失败时开关回到原值。
+                Try(delegate{Engine.Save(style,restart.IsChecked==true);});
+                restart.IsChecked=Engine.RestartOnCrash;
+            };
             login=(CheckBox)panel.FindName("Login");
 #if MSIX
             // 包内程序路径会随更新变化，测试包不访问便携版的启动项。
@@ -226,7 +238,21 @@ namespace ClearBar {
             tray.MouseClick+=delegate(object o,Forms.MouseEventArgs e){if(e.Button==Forms.MouseButtons.Left)Reveal();};
             tray.Visible=true;
             // 光标在外部时仅读取坐标，不处理任何按键。只有存在空白时才启动。
-            pointerTimer.Tick+=delegate{segments.FollowPointer();};
+            pointerTimer.Tick+=delegate
+            {
+                try
+                {
+                    segments.FollowPointer();
+                }
+                catch(Exception error)
+                {
+                    // 窗口被重建时暂停高频更新，交给原有布局检查重新识别。
+                    pointerTimer.Stop();
+                    refreshLayout=true;
+                    untilCheck=1;
+                    TaskbarGuard.Log("pointer update",error);
+                }
+            };
             timer.Interval=TimeSpan.FromSeconds(1);
             timer.Tick+=delegate{
                 if(signal.WaitOne(0))Reveal();
@@ -329,7 +355,7 @@ namespace ClearBar {
         void SaveChanges()
         {
             saveTimer.Stop();
-            Engine.Save(style);
+            Engine.Save(style,Engine.RestartOnCrash);
         }
 
         void Try(Action f) {
@@ -346,6 +372,12 @@ namespace ClearBar {
             detail.ToolTip=more;
             badge.ToolTip=more;
             tray.Text="澄栏 · "+text;
+            // 只记录本次启动首次完成检查，区分进程启动和真正接管任务栏。
+            if(ok && !readyLogged)
+            {
+                readyLogged=true;
+                TaskbarGuard.Log("ready "+text+" "+more+" tray="+tray.Visible+" guard="+guard.Alive);
+            }
         }
         /// <summary>前景帧中断时撤销材质，并通知用户系统外观已接管。无参数和返回值。</summary>
         void OnFrameLost()
@@ -621,9 +653,32 @@ namespace ClearBar {
         }
 
         void Reveal(){Show();WindowState=WindowState.Normal;Activate();}
-        void About(){
-            MessageBox.Show(this,"澄栏 ClearBar   "+Forms.Application.ProductVersion+"   ·   Windows 11 x64\n\n© 2026 Xy9peng   ·   MIT\n\n只在内存中处理任务栏前景，点击交给系统。\n实景试色只展示澄栏窗口的材质。\n关闭面板后在托盘运行。\n项目主页  github.com/Xy9peng/ClearBar","关于澄栏");
+        /// <summary>显示带项目链接的模态关于窗口。仅在用户激活链接时调用默认浏览器，无参数、无返回值。</summary>
+        void About()
+        {
+            var view=new Window
+            {
+                Owner=this,Title="关于澄栏",Icon=Icon,ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.CenterOwner,
+                ResizeMode=ResizeMode.NoResize,SizeToContent=SizeToContent.WidthAndHeight,
+                Background=new SolidColorBrush(Color.FromRgb(240,246,255)),Content=Forms.Application.ProductVersion,
+                ContentTemplate=(DataTemplate)((Grid)Content).FindResource("AboutCard")
+            };
+            view.AddHandler(System.Windows.Documents.Hyperlink.RequestNavigateEvent,new RequestNavigateEventHandler(delegate(object sender,RequestNavigateEventArgs e)
+            {
+                e.Handled=true;
+                // 地址来自内嵌面板，交给系统已注册的 HTTPS 处理程序。
+                try
+                {
+                    Process.Start(new ProcessStartInfo(e.Uri.AbsoluteUri){UseShellExecute=true});
+                }
+                catch(System.ComponentModel.Win32Exception)
+                {
+                    MessageBox.Show(view,"无法打开默认浏览器，请访问 "+e.Uri.AbsoluteUri,"澄栏");
+                }
+            }));
+            view.ShowDialog();
         }
+
         void Quit(){quitting=true;Close();}
 
         /// <summary>参数 e 指示是否取消关闭。普通关闭收起面板，退出时清理本进程的资源，无返回值。</summary>
@@ -635,6 +690,8 @@ namespace ClearBar {
                 Hide();
                 return;
             }
+            guard.BeginExit();
+            TaskbarGuard.Log(ending?"session ending":"user exit");
             timer.Stop();
             pointerTimer.Stop();
             applyTimer.Stop();
@@ -675,17 +732,31 @@ namespace ClearBar {
             if(args.Length>0 && args[0]=="--restore-on-exit")
             {
                 int id;
-                if(args.Length==2 && int.TryParse(args[1],out id) && id>0)
+                if((args.Length==2 || (args.Length==3 && args[2]=="--recover")) && int.TryParse(args[1],out id) && id>0)
                 {
-                    TaskbarGuard.Watch(id);
+                    TaskbarGuard.Watch(id,args.Length==3);
                 }
                 return;
             }
+            bool restarting=args.Length==1 && args[0]=="--recover";
             Forms.Application.EnableVisualStyles();
             bool first;
-            using(var show=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\ClearBar.Show.15C09FD6",out first))
+            using(var show=new EventWaitHandle(false,EventResetMode.AutoReset,TaskbarGuard.SignalName,out first))
             {
-                if(!first){show.Set();return;}
+                if(!first)
+                {
+                    if(!restarting)
+                    {
+                        show.Set();
+                    }
+                    return;
+                }
+                App app=null;
+                AppDomain.CurrentDomain.UnhandledException+=delegate(object sender,UnhandledExceptionEventArgs e)
+                {
+                    TaskbarGuard.Log("unhandled",e.ExceptionObject as Exception);
+                };
+                TaskbarGuard.Log(restarting?"recovered startup":"startup");
                 try
                 {
                     if(!TaskbarGuard.Recover(0))
@@ -694,10 +765,11 @@ namespace ClearBar {
                         return;
                     }
                     var application=new Application();
-                    var app=new App(show);
+                    app=new App(show);
+                    app.guard.Restarted=restarting;
                     application.MainWindow=app;
                     application.SessionEnding+=delegate{app.ending=true;app.quitting=true;};
-                    if(args.Length>0 && args[0]=="--login")
+                    if(restarting || (args.Length>0 && args[0]=="--login"))
                     {
                         new WindowInteropHelper(app).EnsureHandle();
                     }
@@ -706,9 +778,29 @@ namespace ClearBar {
                         app.Show();
                     }
                     application.Run();
+                    if(!app.quitting)
+                    {
+                        TaskbarGuard.Log("unexpected message loop exit");
+                        Environment.ExitCode=TaskbarGuard.CrashExit;
+                    }
                     app.icon.Dispose();
                 }
-                catch(Exception e){MessageBox.Show(e.Message,"澄栏");}
+                catch(Exception error)
+                {
+                    // 已接管任务栏时不能用模态错误框阻塞监护进程。退出后由它读取退出码并先还原。
+                    TaskbarGuard.Log("main failure",error);
+                    Environment.ExitCode=TaskbarGuard.CrashExit;
+                    if(app!=null)
+                    {
+                        // 主循环已经结束，尽量撤销旧实例图标。任务栏样式仍由保护进程独立恢复。
+                        try { app.tray.Dispose(); }
+                        catch(Exception cleanupError) { TaskbarGuard.Log("tray cleanup",cleanupError); }
+                    }
+                    if(app==null || !app.guard.Alive)
+                    {
+                        MessageBox.Show(error.Message,"澄栏");
+                    }
+                }
             }
         }
     }
