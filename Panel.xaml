@@ -1,3 +1,4 @@
+<!-- 2026/12/23 14:21:52  Xy9peng  分段预览标出两侧图标和中间空白，不使用深色模式的固定底色。 -->
 <!-- 2026/12/23 12:50:48  Xy9peng  整条外观与分段提示。 -->
 <!-- 2026/12/23 12:01:10  Xy9peng  标注局部应用范围和原生点击行为。 -->
 <!-- 2026/12/23 10:33:11  Xy9peng  分段模式单独显示图标底色与鼠标穿透提示。 -->
@@ -146,13 +147,19 @@
             <Button x:Name="Sample" Canvas.Top="11" Canvas.Left="12" Foreground="White" FontSize="12"
                     Background="#99204060" Padding="12,5" Content="实景试色" ToolTip="在独立小窗中查看真实桌面材质，不改变系统任务栏"/>
             <Rectangle x:Name="Strip" Width="420" Height="39" Canvas.Top="103"/>
-            <Rectangle x:Name="Island" Width="194" Height="39" Canvas.Top="103" Canvas.Left="113" RadiusX="12" RadiusY="12" Fill="#BE1B3048" Visibility="Collapsed"/>
-            <Canvas Canvas.Top="114" Canvas.Left="131">
+            <!-- 预览只示意系统保留范围，实机两端由 Windows 自行绘制。 -->
+            <Canvas x:Name="Island" Width="420" Height="39" Canvas.Top="103" Visibility="Collapsed">
+                <Border Width="134" Height="39" CornerRadius="0,12,12,0" Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}" Opacity=".28"/>
+                <Border Width="97" Height="39" Canvas.Left="323" CornerRadius="12,0,0,12" Background="{DynamicResource {x:Static SystemColors.ControlBrushKey}}" Opacity=".28"/>
+            </Canvas>
+            <Canvas x:Name="PreviewApps" Canvas.Top="114" Canvas.Left="131">
                 <Path Fill="#E5FBFF" Data="M0 0h8v8h-8Z M10 0h8v8h-8Z M0 10h8v8h-8Z M10 10h8v8h-8Z"/>
                 <Ellipse Canvas.Left="36" Width="14" Height="14" Stroke="White" StrokeThickness="2.4"/>
                 <Path Stroke="White" StrokeThickness="2.4" Data="M47 11 L53 17"/>
                 <Path Fill="#FFBC38" Data="M70 2H78L81 5H90V17H70Z"/>
                 <Rectangle Canvas.Left="70" Canvas.Top="7" Width="20" Height="10" RadiusX="2" RadiusY="2" Fill="#FFE088"/>
+            </Canvas>
+            <Canvas x:Name="PreviewTray" Canvas.Top="114" Canvas.Left="131">
                 <Ellipse Canvas.Left="106" Width="19" Height="19" Fill="#17D7C1"/>
                 <Path Fill="#1279DE" Data="M106 10 Q115 1 125 11 Q118 11 113 14 Q120 18 124 14 C117 24 106 18 106 10"/>
                 <Rectangle Canvas.Left="142" Width="18" Height="18" RadiusX="5" RadiusY="5" Fill="#48D276"/>
@@ -164,7 +171,7 @@
                 <RadioButton x:Name="Style0" Content="全透明" ToolTip="整条透出后方窗口，系统按钮处理点击"/>
                 <RadioButton x:Name="Style1" Content="亚克力" ToolTip="为整条任务栏应用实时磨砂"/>
                 <RadioButton x:Name="Style2" Content="深色" ToolTip="为整条任务栏使用深蓝底色"/>
-                <RadioButton x:Name="Style3" Content="分段透明" ToolTip="空白区透明，保留图标和系统右键菜单"/>
+                <RadioButton x:Name="Style3" Content="分段透明" ToolTip="只让中间空白区透明，两端由 Windows 按当前主题绘制"/>
             </UniformGrid>
         </Border>
         <Border CornerRadius="20" BorderThickness="1" BorderBrush="#BAFFFFFF" Background="#D6FFFFFF" Padding="18,14,18,10">

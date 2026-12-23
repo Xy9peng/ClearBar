@@ -1,3 +1,4 @@
+// 2026/12/23 14:08:34  Xy9peng  复用两屏的材质目标和色刷，隐藏时解除背景采样，避免每次切换重建合成器。
 // 2026/12/23 12:50:48  Xy9peng  整条材质放在真实前景后面，保持两屏共享底色。
 // 2026/12/23 12:14:06  Xy9peng  用同一个 Windows 合成器和色刷控制主副屏任务栏的空白区。
 using System;
@@ -45,6 +46,9 @@ namespace ClearBar
         static extern bool SetWindowPos(IntPtr window,IntPtr after,int x,int y,int width,int height,uint flags);
         [DllImport("user32.dll")]
         static extern bool IsWindowVisible(IntPtr window);
+        /// <summary>按 command 控制自有 window 的可见性，返回原先是否可见。</summary>
+        [DllImport("user32.dll")]
+        static extern bool ShowWindow(IntPtr window,int command);
         [DllImport("user32.dll")]
         static extern IntPtr GetWindow(IntPtr window,uint direction);
 
@@ -60,12 +64,6 @@ namespace ClearBar
                 // 不创建重定向位图，不抢焦点，不加入任务栏。材质窗口只放在系统任务栏之后。
                 CreateHandle(new CreateParams{Caption="ClearBar.Material",Style=unchecked((int)0x80000000),
                     ExStyle=0x082000A0,Width=w,Height=h});
-                if(owner.current==1)
-                {
-                    // DWMWA_USE_HOSTBACKDROPBRUSH 允许合成器直接采样本窗口后方的实时内容。
-                    int enable=1;
-                    Marshal.ThrowExceptionForHR(DwmSetWindowAttribute(Handle,17,ref enable,4));
-                }
                 IntPtr ptr;
                 ((DesktopInterop)(object)owner.compositor).CreateDesktopWindowTarget(Handle,false,out ptr);
                 try
@@ -78,17 +76,30 @@ namespace ClearBar
                 }
                 root=owner.compositor.CreateSpriteVisual();
                 root.Size=new Vector2(w,h);
-                if(owner.current==1)
-                {
-                    // 背后画面与窗口绑定，逐屏创建采样画刷。主副屏只共享前景色及其提交时机。
-                    blur=owner.compositor.CreateHostBackdropBrush();
-                    root.Brush=blur;
-                }
                 tint=owner.compositor.CreateSpriteVisual();
                 tint.RelativeSizeAdjustment=Vector2.One;
                 tint.Brush=owner.color;
                 root.Children.InsertAtTop(tint);
                 target.Root=root;
+            }
+
+            /// <summary>按 style 调整本屏的实时模糊。compositor 提供背景画刷。首次启用亚克力时才创建一次，其他模式不采样。无返回值。</summary>
+            internal void SetMode(Compositor compositor,int style)
+            {
+                if(style==1 && blur==null)
+                {
+                    // DWMWA_USE_HOSTBACKDROPBRUSH 只作用于澄栏自己的材质窗口。
+                    int enable=1;
+                    Marshal.ThrowExceptionForHR(DwmSetWindowAttribute(Handle,17,ref enable,4));
+                    blur=compositor.CreateHostBackdropBrush();
+                }
+                root.Brush=style==1?blur:null;
+                // 隐藏窗口时移除旧画面，下一次出现时只会显示新选择的材质。
+                target.Root=style==0?null:root;
+                if(style==0 && IsWindowVisible(Handle))
+                {
+                    ShowWindow(Handle,0);
+                }
             }
 
             /// <summary>将本窗口放在 bar 后方，x、y 为物理坐标，w、h 为物理宽高。回读位置与尺寸，返回是否符合预期。</summary>
@@ -139,6 +150,7 @@ namespace ClearBar
         Compositor compositor;
         CompositionColorBrush color;
         int current=-1;
+        internal bool Initialized { get { return compositor!=null; } }
 
         /// <summary>在当前界面线程首次准备 Windows 合成器。线程队列与应用同寿命，无参数和返回值。</summary>
         void Initialize()
@@ -174,15 +186,39 @@ namespace ClearBar
             }
         }
 
-        /// <summary>按屏幕布局 layouts 和模式 style 更新实时材质，核对实际位置后返回是否成功。失败清除自有材质。</summary>
-        internal bool Update(Dictionary<IntPtr,Segments.Layout> layouts,int style)
+        /// <summary>按 style 提前更新隐藏窗口中的色刷。仅在首帧准备期间使用，不显示窗口，无返回值。</summary>
+        internal void Prepare(int style)
         {
-            if(current!=style)
+            if(current==0 && (style==1 || style==2))
             {
-                Dispose();
+                SetColor(Engine.ColorValue(style));
+                foreach(var surface in surfaces.Values)
+                {
+                    surface.SetMode(compositor,style);
+                }
+                current=style;
             }
-            if(style!=1 && style!=2)
+        }
+
+        /// <summary>隐藏此前材质，解除实时模糊并保留空闲窗口供下次使用。无参数及返回值。</summary>
+        internal void Hide()
+        {
+            if(current>0)
             {
+                foreach(var surface in surfaces.Values)
+                {
+                    surface.SetMode(compositor,0);
+                }
+                current=0;
+            }
+        }
+
+        /// <summary>按 layouts 和 style 更新材质，返回是否成功。预备参数 warm 只允许创建隐藏目标，失败清除自有材质。</summary>
+        internal bool Update(IReadOnlyDictionary<IntPtr,Segments.Layout> layouts,int style,bool warm=false)
+        {
+            if(!warm && style!=1 && style!=2)
+            {
+                Hide();
                 return true;
             }
             if(style==1 && (SystemParameters.HighContrast ||
@@ -203,7 +239,9 @@ namespace ClearBar
                 if(compositor==null)
                 {
                     Initialize();
-                    current=style;
+                }
+                if(current!=style)
+                {
                     SetColor(Engine.ColorValue(style));
                 }
                 foreach(IntPtr bar in new List<IntPtr>(surfaces.Keys))
@@ -230,17 +268,23 @@ namespace ClearBar
                     }
                     int x=box.Left+gap.Start,y=box.Top,w=gap.End-gap.Start,h=gap.Height;
                     Surface surface;
-                    if(!surfaces.TryGetValue(bar,out surface))
+                    bool added=!surfaces.TryGetValue(bar,out surface);
+                    if(added)
                     {
                         surface=new Surface();
                         surfaces.Add(bar,surface);
                         surface.Create(this,w,h);
                     }
-                    if(!surface.Place(gap.Front==IntPtr.Zero?bar:gap.Front,x,y,w,h))
+                    if(added || current!=style)
+                    {
+                        surface.SetMode(compositor,style);
+                    }
+                    if(!warm && !surface.Place(gap.Front==IntPtr.Zero?bar:gap.Front,x,y,w,h))
                     {
                         return false;
                     }
                 }
+                current=style;
                 success=true;
                 return true;
             }

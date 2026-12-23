@@ -1,3 +1,4 @@
+// 2026/12/23 14:07:28  Xy9peng  分段切回前先备好完整图标与材质，一次检查保护状态，避免逐屏重复等待。
 // 2026/12/23 12:49:24  Xy9peng  分离系统任务栏自身前景，原生窗口保留输入。每屏独立取帧，只使用内存。
 using System;
 using System.Collections.Generic;
@@ -12,9 +13,11 @@ namespace ClearBar
     internal sealed class TaskbarLayer
     {
         readonly Probe probe=new Probe();
-        readonly TaskbarGuard guard=new TaskbarGuard();
+        readonly TaskbarGuard guard;
         readonly Dictionary<IntPtr,BarImage> bars=new Dictionary<IntPtr,BarImage>();
         readonly Dictionary<IntPtr,Segments.Layout> areas=new Dictionary<IntPtr,Segments.Layout>();
+        // 仅供界面线程在面板空闲时预备隐藏材质，不暴露前景像素。
+        internal IReadOnlyDictionary<IntPtr,Segments.Layout> Areas { get { return areas; } }
         readonly DispatcherTimer refresh=new DispatcherTimer(DispatcherPriority.Background);
         readonly Action interrupted;
         IntPtr previousFocus;
@@ -27,37 +30,38 @@ namespace ClearBar
         [DllImport("user32.dll")]
         static extern IntPtr GetForegroundWindow();
 
-        /// <summary>创建界面更新计时器。failed 在前景失效且恢复后通知面板，不立刻更改桌面。无返回值。</summary>
-        internal TaskbarLayer(Action failed)
+        /// <summary>使用 protection 共享退出保护。failed 在前景失效且恢复后通知面板。仅创建计时器，构造时不更改桌面。</summary>
+        internal TaskbarLayer(TaskbarGuard protection,Action failed)
         {
+            guard=protection;
             interrupted=failed;
             refresh.Interval=TimeSpan.FromMilliseconds(16);
             refresh.Tick+=Tick;
         }
 
-        /// <summary>按实际窗口、缩放和布局更新全宽显示。gaps 为自有底色层，style 为模式。失败请求还原并返回假。</summary>
-        internal bool Apply(GapMaterial gaps,int style)
+        /// <summary>按 split 中仍生效的分段准备各屏首帧。返回后台取帧任务，整条模式已运行时返回空。只在界面线程操作窗口。</summary>
+        internal Task<bool[]> Prepare(IReadOnlyDictionary<IntPtr,Segments.Layout> split)
         {
             var previous=BarImage.SetThreadDpiAwarenessContext(new IntPtr(-4));
             if(previous==IntPtr.Zero)
             {
-                return false;
+                throw new InvalidOperationException("无法核实任务栏像素位置。");
             }
-            bool ok=false;
             try
             {
                 var current=probe.Read();
                 if(current.Count==0)
                 {
-                    return false;
+                    throw new InvalidOperationException("等待系统任务栏就绪。");
                 }
                 if(bars.Count>0)
                 {
+                    // 隐藏的窗口也要核对位置和归属，防止资源管理器重建后沿用旧位置。
                     bool valid=guard.Alive && current.Count==bars.Count;
                     foreach(var bar in current)
                     {
                         BarImage window;
-                        if(!bars.TryGetValue(bar,out window) || !window.Check(true))
+                        if(!bars.TryGetValue(bar,out window) || !window.Check(refresh.IsEnabled))
                         {
                             valid=false;
                             break;
@@ -65,49 +69,79 @@ namespace ClearBar
                     }
                     if(!valid && !Stop())
                     {
-                        return false;
+                        throw new InvalidOperationException("原始任务栏暂时无法还原。");
                     }
                 }
-                if(bars.Count==0)
+                if(refresh.IsEnabled)
                 {
-                    if(!TaskbarGuard.Recover(0))
+                    return null;
+                }
+                if(!guard.EnsureMonitor())
+                {
+                    throw new InvalidOperationException("正在等待任务栏保护就绪。");
+                }
+                var frames=new List<Task<bool>>();
+                foreach(var bar in current)
+                {
+                    BarImage frame;
+                    if(!bars.TryGetValue(bar,out frame))
                     {
-                        return false;
-                    }
-                    // 全屏准备完备再改变系统显示，任一屏不兼容即整体还原。
-                    foreach(var bar in current)
-                    {
-                        var frame=new BarImage(bar);
+                        frame=new BarImage(bar);
                         bars.Add(bar,frame);
-                        areas.Add(bar,frame.Prepare());
+                        areas.Add(bar,frame.Create());
                     }
-                    if(!guard.Start(areas))
-                    {
-                        return false;
-                    }
-                    foreach(var bar in bars.Values)
-                    {
-                        if(!bar.Check(true))
-                        {
-                            return false;
-                        }
-                    }
-                    activeUntil=unchecked(Environment.TickCount+1000);
+                    // 分段期间不采样。切回时两屏独立读取最新内容，不显示上次隐藏前的画面。
+                    Segments.Layout before;
+                    split.TryGetValue(bar,out before);
+                    frames.Add(frame.Capture(before));
                 }
-                ok=gaps.Update(areas,style);
-                if(ok)
-                {
-                    refresh.Start();
-                }
-                return ok;
+                return Task.WhenAll(frames);
             }
             finally
             {
-                if(!ok)
+                // 必须在调用者让出界面线程之前恢复其缩放上下文。
+                BarImage.SetThreadDpiAwarenessContext(previous);
+            }
+        }
+
+        /// <summary>在两屏有效首帧就绪后提交前景和 style 指定的 gaps 材质。返回成功状态，失败由调用方统一还原。</summary>
+        internal bool Apply(GapMaterial gaps,int style)
+        {
+            var previous=BarImage.SetThreadDpiAwarenessContext(new IntPtr(-4));
+            if(previous==IntPtr.Zero)
+            {
+                return false;
+            }
+            try
+            {
+                if(refresh.IsEnabled)
                 {
-                    gaps.Dispose();
-                    Stop();
+                    return gaps.Update(areas,style);
                 }
+                foreach(var bar in bars.Values)
+                {
+                    if(!bar.Reveal())
+                    {
+                        return false;
+                    }
+                }
+                if(bars.Count==0 || !gaps.Update(areas,style) || !guard.Start(areas))
+                {
+                    return false;
+                }
+                foreach(var bar in bars.Values)
+                {
+                    if(!bar.Check(true))
+                    {
+                        return false;
+                    }
+                }
+                activeUntil=unchecked(Environment.TickCount+1000);
+                refresh.Start();
+                return true;
+            }
+            finally
+            {
                 BarImage.SetThreadDpiAwarenessContext(previous);
             }
         }
@@ -126,13 +160,14 @@ namespace ClearBar
             }
             bool moved=hasPoint && pos!=pointer;
             pointer=pos;
+            bool protectedNow=guard.Alive;
             foreach(var image in bars.Values)
             {
                 if(moved && image.Near(pos))
                 {
                     activeUntil=unchecked(now+360);
                 }
-                if(image.Failed || !guard.Alive)
+                if(image.Failed || !protectedNow)
                 {
                     Stop();
                     interrupted();
@@ -149,17 +184,27 @@ namespace ClearBar
             }
         }
 
-        /// <summary>暂停取帧，原生窗口还原后销毁前景。无参数，返回还原是否已确认。</summary>
-        internal bool Stop()
+        /// <summary>停帧并还原原生窗口。切入分段时传入 park 以保留隐藏的画布；退出、异常或变更显示器时释放。返回是否已还原。</summary>
+        internal bool Stop(bool park=false)
         {
             refresh.Stop();
             bool restored=guard.Stop();
             foreach(var image in bars.Values)
             {
-                image.Dispose();
+                if(park && restored)
+                {
+                    image.Hide();
+                }
+                else
+                {
+                    image.Dispose();
+                }
             }
-            areas.Clear();
-            bars.Clear();
+            if(!park || !restored)
+            {
+                areas.Clear();
+                bars.Clear();
+            }
             return restored;
         }
     }
@@ -171,6 +216,8 @@ namespace ClearBar
         [StructLayout(LayoutKind.Sequential)] struct BitmapInfo {internal int size,w,h;internal ushort planes,depth;internal int compression,image,x,y,used,important;}
         [DllImport("user32.dll")] internal static extern IntPtr SetThreadDpiAwarenessContext(IntPtr dpi);
         [DllImport("user32.dll")] internal static extern bool GetWindowRect(IntPtr h,out Bounds r);
+        /// <summary>按 command 切换自有前景窗口 h 的可见性，返回切换前的显示状态。</summary>
+        [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h,int command);
         [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr h,IntPtr dc,uint flags);
         [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr w,IntPtr after,int x,int y,int width,int height,uint flags);
         [DllImport("user32.dll",SetLastError=true)] static extern bool UpdateLayeredWindow(IntPtr w,IntPtr dst,ref Point pt,ref Size size,IntPtr src,ref Point origin,uint color,ref Blend blend,uint flags);
@@ -199,7 +246,9 @@ namespace ClearBar
         IntPtr dc,bmp,bits,old;
         int[] extra;
         int lastExtra,lastFrame,failures;
-        bool busy,closed,enabled;
+        Task<bool> pending;
+        bool closed;
+        volatile bool enabled;
         internal bool Failed {get;private set;}
 
         /// <summary>只读取当前系统任务栏 window 的物理尺寸与内容层，拒绝异常布局或已有外观。无返回值。</summary>
@@ -253,8 +302,8 @@ namespace ClearBar
             return pos.X>=area.l && pos.X<area.r && pos.Y>=area.t-height/2 && pos.Y<area.b+height/2;
         }
 
-        /// <summary>为本屏创建不激活且鼠标穿透的前景，返回底色层使用的全宽布局。无参数，失败抛异常以撤销本轮。</summary>
-        internal Segments.Layout Prepare()
+        /// <summary>为当前任务栏创建隐藏的鼠标穿透窗口和缓冲区。无参数，返回材质层需要的布局。</summary>
+        internal Segments.Layout Create()
         {
             dc=CreateCompatibleDC(IntPtr.Zero);
             var info=new BitmapInfo{size=40,w=width,h=-height,planes=1,depth=32};
@@ -270,11 +319,31 @@ namespace ClearBar
             }
             CreateHandle(new CreateParams{Caption="ClearBar.Foreground",Style=unchecked((int)0x80000000),
                 ExStyle=0x080800A0,X=area.l,Y=area.t,Width=width,Height=height});
-            if(!Read() || !Present() || !SetWindowPos(Handle,bar,area.l,area.t,width,height,0x0250))
-            {
-                throw new InvalidOperationException("无法识别系统任务栏前景。");
-            }
             return new Segments.Layout{Owner=owner,Content=child,Width=width,Height=height,Start=0,End=width,Front=Handle};
+        }
+
+        /// <summary>复查窗口归属，提交刚刚读取的新帧并显示在原生任务栏后方。无参数，返回是否成功。</summary>
+        internal bool Reveal()
+        {
+            if(closed || pending!=null || !Check(false) || !Present() ||
+                !SetWindowPos(Handle,bar,area.l,area.t,width,height,0x0250))
+            {
+                return false;
+            }
+            failures=0;
+            Failed=false;
+            lastExtra=0;
+            return true;
+        }
+
+        /// <summary>隐藏本程序自己的前景，禁止在途采样再次显示它。无参数及返回值。</summary>
+        internal void Hide()
+        {
+            if(enabled)
+            {
+                enabled=false;
+                ShowWindow(Handle,0);
+            }
         }
 
         /// <summary>检查系统任务栏中是否存在额外可见分层控件，如硬件监视器。返回是否需要补充父层，不访问外部应用内容。</summary>
@@ -299,15 +368,28 @@ namespace ClearBar
             return false;
         }
 
-        /// <summary>将前景从系统提供的任务栏像素 data 中分离。w、h 是物理宽高，hist 用于统计中性底色。原地输出预乘色，返回前景是否可识别。</summary>
-        internal static bool Separate(int[] data,int w,int h,int[] hist)
+        /// <summary>从 data 分离预乘前景。w、h 为物理尺寸，hist 统计中性底色，split 仅在首次接手分段时给出。原地更新，返回是否可识别。</summary>
+        internal static bool Separate(int[] data,int w,int h,int[] hist,Segments.Layout split=null)
         {
+            if(split!=null)
+            {
+                // 系统会把被裁去的像素交回成实黑。沿圆角向两侧最多扩展一个半径，仍在布局预留的安全余量内。
+                int radius=split.Square?0:(h+3)/4;
+                if(split.Width!=w || split.Height!=h || split.Start<h || split.End>w-h || split.Start>=split.End)
+                {
+                    return false;
+                }
+                for(int y=0;y<h;y++)
+                {
+                    Array.Clear(data,y*w+split.Start-radius,split.End-split.Start+2*radius);
+                }
+            }
             Array.Clear(hist,0,hist.Length);
             // 从每屏实际中性色估计基底，排除 XAML 顶部分隔线和轻微噪点。
             for(int i=2*w;i<data.Length;i+=4)
             {
                 int p=data[i],r=(p>>16)&255,g=(p>>8)&255,b=p&255;
-                if(Math.Abs(r-b)<3 && Math.Abs(r-g)<3)
+                if(p!=0 && Math.Abs(r-b)<3 && Math.Abs(r-g)<3)
                 {
                     hist[g]++;
                 }
@@ -330,7 +412,7 @@ namespace ClearBar
             {
                 int p=data[i],r=(p>>16)&255,g=(p>>8)&255,b=p&255;
                 int high=Math.Max(Math.Max(r,g),b),low=Math.Min(Math.Min(r,g),b);
-                if(i<skip || (Math.Max(high-mid,mid-low)<=5 && high-low<=3))
+                if(i<skip || p==0 || (Math.Max(high-mid,mid-low)<=5 && high-low<=3))
                 {
                     data[i]=0;
                     continue;
@@ -349,9 +431,13 @@ namespace ClearBar
             return foreground>h && foreground<data.Length/2;
         }
 
-        /// <summary>只读取系统自己的任务栏子窗口到内存，合并系统父层提供的附属控件。无参数，返回是否获取了有效帧。</summary>
-        bool Read()
+        /// <summary>只读取任务栏窗口到内存，合并父层的附属控件。split 提供首帧上仍在裁剪的区域。返回是否获取了有效帧。</summary>
+        bool Read(Segments.Layout split)
         {
+            if(split!=null && (split.Content!=child || split.Owner!=owner))
+            {
+                return false;
+            }
             Bounds box;
             if(probe.Owner(bar)!=owner || probe.Owner(child)!=owner || probe.Content(bar)!=child ||
                 !GetWindowRect(child,out box) || !box.Equals(area) || IsHungAppWindow(bar) || !PrintWindow(child,dc,2))
@@ -360,7 +446,7 @@ namespace ClearBar
             }
             GdiFlush();
             Marshal.Copy(bits,pixels,0,pixels.Length);
-            if(!Separate(pixels,width,height,histogram))
+            if(!Separate(pixels,width,height,histogram,split))
             {
                 return false;
             }
@@ -386,7 +472,8 @@ namespace ClearBar
                     Marshal.Copy(bits,extra,0,extra.Length);
                 }
             }
-            if(extra!=null)
+            // 复用缓冲区，分段切回时首帧跳过旧数据。Reveal 清零刷新时刻，下一帧重新读取监控数字。
+            if(enabled && extra!=null)
             {
                 for(int j=0;j<extra.Length;j++)
                 {
@@ -416,39 +503,68 @@ namespace ClearBar
             return UpdateLayeredWindow(Handle,IntPtr.Zero,ref point,ref size,dc,ref origin,0,ref blend,2);
         }
 
+        /// <summary>等待上一次取帧释放画布，再从任务栏读一帧。split 是首次读取时的裁剪范围，返回有效性。关闭后只释放资源。</summary>
+        internal async Task<bool> Capture(Segments.Layout split)
+        {
+            if(pending!=null)
+            {
+                await pending;
+            }
+            if(closed)
+            {
+                return false;
+            }
+            var request=Task.Run(delegate
+            {
+                IntPtr previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
+                if(previous==IntPtr.Zero)
+                {
+                    return false;
+                }
+                try
+                {
+                    return Read(split);
+                }
+                finally
+                {
+                    SetThreadDpiAwarenessContext(previous);
+                }
+            });
+            pending=request;
+            try
+            {
+                return await request && !closed;
+            }
+            finally
+            {
+                // 同一屏同一时刻仅一帧写入。若等待中的新请求已接手，最后一次完成时再释放。
+                if(pending==request)
+                {
+                    pending=null;
+                    if(closed)
+                    {
+                        ReleasePixels();
+                    }
+                }
+            }
+        }
+
         /// <summary>按 now 计时与 active 活跃状态申请一帧。每屏至多一个在途任务，失败停止过期前景。无返回值。</summary>
         internal async void Queue(int now,bool active)
         {
-            if(busy || closed || (!active && unchecked(now-lastFrame)<410))
+            if(pending!=null || closed || (!active && unchecked(now-lastFrame)<410))
             {
-                if(busy && unchecked(now-lastFrame)>1400)
+                if(pending!=null && unchecked(now-lastFrame)>1400)
                 {
                     Failed=true;
                 }
                 return;
             }
-            busy=true;
             lastFrame=now;
             try
             {
-                // 只在后台采样。桌面缩放上下文是线程属性，离开前必须恢复。
-                bool ready=await Task.Run(delegate
-                {
-                    IntPtr previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
-                    if(previous==IntPtr.Zero)
-                    {
-                        return false;
-                    }
-                    try
-                    {
-                        return Read();
-                    }
-                    finally
-                    {
-                        SetThreadDpiAwarenessContext(previous);
-                    }
-                });
-                if(!closed)
+                bool ready=await Capture(null);
+                if(!closed && enabled)
                 {
                     IntPtr previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
                     try
@@ -468,14 +584,6 @@ namespace ClearBar
             catch(Exception)
             {
                 Failed=true;
-            }
-            finally
-            {
-                busy=false;
-                if(closed)
-                {
-                    ReleasePixels();
-                }
             }
         }
 
@@ -509,7 +617,7 @@ namespace ClearBar
             {
                 DestroyHandle();
             }
-            if(!busy)
+            if(pending==null)
             {
                 ReleasePixels();
             }

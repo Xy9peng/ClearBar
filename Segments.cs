@@ -1,3 +1,4 @@
+// 2026/12/23 14:07:05  Xy9peng  明确分段恢复记录的控制进程，切换时向整条前景提供已核验的圆角边界。
 // 2026/12/23 12:50:48  Xy9peng  区分原生分段和整条显示所用的前景窗口。
 // 2026/12/23 11:59:50  Xy9peng  只调整内容子窗口的空白区域，原位恢复并兼容旧版父窗口记录。
 // 2026/12/23 11:25:50  Xy9peng  先保留仍属原进程的恢复记录，待任务栏枚举恢复后再核对区域。
@@ -155,6 +156,11 @@ namespace ClearBar
         readonly string regions;
         readonly Dictionary<IntPtr,Layout> active=new Dictionary<IntPtr,Layout>();
         string[] recorded;
+        readonly int expectedController;
+        static readonly int Controller=System.Diagnostics.Process.GetCurrentProcess().Id;
+
+        // 只在界面线程交接已写入的区域，不把未完成的后台扫描当作当前状态。
+        internal IReadOnlyDictionary<IntPtr,Layout> Applied { get { return active; } }
 
         /// <summary>解析本地记录 line，输出待核对的窗口 window 并返回上次形状。无效记录返回空，不访问系统。</summary>
         internal static Layout Decode(string line,out IntPtr window)
@@ -162,8 +168,11 @@ namespace ClearBar
             window=IntPtr.Zero;
             string[] fields=line.Split(' ');
             long handle;
+            int controller;
             var item=new Layout();
-            if((fields.Length!=6 && fields.Length!=9) || !long.TryParse(fields[0],out handle) || handle<=0 ||
+            if((fields.Length!=6 && fields.Length!=9 && fields.Length!=10) ||
+                (fields.Length==10 && (!int.TryParse(fields[9],out controller) || controller<=0)) ||
+                !long.TryParse(fields[0],out handle) || handle<=0 ||
                 !uint.TryParse(fields[1],out item.Owner) || item.Owner==0 ||
                 !int.TryParse(fields[2],out item.Width) || !int.TryParse(fields[3],out item.Height) ||
                 !int.TryParse(fields[4],out item.Start) || !int.TryParse(fields[5],out item.End) ||
@@ -174,7 +183,7 @@ namespace ClearBar
                 return null;
             }
             // 六字段是旧版的父窗口记录，只允许撤销。新格式同时记住子窗口、原区域类型和边缘形状。
-            if(fields.Length==9)
+            if(fields.Length>=9)
             {
                 long child;
                 if(!long.TryParse(fields[6],out child) || child<=0 || child==handle ||
@@ -192,9 +201,10 @@ namespace ClearBar
             return item;
         }
 
-        /// <summary>用 windows 枚举窗口，使用 path 保存分段记录。默认使用系统任务栏及本机偏好目录，构造时不读写文件，无返回值。</summary>
-        internal Segments(Probe windows=null,string path=null)
+        /// <summary>用 windows 枚举窗口，使用 path 保存分段记录。保护进程传入 expectedController 限定恢复对象，零表示主程序。构造时不读写文件，无返回值。</summary>
+        internal Segments(Probe windows=null,string path=null,int expectedController=0)
         {
+            this.expectedController=expectedController;
             probe=windows ?? new Probe();
             regions=path ?? Engine.Regions;
         }
@@ -210,6 +220,13 @@ namespace ClearBar
             catch(DirectoryNotFoundException) { recorded=new string[0]; }
             catch(IOException) { return false; }
             catch(UnauthorizedAccessException) { return false; }
+            // 六、九字段旧记录仍允许主程序启动时恢复。子进程只撤销精确匹配的本次记录。
+            if(expectedController!=0 && recorded.Any(line=>line.Split(' ').Length!=10 ||
+                !line.EndsWith(" "+expectedController,StringComparison.Ordinal)))
+            {
+                recorded=null;
+                return false;
+            }
             foreach(string line in recorded)
             {
                 IntPtr window;
@@ -234,7 +251,7 @@ namespace ClearBar
                 string record=string.Join(" ",entry.Key.ToInt64(),item.Owner,item.Width,item.Height,item.Start,item.End);
                 if(item.Content!=IntPtr.Zero)
                 {
-                    record+=string.Format(" {0} {1} {2}",item.Content.ToInt64(),item.NoRegion?1:0,item.Square?1:0);
+                    record+=string.Format(" {0} {1} {2} {3}",item.Content.ToInt64(),item.NoRegion?1:0,item.Square?1:0,Controller);
                 }
                 lines.Add(record);
             }

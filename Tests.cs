@@ -1,3 +1,4 @@
+// 2026/12/23 14:11:47  Xy9peng  验证分段首帧、恢复记录兼容性及保护进程归属。
 // 2026/12/23 12:50:48  Xy9peng  核对独立整条版本和系统引用。
 // 2026/12/23 12:02:00  Xy9peng  验证内容窗口、父窗口和两种原始区域的独立恢复。
 // 2026/12/23 11:19:57  Xy9peng  可选原生 XAML 控件与控制进程中断测试。
@@ -122,6 +123,11 @@ class Tests
         Assert(Segments.Decode("42 8 3072 72 974 4000",out window)==null,"reject cut beyond tray");
         Assert(Segments.Decode("42 8 3072 72 974 -2147483648",out window)==null,"reject inverted range before subtraction");
         Assert(Segments.Decode("invalid",out window)==null,"ignore broken recovery record");
+        const string childRecord="42 8 3072 72 974 1797 90 1 0";
+        Assert(Segments.Decode(childRecord,out window)!=null,"legacy child record readable");
+        Assert(Segments.Decode(childRecord+" 234",out window)!=null,"owned child record readable");
+        Assert(Segments.Decode(childRecord+" 0",out window)==null && Segments.Decode(childRecord+" -2",out window)==null,
+            "reject invalid controller id");
         Assert(Segments.Decode("42 0 3072 72 974 1797",out window)==null,"reject unknown owner");
         var main=new Segments.Layout{Width=3072,Height=72};
         main.Add("Taskbar.TaskbarFrameAutomationPeer",new Rect(0,0,3072,72));
@@ -206,6 +212,10 @@ class Tests
                 Assert(restored!=null && restored.NoRegion && restored.Content==child.Handle && recorded==form.Handle,"child region tracks original unset state");
                 Assert(Segments.Decode("42 8 3072 72 974 1797 42 1 0",out recorded)==null,"reject parent as its own child");
                 Assert(Segments.Decode("42 8 3072 72 974 1797 90 9 0",out recorded)==null,"reject invalid restoration flag");
+                // 模拟上一实例留下的保护进程，必须原样保留新实例的记录。
+                var previous=new Segments(probe,path,System.Diagnostics.Process.GetCurrentProcess().Id+1);
+                previous.Update(null,out failed);
+                Assert(failed==1 && File.ReadAllText(path)==record,"unrelated guard leaves child record intact");
                 // 丢弃原管理对象，保留窗口和记录，验证重新启动时的恢复。
                 var restart=new Segments(probe,path);
                 using(var locked=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.None))
@@ -562,6 +572,24 @@ class Tests
             data[i]=0x212121;
         }
         Assert(!BarImage.Separate(data,1920,48,histogram),"blank foreground rejected");
+
+        // 副屏中段超过总宽度一半，裁掉的黑块不能成为基色，也不能抹掉边上的黑色图标。
+        var gap=new Segments.Layout{Width=1920,Height=48,Start=400,End=1700};
+        for(int i=0;i<data.Length;i++)
+        {
+            int x=i%1920;
+            data[i]=x>=388 && x<1712 ? unchecked((int)0xff000000) : unchecked((int)0xff212121);
+            if(x==100 || x==1800)
+            {
+                data[i]=x==100 ? unchecked((int)0xff000000) : -1;
+            }
+        }
+        Assert(BarImage.Separate(data,1920,48,histogram,gap),"clipped first frame uses only visible background");
+        int line=1920*10;
+        Assert(data[line+100]==unchecked((int)0xff000000) && data[line+1800]==-1 && data[line+500]==0 && data[line+388]==0,
+            "retains glyphs on both sides without black cutout");
+        gap.Width--;
+        Assert(!BarImage.Separate(data,1920,48,histogram,gap),"reject stale split dimensions");
     }
 
     /// <summary>验证偏好、外观及程序集。args 含 --candidate 时只检查构建候选文件，返回失败数。</summary>
@@ -607,6 +635,7 @@ class Tests
         Engine.BarTransparency=100;
         Assert(Engine.ColorValue(1)==0x004D3521,"zero tint");
         Assert(Engine.ColorValue(0)==0 && Engine.ColorValue(2)==0xFF3D2818,"independent modes");
+        Assert(Engine.ColorValue(Engine.Split)==0,"no application tint on native segments");
         CheckRecovery();
         CheckSegments();
         CheckForeground();
@@ -625,7 +654,7 @@ class Tests
         var resources=app.GetManifestResourceNames();
         Assert(resources.Length==1 && resources[0]=="Panel.xaml","only panel embedded");
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.6.0.0","candidate version");
+        Assert(app.GetName().Version.ToString()=="1.6.1.0","candidate version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||

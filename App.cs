@@ -1,3 +1,5 @@
+// 2026/12/23 14:21:52  Xy9peng  分段交接先撤下自有材质，两端由 Windows 直接绘制，预览只表示保留范围。
+// 2026/12/23 14:07:57  Xy9peng  保护实例随应用复用，分段和整条显示先完成目标画面，再交接原生区域。
 // 2026/12/23 13:03:18  Xy9peng  修复跨屏点击只激活无边框面板、未解除最小化的情况。
 // 2026/12/23 12:50:48  Xy9peng  接入整条实时前景、退出保护和原生任务栏输入。
 // 2026/12/23 12:01:10  Xy9peng  四种模式共用空白扫描，主副屏同步着色，保留系统点击区域。
@@ -11,6 +13,7 @@ using System.Diagnostics;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -22,7 +25,7 @@ using Forms=System.Windows.Forms;
 
 [assembly: AssemblyTitle("澄栏 ClearBar")]
 [assembly: AssemblyProduct("ClearBar")]
-[assembly: AssemblyVersion("1.6.0.0")]
+[assembly: AssemblyVersion("1.6.1.0")]
 [assembly: AssemblyCompany("Xy9peng")]
 
 namespace ClearBar {
@@ -36,15 +39,17 @@ namespace ClearBar {
         readonly TextBlock status,detail,panelValue,barValue;
         readonly Border tint,badge;
         readonly System.Windows.Shapes.Ellipse dot;
-        readonly System.Windows.Shapes.Rectangle strip,island;
+        readonly System.Windows.Shapes.Rectangle strip;
+        readonly Canvas island,previewApps,previewTray;
         readonly StackPanel barOptions;
         readonly CheckBox login;
         readonly EventWaitHandle signal;
         readonly Recovery recovery=new Recovery(new Probe());
         readonly Segments segments=new Segments();
         readonly GapMaterial gaps=new GapMaterial();
+        readonly TaskbarGuard guard=new TaskbarGuard();
         readonly TaskbarLayer whole;
-        bool scanning;
+        bool scanning,preparing;
         bool refreshLayout=true;
         int generation;
         readonly DispatcherTimer applyTimer=new DispatcherTimer();
@@ -73,7 +78,7 @@ namespace ClearBar {
         public App(EventWaitHandle show)
         {
             signal=show;
-            whole=new TaskbarLayer(OnFrameLost);
+            whole=new TaskbarLayer(guard,OnFrameLost);
             Title="澄栏  ClearBar";
             Icon=Imaging.CreateBitmapSourceFromHIcon(icon.Handle,Int32Rect.Empty,System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
             WindowStartupLocation=WindowStartupLocation.CenterScreen;
@@ -101,7 +106,9 @@ namespace ClearBar {
             badge=(Border)panel.FindName("Badge");
             dot=(System.Windows.Shapes.Ellipse)panel.FindName("Dot");
             strip=(System.Windows.Shapes.Rectangle)panel.FindName("Strip");
-            island=(System.Windows.Shapes.Rectangle)panel.FindName("Island");
+            island=(Canvas)panel.FindName("Island");
+            previewApps=(Canvas)panel.FindName("PreviewApps");
+            previewTray=(Canvas)panel.FindName("PreviewTray");
             strip.Fill=material;
             sample=(Button)panel.FindName("Sample");
             sample.Click+=delegate
@@ -137,7 +144,6 @@ namespace ClearBar {
                     if(style!=index)
                     {
                         Try(delegate{Choose(index);});
-                        Highlight();
                     }
                 };
             }
@@ -160,6 +166,7 @@ namespace ClearBar {
                     return;
                 }
                 Engine.BarTransparency=(int)barSlider.Value;
+                gaps.SetColor(Engine.ColorValue(style));
                 // 先更新视觉反馈和窗口颜色，延时只影响偏好保存。
                 DelaySave();
                 if(!allXaml && !applyTimer.IsEnabled)
@@ -358,13 +365,20 @@ namespace ClearBar {
             {
                 bool refresh=refreshLayout;
                 refreshLayout=false;
-                var layouts=await System.Threading.Tasks.Task.Run(()=>segments.Scan(refresh));
+                // 先移除自有材质，让 Windows 在读取布局期间按真实背景刷新自身的磨砂采样。
+                // 延后到裁剪时才隐藏会使静止桌面缓存上一种模式的颜色。
+                gaps.Hide();
+                var layouts=await Task.Run(()=>segments.Scan(refresh));
                 if(quitting || generation!=version)
                 {
                     return;
                 }
                 int failed;
                 int count=segments.Update(layouts,out failed);
+                if(!whole.Stop(true))
+                {
+                    failed++;
+                }
                 pointerTimer.IsEnabled=count>0 && failed==0;
                 if(failed!=0)
                 {
@@ -377,7 +391,7 @@ namespace ClearBar {
                 else
                 {
                     bool all=count==layouts.Count;
-                    Set(all?"已分段":"部分生效",count+" / "+layouts.Count+" 个任务栏分段，图标和托盘保留系统底色。",all);
+                    Set(all?"已分段":"部分生效",count+" / "+layouts.Count+" 个任务栏分段，图标和托盘沿用 Windows 外观。",all);
                 }
             }
             catch(Exception ex)
@@ -387,16 +401,82 @@ namespace ClearBar {
                 {
                     pointerTimer.Stop();
                     gaps.Dispose();
+                    bool restored=whole.Stop();
                     int failed;
                     segments.Update(null,out failed);
-                    Set("检测中断",failed==0?"已恢复任务栏，稍后自动重试。":"未能还原所有窗口，正在重试。",false);
+                    Set("检测中断",restored && failed==0?"已恢复任务栏，稍后自动重试。":"未能还原所有窗口，正在重试。",false);
                 }
             }
             finally
             {
                 scanning=false;
+                if(!quitting && version!=generation && style==Engine.Split)
+                {
+                    Try(Check);
+                }
+            }
+        }
+
+        /// <summary>为 total 个任务栏异步准备新前景。等待期间仍显示原有分段，只在本次选择仍有效时提交。无返回值。</summary>
+        async void CheckWhole(int total)
+        {
+            preparing=true;
+            int version=generation;
+            int failed;
+            try
+            {
+                var frames=whole.Prepare(segments.Applied);
+                if(frames!=null)
+                {
+                    // 让合成器与取帧并行准备目标色。系统暂时不响应时保留可操作的面板。
+                    gaps.Prepare(style);
+                    var completed=await Task.WhenAny(frames,Task.Delay(1400));
+                    if(quitting || generation!=version)
+                    {
+                        return;
+                    }
+                    if(completed!=frames || Array.IndexOf(await frames,false)>=0)
+                    {
+                        throw new InvalidOperationException("未能及时取得任务栏前景，正在还原并等待重试。");
+                    }
+                }
+                bool applied=whole.Apply(gaps,style);
+                // 图标保持原有位置，整条显示完成后才撤销旧分段。失败也不遗留裁剪。
+                segments.Update(null,out failed);
+                if(!applied || failed!=0)
+                {
+                    bool restored=whole.Stop();
+                    gaps.Dispose();
+                    untilCheck=5;
+                    if(failed!=0 || !restored)
+                    {
+                        Set("待还原","部分任务栏尚未恢复，正在重试。",false);
+                    }
+                    else
+                    {
+                        Set("等待前景","暂时无法显示整条任务栏，正在还原并等待重试。",false);
+                    }
+                    return;
+                }
+                Set(Engine.Labels[style],total+" / "+total+" 个任务栏 · 整条显示，系统处理点击。",true);
+            }
+            catch(Exception ex)
+            {
+                if(!quitting && version==generation)
+                {
+                    segments.Update(null,out failed);
+                    bool restored=whole.Stop();
+                    gaps.Dispose();
+                    untilCheck=5;
+                    Set("检测中断",failed==0 && restored?ex.Message:"部分任务栏尚未恢复，正在重试。",false);
+                }
+            }
+            finally
+            {
+                preparing=false;
                 if(!quitting && version!=generation)
                 {
+                    // 等待期间的连续选择只执行最后一次。
                     Try(Check);
                 }
             }
@@ -406,13 +486,30 @@ namespace ClearBar {
         void Check()
         {
             applyTimer.Stop();
+            if(preparing || quitting)
+            {
+                return;
+            }
             untilCheck=1;
             if(style==Engine.Split)
             {
-                if(!whole.Stop() || recovery.Restore()!=0)
+                if(recovery.Restore()!=0)
                 {
                     Set("待还原","上次外观未能恢复，正在重试。",false);
                     return;
+                }
+                // 首次以分段启动时也必须先有退出保护。保护丢失时先恢复区域，再重新接管。
+                if(!guard.Alive)
+                {
+                    pointerTimer.Stop();
+                    int pending;
+                    segments.Update(null,out pending);
+                    if(!whole.Stop() || pending!=0 || !guard.EnsureMonitor())
+                    {
+                        gaps.Dispose();
+                        Set("待还原","正在等待任务栏保护就绪。",false);
+                        return;
+                    }
                 }
                 CheckSegments();
                 return;
@@ -422,30 +519,36 @@ namespace ClearBar {
             allXaml=total>0 && xaml==total;
             pointerTimer.Stop();
             int failed;
-            segments.Update(null,out failed);
-            if(failed!=0)
+            if(!allXaml || segments.Applied.Count==0)
             {
-                Set("待还原","分段区域未能还原，正在重试。",false);
-                return;
+                // 只在初次读取旧记录或切回传统任务栏时先恢复区域。
+                segments.Update(null,out failed);
+                if(failed!=0)
+                {
+                    Set("待还原","分段区域未能还原，正在重试。",false);
+                    return;
+                }
             }
             if(allXaml)
             {
-                try
+                CheckWhole(total);
+                if(IsVisible && style==0 && !gaps.Initialized)
                 {
-                    if(whole.Apply(gaps,style))
+                    // 面板已展开且空闲时再创建隐藏的材质目标。托盘启动和分段模式无需预先加载。
+                    Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate
                     {
-                        Set(Engine.Labels[style],total+" / "+total+" 个任务栏 · 整条显示，系统处理点击。",true);
-                    }
-                    else
-                    {
-                        untilCheck=5;
-                        Set("等待前景","暂时无法显示整条任务栏，正在还原并等待重试。",false);
-                    }
-                }
-                catch(Exception ex)
-                {
-                    untilCheck=8;
-                    Set("检测中断",ex.Message,false);
+                        if(!quitting && IsVisible && style==0 && !preparing && !gaps.Initialized && whole.Areas.Count!=0)
+                        {
+                            try
+                            {
+                                gaps.Update(whole.Areas,0,true);
+                            }
+                            catch(Exception ex)
+                            {
+                                Trace.WriteLine(ex.Message);
+                            }
+                        }
+                    }));
                 }
                 return;
             }
@@ -474,10 +577,6 @@ namespace ClearBar {
         void Choose(int i)
         {
             generation++;
-            if(i!=style)
-            {
-                gaps.Dispose();
-            }
             if(i==Engine.Split)
             {
                 refreshLayout=true;
@@ -489,13 +588,13 @@ namespace ClearBar {
             }
             bool recreate=swatch!=null && style!=i;
             style=i;
-            Highlight();
+            // 与滑块共用合并保存。界面立即更新，正常退出时仍会同步写完最后一次选择。
+            DelaySave();
             if(recreate)
             {
                 ShowSample();
             }
             Check();
-            SaveChanges();
         }
 
         /// <summary>按当前样式更新选中项和两种独立透明度，仅重绘面板。无参数和返回值。</summary>
@@ -507,18 +606,20 @@ namespace ClearBar {
             }
             barOptions.Visibility=style==1?Visibility.Visible:Visibility.Collapsed;
             sample.Visibility=style==Engine.Split?Visibility.Collapsed:Visibility.Visible;
-            island.Visibility=style==Engine.Split?Visibility.Visible:Visibility.Collapsed;
+            bool split=style==Engine.Split;
+            island.Visibility=split?Visibility.Visible:Visibility.Collapsed;
+            Canvas.SetLeft(previewApps,split?22:131);
+            Canvas.SetLeft(previewTray,split?239:131);
             panelValue.Text=Engine.PanelTransparency+"%";
             barValue.Text=Engine.BarTransparency+"%";
             tint.Opacity=glass?1-Engine.PanelTransparency/100.0:1;
             uint color=Engine.ColorValue(style);
-            gaps.SetColor(color);
             material.Color=Color.FromArgb((byte)(color>>24),(byte)color,(byte)(color>>8),(byte)(color>>16));
         }
 
         void Reveal(){Show();WindowState=WindowState.Normal;Activate();}
         void About(){
-            MessageBox.Show(this,"澄栏 ClearBar   1.6.0   ·   Windows 11 x64\n\n© 2026 Xy9peng   ·   MITNC-1.0\n\n只在内存中处理任务栏前景，点击交给系统。\n实景试色只展示澄栏窗口的材质。\n关闭面板后在托盘运行。\n项目主页  github.com/Xy9peng/ClearBar","关于澄栏");
+            MessageBox.Show(this,"澄栏 ClearBar   1.6.1   ·   Windows 11 x64\n\n© 2026 Xy9peng   ·   MITNC-1.0\n\n只在内存中处理任务栏前景，点击交给系统。\n实景试色只展示澄栏窗口的材质。\n关闭面板后在托盘运行。\n项目主页  github.com/Xy9peng/ClearBar","关于澄栏");
         }
         void Quit(){quitting=true;Close();}
 
@@ -545,7 +646,12 @@ namespace ClearBar {
                 int failed;
                 segments.Update(null,out failed);
                 bool restored=whole.Stop();
-                if((recovery.Restore()+failed==0 && restored) || ending)
+                if(recovery.Restore()+failed==0 && restored)
+                {
+                    guard.CloseMonitor();
+                    break;
+                }
+                if(ending)
                 {
                     break;
                 }

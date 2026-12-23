@@ -1,3 +1,4 @@
+// 2026/12/23 14:06:56  Xy9peng  四种外观复用同一退出保护，分段中断也按控制进程编号核对恢复。
 // 2026/12/23 12:48:34  Xy9peng  独立记录任务栏显示状态，正常退出、进程中断或下次启动时精确撤销。
 using System;
 using System.Collections.Generic;
@@ -16,6 +17,10 @@ namespace ClearBar
         readonly Probe probe=new Probe();
         Process monitor;
         bool armed;
+
+        /// <summary>零等待查询自己启动的恢复进程。handle 为子进程安全句柄，milliseconds 为等待上限。返回等待状态。</summary>
+        [DllImport("kernel32.dll")]
+        static extern uint WaitForSingleObject(Microsoft.Win32.SafeHandles.SafeProcessHandle handle,uint milliseconds);
 
         [DllImport("user32.dll")]
         static extern int GetWindowLong(IntPtr window,int index);
@@ -141,7 +146,17 @@ namespace ClearBar
                     Console.Out.Flush();
                     if(Console.ReadLine()!="restored" && parent.WaitForExit(4000))
                     {
-                        Recover(parentId);
+                        // 仅接管已退出主进程的记录。若新实例已写入，不能撤销新实例的外观。
+                        try
+                        {
+                            int failed;
+                            new Segments(expectedController:parentId).Update(null,out failed);
+                        }
+                        finally
+                        {
+                            // 切换时两份记录可能短暂并存，分段恢复异常不能阻止原生窗口重新显示。
+                            Recover(parentId);
+                        }
                     }
                 }
             }
@@ -151,10 +166,36 @@ namespace ClearBar
             catch(IOException){return;}
         }
 
-        /// <summary>先登记所有 layouts 对应的系统原始窗口，再启动本程序的退出保护。只在其就绪后启用前景合成。返回是否全部就绪。</summary>
+        // WAIT_TIMEOUT 表示子进程仍在运行，不为每个显示器反复复制句柄。
+        internal bool Alive { get { return monitor!=null && WaitForSingleObject(monitor.SafeHandle,0)==258; } }
+
+        /// <summary>首次接管或保护丢失时才启动同路径子进程，等待就绪消息。切换模式不重启。无参数，成功返回真。</summary>
+        internal bool EnsureMonitor()
+        {
+            if(Alive)
+            {
+                return true;
+            }
+            CloseMonitor();
+            int process=Process.GetCurrentProcess().Id;
+            // 匿名标准管道不监听网络端口，正常退出后保护进程随之结束。
+            monitor=Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--restore-on-exit "+process)
+            {
+                UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true
+            });
+            var ready=monitor.StandardOutput.ReadLineAsync();
+            if(!ready.Wait(3500) || ready.Result!="ClearBar.Ready" || !Alive)
+            {
+                CloseMonitor();
+                return false;
+            }
+            return true;
+        }
+
+        /// <summary>登记 layouts 的系统原始窗口，验证保护仍有效后启用前景合成，返回是否全部成功。</summary>
         internal bool Start(Dictionary<IntPtr,Segments.Layout> layouts)
         {
-            if(armed || layouts.Count==0 || !Recover(0))
+            if(armed || layouts.Count==0 || !EnsureMonitor() || !Recover(0))
             {
                 return false;
             }
@@ -172,16 +213,6 @@ namespace ClearBar
             }
             Engine.WriteSettings(Journal,records.ToArray());
             armed=true;
-            // 匿名标准管道不监听网络端口，正常退出后保护进程随之结束。
-            monitor=Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--restore-on-exit "+process)
-            {
-                UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=true,RedirectStandardOutput=true
-            });
-            var ready=monitor.StandardOutput.ReadLineAsync();
-            if(!ready.Wait(3500) || ready.Result!="ClearBar.Ready" || !Alive)
-            {
-                return false;
-            }
             foreach(var pair in layouts)
             {
                 var item=pair.Value;
@@ -194,9 +225,7 @@ namespace ClearBar
             return true;
         }
 
-        internal bool Alive { get { return monitor!=null && !monitor.HasExited; } }
-
-        /// <summary>按记录还原，成功后关闭本次退出保护。无参数，失败保留记录与保护进程供重试。</summary>
+        /// <summary>按记录还原整条效果。无参数，失败保留记录供重试。切回分段时仍需同一保护进程。</summary>
         internal bool Stop()
         {
             if(!armed)
@@ -208,11 +237,17 @@ namespace ClearBar
                 return false;
             }
             armed=false;
+            return true;
+        }
+
+        /// <summary>退出时通知保护进程本轮已经还原，并释放管道与进程句柄。无参数和返回值。</summary>
+        internal void CloseMonitor()
+        {
             if(monitor!=null)
             {
                 try
                 {
-                    if(!monitor.HasExited)
+                    if(Alive)
                     {
                         monitor.StandardInput.WriteLine("restored");
                         monitor.StandardInput.Close();
@@ -227,7 +262,6 @@ namespace ClearBar
                     monitor=null;
                 }
             }
-            return true;
         }
     }
 }
