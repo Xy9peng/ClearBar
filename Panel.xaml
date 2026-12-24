@@ -1,3 +1,4 @@
+<!-- 2026/12/24 14:09:53  Xy9peng  预览六种材质、玻璃边缘、独立更新说明与诊断预览。 -->
 <!-- 2026/12/24 12:17:20  Xy9peng  公告开关只显示来源与名称，检查间隔由后台管理。 -->
 <!-- 2026/12/24 11:52:13  Xy9peng  在同一毛玻璃面板上显示更新选项、进度和失败时的手动下载入口。 -->
 <!-- 2026/12/24 10:08:00  Xy9peng  同窗切换外观、控制台、关于与反馈，主面板加入图片和两端材质选项。 -->
@@ -66,6 +67,9 @@
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=Window}}" Value="liquid">
+                                <Setter TargetName="Face" Property="CornerRadius" Value="24"/>
+                            </DataTrigger>
                             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Opacity" Value="0.78"/></Trigger>
                             <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value="0.55"/></Trigger>
                         </ControlTemplate.Triggers>
@@ -81,9 +85,16 @@
                     <ControlTemplate TargetType="RadioButton">
                         <Grid>
                             <Border x:Name="Pill" CornerRadius="14" Background="Transparent"/>
-                            <Viewbox StretchDirection="DownOnly" Margin="3,0"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Viewbox>
+                            <StackPanel VerticalAlignment="Center" HorizontalAlignment="Stretch">
+                                <ContentPresenter Content="{TemplateBinding Tag}" HorizontalAlignment="Center"/>
+                                <Viewbox StretchDirection="DownOnly" Margin="4,0"><ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Viewbox>
+                            </StackPanel>
                         </Grid>
                         <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=Window}}" Value="liquid">
+                                <Setter TargetName="Pill" Property="CornerRadius" Value="21"/>
+                                <Setter TargetName="Pill" Property="Opacity" Value=".8"/>
+                            </DataTrigger>
                             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Pill" Property="Background" Value="#70FFFFFF"/></Trigger>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Pill" Property="Background" Value="White"/>
@@ -153,7 +164,7 @@
         </ControlTemplate>
     </Grid.Resources>
     <Border x:Name="Tint" Background="#F0F6FF"/>
-    <Border IsHitTestVisible="False">
+    <Border x:Name="Veil" IsHitTestVisible="False">
         <Border.Background>
             <LinearGradientBrush StartPoint="0,0" EndPoint="0,1">
                 <GradientStop Color="#CBE1F5FF" Offset=".085"/>
@@ -162,6 +173,62 @@
             </LinearGradientBrush>
         </Border.Background>
     </Border>
+    <!-- 2026/12/24 14:58:24  Xy9peng  仅以本窗口的渐变曲面作为折射光源，不采集桌面。 -->
+    <Grid x:Name="LiquidScene" Visibility="Collapsed" ClipToBounds="True" IsHitTestVisible="False">
+        <Canvas>
+        <Viewbox Stretch="Fill" Width="{Binding ActualWidth, ElementName=LiquidScene}" Height="{Binding ActualHeight, ElementName=LiquidScene}">
+            <Canvas Width="464" Height="640" ClipToBounds="True">
+                <Path Data="M0,0H464V640H0Z">
+                    <Path.Fill>
+                        <LinearGradientBrush StartPoint=".1,0" EndPoint=".82,1">
+                            <GradientStop Color="#E2F6FF" Offset="0"/>
+                            <GradientStop Color="#9FCEF4" Offset="0.33"/>
+                            <GradientStop Color="#769FEF" Offset="0.67"/>
+                            <GradientStop Color="#D5EAFE" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Path.Fill>
+                </Path>
+                <Path Data="M-8,340 C172,272 290,333 358,126 Q390,30 495,9 L495,500 L-8,544 Z">
+                    <Path.Fill>
+                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,.84">
+                            <GradientStop Color="#CCF9FF" Offset="0"/>
+                            <GradientStop Color="#76DAD6" Offset="0.5"/>
+                            <GradientStop Color="#3684EC" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Path.Fill>
+                </Path>
+                <Path Data="M-5,145 C65,384 281,310 290,547 L292,664 L-5,660 Z">
+                    <Path.Fill>
+                        <LinearGradientBrush StartPoint=".06,0" EndPoint=".75,.96">
+                            <GradientStop Color="#EEF3FF" Offset="0"/>
+                            <GradientStop Color="#9CB4F6" Offset="0.33"/>
+                            <GradientStop Color="#9689E5" Offset="0.67"/>
+                            <GradientStop Color="#E1C4FB" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Path.Fill>
+                </Path>
+                <Path Data="M-12,536 C121,472 367,548 468,258 L468,644 L-12,644 Z">
+                    <Path.Fill>
+                        <LinearGradientBrush StartPoint=".07,.84" EndPoint=".97,.12">
+                            <GradientStop Color="#C3E6FF" Offset="0"/>
+                            <GradientStop Color="#84D7EE" Offset="0.5"/>
+                            <GradientStop Color="#DFFBFF" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Path.Fill>
+                </Path>
+                <Path Data="M-6,560 C212,478 338,651 480,394 L480,649 L-6,649 Z">
+                    <Path.Fill>
+                        <LinearGradientBrush StartPoint="0,.12" EndPoint=".32,1">
+                            <GradientStop Color="#E6FEFF" Offset="0"/>
+                            <GradientStop Color="#BCDBFF" Offset="0.5"/>
+                            <GradientStop Color="#ABBAEE" Offset="1"/>
+                        </LinearGradientBrush>
+                    </Path.Fill>
+                </Path>
+            </Canvas>
+        </Viewbox>
+        </Canvas>
+    </Grid>
     <Grid x:Name="Night" IsHitTestVisible="False" ClipToBounds="True"/>
     <StackPanel Margin="22,0,22,14" x:Name="Interface" RenderTransformOrigin="0.5,0.5">
         <Grid Height="64" Background="Transparent" x:Name="Header">
@@ -233,17 +300,120 @@
             </Canvas>
         </Canvas>
         </Border>
-        <Border Margin="0,10,0,10" CornerRadius="17" Background="#B1DFE9F4" Padding="3">
-            <UniformGrid Rows="2" Columns="3" Height="72" TextElement.FontSize="14">
-                <RadioButton x:Name="Style0" Content="{DynamicResource CBClear}" ToolTip="{DynamicResource CBClear}"/>
-                <RadioButton x:Name="Style1" Content="{DynamicResource CBAcrylic}" ToolTip="{DynamicResource CBAcrylicHint}"/>
-                <RadioButton x:Name="Style2" Content="{DynamicResource CBDark}" ToolTip="{DynamicResource CBDark}"/>
-                <RadioButton x:Name="Style3" Content="{DynamicResource CBSplit}" ToolTip="{DynamicResource CBSplitHint}"/>
-                <RadioButton x:Name="Style4" Content="{DynamicResource CBMotion}" ToolTip="{DynamicResource CBMissing}"/>
-                <RadioButton x:Name="Style5" Content="{DynamicResource CBPicture}" ToolTip="{DynamicResource CBMissingImage}"/>
+        <Border x:Name="ModeCard" Margin="0,10,0,10" CornerRadius="17" Background="#B1DFE9F4" Padding="3">
+            <UniformGrid Rows="2" Columns="3" Height="114" TextElement.FontSize="14">
+                <RadioButton x:Name="Style0" Content="{DynamicResource CBClear}" ToolTip="{DynamicResource CBClear}">
+                    <RadioButton.Tag>
+                        <Canvas Width="72" Height="20" Margin="0,0,0,3" IsHitTestVisible="False">
+                            <Rectangle Width="72" Height="20" RadiusX="6" RadiusY="6">
+                                <Rectangle.Fill>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.7">
+                                        <GradientStop Color="#458BB3"/>
+                                        <GradientStop Offset="1" Color="#B9DFCC"/>
+                                    </LinearGradientBrush>
+                                </Rectangle.Fill>
+                            </Rectangle>
+                            <Ellipse Width="6" Height="6" Canvas.Left="49" Canvas.Top="3" Fill="#FFF7BD"/>
+                            <Path Fill="#CA246A83" Data="M0,12 L17,4 L31,13 L39,10 L59,16 L72,9 L72,14 Q72,20 66,20 H6 Q0,20 0,14Z"/>
+                            <Rectangle Canvas.Left="27" Canvas.Top="12" Width="4" Height="4" RadiusX="1" RadiusY="1" Fill="White"/>
+                            <Rectangle Canvas.Left="34" Canvas.Top="12" Width="4" Height="4" RadiusX="1" RadiusY="1" Fill="White"/>
+                            <Rectangle Canvas.Left="41" Canvas.Top="12" Width="4" Height="4" RadiusX="1" RadiusY="1" Fill="White"/>
+                        </Canvas>
+                    </RadioButton.Tag>
+                </RadioButton>
+                <RadioButton x:Name="Style1" Content="{DynamicResource CBAcrylic}" ToolTip="{DynamicResource CBAcrylicHint}">
+                    <RadioButton.Tag>
+                        <Canvas Width="72" Height="20" Margin="0,0,0,3" IsHitTestVisible="False">
+                            <Rectangle Width="72" Height="20" RadiusX="6" RadiusY="6">
+                                <Rectangle.Fill>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.7">
+                                        <GradientStop Color="#709ED2"/>
+                                        <GradientStop Offset="1" Color="#E4C6E2"/>
+                                    </LinearGradientBrush>
+                                </Rectangle.Fill>
+                            </Rectangle>
+                            <Rectangle Width="70" Height="12" Canvas.Left="1" Canvas.Top="7" RadiusX="5" RadiusY="5" Fill="#6AFFFFFF" Stroke="#80FFFFFF"/>
+                            <Rectangle Canvas.Left="27" Canvas.Top="12" Width="4" Height="4" RadiusX="1" RadiusY="1" Fill="White"/>
+                            <Rectangle Canvas.Left="34" Canvas.Top="12" Width="4" Height="4" RadiusX="1" RadiusY="1" Fill="White"/>
+                            <Rectangle Canvas.Left="41" Canvas.Top="12" Width="4" Height="4" RadiusX="1" RadiusY="1" Fill="White"/>
+                        </Canvas>
+                    </RadioButton.Tag>
+                </RadioButton>
+                <RadioButton x:Name="Style2" Content="{DynamicResource CBDark}" ToolTip="{DynamicResource CBDark}">
+                    <RadioButton.Tag>
+                        <Canvas Width="72" Height="20" Margin="0,0,0,3" IsHitTestVisible="False">
+                            <Rectangle Width="72" Height="20" RadiusX="6" RadiusY="6">
+                                <Rectangle.Fill>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.7">
+                                        <GradientStop Color="#192F4C"/>
+                                        <GradientStop Offset="1" Color="#233955"/>
+                                    </LinearGradientBrush>
+                                </Rectangle.Fill>
+                            </Rectangle>
+                            <Rectangle Canvas.Left="27" Canvas.Top="12" Width="4" Height="4" RadiusX="1" RadiusY="1" Fill="White"/>
+                            <Rectangle Canvas.Left="34" Canvas.Top="12" Width="4" Height="4" RadiusX="1" RadiusY="1" Fill="White"/>
+                            <Rectangle Canvas.Left="41" Canvas.Top="12" Width="4" Height="4" RadiusX="1" RadiusY="1" Fill="White"/>
+                        </Canvas>
+                    </RadioButton.Tag>
+                </RadioButton>
+                <RadioButton x:Name="Style3" Content="{DynamicResource CBSplit}" ToolTip="{DynamicResource CBSplitHint}">
+                    <RadioButton.Tag>
+                        <Canvas Width="72" Height="20" Margin="0,0,0,3" IsHitTestVisible="False">
+                            <Rectangle Width="72" Height="20" RadiusX="6" RadiusY="6">
+                                <Rectangle.Fill>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.7">
+                                        <GradientStop Color="#458BB3"/>
+                                        <GradientStop Offset="1" Color="#B9DFCC"/>
+                                    </LinearGradientBrush>
+                                </Rectangle.Fill>
+                            </Rectangle>
+                            <Ellipse Width="6" Height="6" Canvas.Left="49" Canvas.Top="3" Fill="#FFF7BD"/>
+                            <Path Fill="#CA246A83" Data="M0,12 L17,4 L31,13 L39,10 L59,16 L72,9 L72,14 Q72,20 66,20 H6 Q0,20 0,14Z"/>
+                            <Rectangle Width="24" Height="10" Canvas.Top="9" Canvas.Left="1" Fill="#DD2B4660" RadiusX="4" RadiusY="4"/>
+                            <Rectangle Width="17" Height="10" Canvas.Top="9" Canvas.Left="54" Fill="#DD2B4660" RadiusX="4" RadiusY="4"/>
+                            <Rectangle Canvas.Left="5" Canvas.Top="12" Width="4" Height="4" RadiusX="1" RadiusY="1" Fill="White"/>
+                            <Rectangle Canvas.Left="11" Canvas.Top="12" Width="4" Height="4" RadiusX="1" RadiusY="1" Fill="White"/>
+                            <Rectangle Canvas.Left="17" Canvas.Top="12" Width="4" Height="4" RadiusX="1" RadiusY="1" Fill="White"/>
+                            <Rectangle Canvas.Left="61" Canvas.Top="12" Width="4" Height="4" RadiusX="1" RadiusY="1" Fill="White"/>
+                        </Canvas>
+                    </RadioButton.Tag>
+                </RadioButton>
+                <RadioButton x:Name="Style4" Content="{DynamicResource CBMotion}" ToolTip="{DynamicResource CBMissing}">
+                    <RadioButton.Tag>
+                        <Canvas Width="72" Height="20" Margin="0,0,0,3" IsHitTestVisible="False">
+                            <Rectangle Width="72" Height="20" RadiusX="6" RadiusY="6">
+                                <Rectangle.Fill>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.7">
+                                        <GradientStop Color="#43358E"/>
+                                        <GradientStop Offset="1" Color="#F77FB2"/>
+                                    </LinearGradientBrush>
+                                </Rectangle.Fill>
+                            </Rectangle>
+                            <Path Fill="White" Data="M32,4 L43,10 32,16Z"/>
+                            <Path Stroke="#A9FFFFFF" StrokeThickness="1.5" Data="M11,8H23 M16,12H26 M50,10H61"/>
+                        </Canvas>
+                    </RadioButton.Tag>
+                </RadioButton>
+                <RadioButton x:Name="Style5" Content="{DynamicResource CBPicture}" ToolTip="{DynamicResource CBMissingImage}">
+                    <RadioButton.Tag>
+                        <Canvas Width="72" Height="20" Margin="0,0,0,3" IsHitTestVisible="False">
+                            <Rectangle Width="72" Height="20" RadiusX="6" RadiusY="6">
+                                <Rectangle.Fill>
+                                    <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.7">
+                                        <GradientStop Color="#6CACE5"/>
+                                        <GradientStop Offset="1" Color="#FFC377"/>
+                                    </LinearGradientBrush>
+                                </Rectangle.Fill>
+                            </Rectangle>
+                            <Ellipse Width="6" Height="6" Canvas.Left="49" Canvas.Top="3" Fill="#FFF7BD"/>
+                            <Path Fill="#CA246A83" Data="M0,12 L17,4 L31,13 L39,10 L59,16 L72,9 L72,14 Q72,20 66,20 H6 Q0,20 0,14Z"/>
+                            <Rectangle Width="70" Height="18" Canvas.Left="1" Canvas.Top="1" Stroke="#CCFFFFFF" RadiusX="5" RadiusY="5"/>
+                        </Canvas>
+                    </RadioButton.Tag>
+                </RadioButton>
             </UniformGrid>
         </Border>
-        <Border CornerRadius="20" BorderThickness="1" BorderBrush="#BAFFFFFF" Background="#D6FFFFFF" Padding="18,14,18,10">
+        <Border x:Name="StyleCard" CornerRadius="20" BorderThickness="1" BorderBrush="#BAFFFFFF" Background="#D6FFFFFF" Padding="18,12,18,8">
             <StackPanel>
                 <Grid x:Name="SplitOptions" Height="41" Visibility="Collapsed">
                     <TextBlock VerticalAlignment="Center" Text="{DynamicResource CBSplitBase}"/>
@@ -253,6 +423,13 @@
                     </ComboBox>
                 </Grid>
                 <StackPanel x:Name="MediaOptions" Visibility="Collapsed">
+                    <Grid Height="36" Margin="0,0,0,5">
+                        <TextBlock Text="{DynamicResource CBBase}" VerticalAlignment="Center"/>
+                        <ComboBox x:Name="MediaBase" HorizontalAlignment="Right" Width="144" FontSize="13" Padding="8,4">
+                            <ComboBoxItem Content="{DynamicResource CBClear}"/>
+                            <ComboBoxItem Content="{DynamicResource CBAcrylic}"/>
+                        </ComboBox>
+                    </Grid>
 
                     <DockPanel>
                         <Button x:Name="Browse" Padding="12,5" Background="#16007AFF" Foreground="#006CD2" FontSize="13" Content="{DynamicResource CBBrowse}"/>
@@ -276,9 +453,9 @@
                         <Button x:Name="PickTint" DockPanel.Dock="Right" Padding="10,5" Background="#140077EE">
                             <StackPanel Orientation="Horizontal"><Border Width="18" Height="18" CornerRadius="9" x:Name="TintChip"/><TextBlock FontFamily="Consolas" Margin="7,1,0,0" x:Name="TintHex"/></StackPanel>
                         </Button>
-                        <TextBlock VerticalAlignment="Center" Text="{DynamicResource CBColor}" FontWeight="DemiBold"/>
+                        <TextBlock VerticalAlignment="Center" x:Name="ColorLabel" Text="{DynamicResource CBColor}" FontWeight="DemiBold"/>
                     </DockPanel>
-                    <DockPanel>
+                    <DockPanel x:Name="BarLine">
                         <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE7F4;" Foreground="#077BF1" FontSize="17" Margin="0,2,9,0"/>
                         <TextBlock Text="{DynamicResource CBBar}" FontWeight="DemiBold"/>
                         <TextBlock Text="{DynamicResource CBAcrylic}" FontSize="12" Foreground="#62778A" Margin="8,2,0,0"/>
@@ -286,7 +463,15 @@
                     </DockPanel>
                     <Slider x:Name="BarSlider" AutomationProperties.Name="{DynamicResource CBBar}" Margin="0,4,0,0" ToolTip="{DynamicResource CBAcrylicHint}"/>
                 </StackPanel>
-                <Grid MinHeight="46">
+                <Grid Height="39" x:Name="LettersRow">
+                    <TextBlock Text="{DynamicResource CBLetters}" VerticalAlignment="Center" FontWeight="DemiBold" FontSize="13" MaxWidth="204" HorizontalAlignment="Left" TextWrapping="Wrap"/>
+                    <ComboBox x:Name="Letters" HorizontalAlignment="Right" Width="144" FontSize="13" Padding="8,4" ToolTip="{DynamicResource CBInkHint}">
+                        <ComboBoxItem Content="{DynamicResource CBFollowSystem}"/>
+                        <ComboBoxItem Content="{DynamicResource CBWhite}"/>
+                        <ComboBoxItem Content="{DynamicResource CBBlack}"/>
+                    </ComboBox>
+                </Grid>
+                <Grid MinHeight="42">
                     <TextBlock x:Name="Detail" MaxHeight="62" TextTrimming="CharacterEllipsis" Margin="0,7,112,7" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="12" Foreground="#48627B" Text="{DynamicResource CBLoading}"/>
                     <Button x:Name="Refresh" HorizontalAlignment="Right" VerticalAlignment="Center" Content="{DynamicResource CBApply}" Foreground="#006CD2" FontSize="13" Padding="12,6" Background="#16007AFF"/>
                 </Grid>
@@ -294,7 +479,7 @@
         </Border>
         </StackPanel>
         <StackPanel x:Name="ConsolePage" Visibility="Collapsed">
-        <Border Background="#D6FFFFFF" BorderThickness="1" BorderBrush="#AAFFFFFF" CornerRadius="20" Margin="0,10,0,0" Padding="18,0,16,0">
+        <Border x:Name="ConsoleCard" Background="#D6FFFFFF" BorderThickness="1" BorderBrush="#AAFFFFFF" CornerRadius="20" Margin="0,10,0,0" Padding="18,0,16,0">
             <StackPanel>
                 <StackPanel Margin="0,12,0,2">
                 <DockPanel>
@@ -304,6 +489,11 @@
                 </DockPanel>
                 <Slider x:Name="PanelSlider" AutomationProperties.Name="{DynamicResource CBPanel}" Margin="0,4,0,0"/>
                 </StackPanel>
+                <Border Height="1" Background="#182B4966"/>
+                <Grid Height="41">
+                    <TextBlock Text="{DynamicResource CBGlass}" VerticalAlignment="Center" Margin="26,0,50,0" TextWrapping="Wrap"/>
+                    <CheckBox x:Name="GlassMode" AutomationProperties.Name="{DynamicResource CBGlass}" HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand" Template="{StaticResource Switch}"/>
+                </Grid>
                 <Border Height="1" Background="#182B4966"/>
                 <Grid Height="43" x:Name="NativeRow" ToolTip="{DynamicResource CBNativeHint}">
                     <Grid.ColumnDefinitions>
@@ -403,12 +593,13 @@
                 <Image Source="{StaticResource BrandIcon}" x:Name="AboutLogo" Width="72" Height="72" Margin="0,10,0,12"/>
                 <TextBlock HorizontalAlignment="Center" Text="{DynamicResource CBAbout}" FontSize="21" FontWeight="Bold"/>
                 <TextBlock HorizontalAlignment="Center" x:Name="AboutVersion" FontSize="12" Foreground="#48627B" Margin="0,6,0,20"/>
-                <TextBlock Text="{DynamicResource CBInfo}" TextWrapping="Wrap" LineHeight="23"/>
+                <TextBlock Text="{DynamicResource CBInfo}" TextWrapping="Wrap" TextAlignment="Center" LineHeight="22"/>
                 <Border Margin="0,20,0,14" Background="#14007AFF" CornerRadius="16" Padding="14,13">
                     <TextBlock TextAlignment="Center"><Hyperlink x:Name="RepoLink" Foreground="#0068C7" NavigateUri="https://github.com/Xy9peng/ClearBar">github.com/Xy9peng/ClearBar</Hyperlink></TextBlock>
                 </Border>
-                <TextBlock Text="© 2026 Xy9peng" FontWeight="DemiBold" TextAlignment="Center"/>
+                <TextBlock Text="© 2026 Xy9peng  ·  ClearBar / 澄栏" FontWeight="DemiBold" TextAlignment="Center"/>
                 <TextBlock Margin="0,6,0,8" FontSize="12" TextAlignment="Center" TextWrapping="Wrap" Foreground="#48627B" Text="{DynamicResource CBNonCommercial}"/>
+                <TextBlock FontSize="11" TextAlignment="Center" Foreground="#51687D" Text="ClearBar NC + NO CLAUDE"/>
             </StackPanel>
         </Border>
         <Border x:Name="FeedbackPage" Visibility="Collapsed" CornerRadius="22" Background="#EFFFFFFF" Padding="21">
@@ -432,15 +623,41 @@
                 </Border>
                 <TextBlock Margin="0,15,0,6" Text="{DynamicResource CBSubject}"/>
                 <TextBox x:Name="Subject" MaxLength="80"/>
-                <TextBlock Margin="0,13,0,6" Text="{DynamicResource CBDetails}"/>
-                <TextBox x:Name="Details" MaxLength="3000" Height="146" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
+                <Grid Margin="0,13,0,6">
+                    <TextBlock Text="{DynamicResource CBDetails}"/>
+                    <TextBlock FontSize="12" HorizontalAlignment="Right" Foreground="#526E8A" VerticalAlignment="Center">
+                        <Run Text="{Binding Text.Length, ElementName=Details, Mode=OneWay}"/><Run Text=" / 2000"/>
+                    </TextBlock>
+                </Grid>
+                <TextBox x:Name="Details" MaxLength="2000" Height="111" TextWrapping="Wrap" AcceptsReturn="True" VerticalScrollBarVisibility="Auto"/>
                 <TextBlock Margin="0,13,0,6" Text="{DynamicResource CBContact}"/>
                 <TextBox x:Name="Contact" MaxLength="150"/>
+                <Grid Height="40" Margin="0,6,0,0">
+                    <TextBlock Text="{DynamicResource CBLog}" FontWeight="DemiBold" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,64,0"/>
+                    <CheckBox x:Name="Logging" AutomationProperties.Name="{DynamicResource CBLog}" HorizontalAlignment="Right" VerticalAlignment="Center" Template="{StaticResource Switch}" Cursor="Hand"/>
+                </Grid>
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="80"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <TextBlock Text="{DynamicResource CBKeep}" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="12"/>
+                    <ComboBox x:Name="Retention" Grid.Column="1" FontSize="13" SelectedIndex="1" VerticalAlignment="Center" IsEnabled="{Binding IsChecked, ElementName=Logging}">
+                        <ComboBoxItem Content="1"/><ComboBoxItem Content="7"/><ComboBoxItem Content="30"/>
+                    </ComboBox>
+                    <Button x:Name="ClearLog" Grid.Column="2" Content="{DynamicResource CBPurge}" Padding="8,6" Foreground="#0362BD" FontSize="12"/>
+                </Grid>
+                <Button x:Name="ReviewLog" Content="{DynamicResource CBReview}" Margin="0,8,0,0" FontSize="13" Background="#17007AFF" Foreground="#0057AB"/>
                 <TextBlock Text="{DynamicResource CBFeedbackPrivacy}" TextWrapping="Wrap" Foreground="#48627B" FontSize="12" Margin="0,12,0,12"/>
                 <DockPanel>
                     <Button DockPanel.Dock="Right" x:Name="Submit" Content="{DynamicResource CBSubmit}" Background="#087BEE" Foreground="White" Padding="18,8"/>
                     <TextBlock x:Name="SendState" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12" Foreground="#285E76"/>
                 </DockPanel>
+            </StackPanel>
+        </Border>
+        <Border x:Name="LogPage" Visibility="Collapsed" CornerRadius="22" Background="#EDFFFFFF" Padding="20">
+            <StackPanel>
+                <TextBlock Text="{DynamicResource CBReview}" FontWeight="DemiBold" FontSize="17" Margin="0,0,0,12"/>
+                <TextBox x:Name="Report" IsReadOnly="True" FontFamily="Consolas" FontSize="12" Height="322" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" Padding="8"/>
+                <TextBlock Text="{DynamicResource CBFeedbackPrivacy}" TextWrapping="Wrap" FontSize="12" Margin="0,12,0,14"/>
+                <Button x:Name="BackToFeedback" Content="{DynamicResource CBFeedback}" Background="#087BEE" Foreground="White"/>
             </StackPanel>
         </Border>
         <Border x:Name="NewsPage" Visibility="Collapsed" CornerRadius="23" Background="#BFF8FBFF" BorderBrush="#FAFFFFFF" BorderThickness="1" Padding="21,21,21,18">
@@ -454,10 +671,21 @@
                         <TextBlock x:Name="NewsVersion" Foreground="#406586" FontSize="12" Margin="0,3,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
                 </DockPanel>
+                <Border CornerRadius="15" x:Name="ReleaseBody" Visibility="Collapsed" Background="#CBFFFFFF" Padding="13" Margin="0,12,0,0">
+                    <StackPanel>
+                        <TextBlock Text="{DynamicResource CBChanges}" FontWeight="DemiBold" Foreground="#0665B2" Margin="0,0,0,6"/>
+                        <ScrollViewer x:Name="NotesScroll" MaxHeight="142" VerticalScrollBarVisibility="Auto">
+                            <TextBlock x:Name="ReleaseNotes" TextWrapping="Wrap" LineHeight="20" FontSize="13"/>
+                        </ScrollViewer>
+                    </StackPanel>
+                </Border>
                 <Border CornerRadius="15" x:Name="NewsBody" Background="#BEFFFFFF" Padding="13" Margin="0,17,0,0">
-                    <ScrollViewer MaxHeight="175" VerticalScrollBarVisibility="Auto">
-                        <TextBlock x:Name="NewsSummary" TextWrapping="Wrap" LineHeight="21"/>
-                    </ScrollViewer>
+                    <StackPanel>
+                        <TextBlock x:Name="NoticeTitle" Text="{DynamicResource CBNotice}" FontWeight="DemiBold" Foreground="#0665B2" Visibility="Collapsed" Margin="0,0,0,6"/>
+                        <ScrollViewer x:Name="NoticeScroll" MaxHeight="108" VerticalScrollBarVisibility="Auto">
+                            <TextBlock x:Name="NewsSummary" TextWrapping="Wrap" LineHeight="20" FontSize="13"/>
+                        </ScrollViewer>
+                    </StackPanel>
                 </Border>
                 <TextBlock x:Name="InstallInfo" TextWrapping="Wrap" Foreground="#355977" FontSize="12" Margin="0,14,0,0"/>
                 <ProgressBar x:Name="InstallProgress" Height="5" Visibility="Collapsed" Margin="0,12,0,0" Foreground="#007AFF"/>
@@ -474,6 +702,69 @@
             <Button x:Name="Hide" MaxWidth="175" HorizontalAlignment="Right" Background="#087BEE" Foreground="White" FontWeight="DemiBold" Padding="18,8" Content="{DynamicResource CBTray}"/>
         </Grid>
     </StackPanel>
+    <Grid x:Name="Palette" Visibility="Collapsed" Background="#58203652" FocusManager.IsFocusScope="True" KeyboardNavigation.TabNavigation="Cycle">
+        <Border Width="370" CornerRadius="26" VerticalAlignment="Center" BorderThickness="1.5" BorderBrush="#F9FFFFFF" Padding="20">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint=".7,1">
+                    <GradientStop Color="#F7EAF7FF"/><GradientStop Offset=".6" Color="#F6FFFFFF"/><GradientStop Offset="1" Color="#F0E6EDFF"/>
+                </LinearGradientBrush>
+            </Border.Background>
+            <StackPanel>
+                <DockPanel Margin="0,0,0,14">
+                    <Border DockPanel.Dock="Right" x:Name="SelectedSwatch" Width="52" Height="26" CornerRadius="13" BorderBrush="#66000000" BorderThickness="1"/>
+                    <TextBlock x:Name="PickerTitle" FontWeight="DemiBold" FontSize="19" VerticalAlignment="Center"/>
+                </DockPanel>
+                <Canvas x:Name="Spectrum" Background="#1881F1" Height="157" Cursor="Cross" ClipToBounds="True">
+                    <Rectangle Width="327" Height="157">
+                        <Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="1,0"><GradientStop Color="White"/><GradientStop Offset="1" Color="#00FFFFFF"/></LinearGradientBrush></Rectangle.Fill>
+                    </Rectangle>
+                    <Rectangle Width="327" Height="157">
+                        <Rectangle.Fill><LinearGradientBrush StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#00000000"/><GradientStop Offset="1" Color="Black"/></LinearGradientBrush></Rectangle.Fill>
+                    </Rectangle>
+                    <Ellipse x:Name="Marker" IsHitTestVisible="False" Width="16" Height="16" Stroke="White" StrokeThickness="2.5">
+                        <Ellipse.Effect><DropShadowEffect ShadowDepth="1" BlurRadius="3" Color="#26354A" Opacity=".9"/></Ellipse.Effect>
+                    </Ellipse>
+                </Canvas>
+                <Grid Height="34" Margin="1,5,1,6">
+                    <Border Height="12" Margin="5,0" CornerRadius="6">
+                        <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                            <GradientStop Color="Red"/><GradientStop Offset=".16667" Color="Yellow"/>
+                            <GradientStop Offset=".33333" Color="Lime"/><GradientStop Offset=".5" Color="Cyan"/>
+                            <GradientStop Offset=".66667" Color="Blue"/><GradientStop Offset=".83333" Color="Magenta"/>
+                            <GradientStop Offset="1" Color="Red"/>
+                        </LinearGradientBrush></Border.Background>
+                    </Border>
+                    <Slider x:Name="Hue" Maximum="360" SmallChange="1" TickFrequency="1" AutomationProperties.Name="Hue">
+                        <Slider.Template>
+                            <ControlTemplate TargetType="Slider">
+                                <Track x:Name="PART_Track" Height="24" VerticalAlignment="Center">
+                                    <Track.DecreaseRepeatButton><RepeatButton Command="Slider.DecreaseLarge" Opacity="0"/></Track.DecreaseRepeatButton>
+                                    <Track.IncreaseRepeatButton><RepeatButton Command="Slider.IncreaseLarge" Opacity="0"/></Track.IncreaseRepeatButton>
+                                    <Track.Thumb><Thumb Width="20" Height="20"><Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb"><Ellipse Fill="#22000000" Stroke="White" StrokeThickness="3"><Ellipse.Effect><DropShadowEffect BlurRadius="3" ShadowDepth="1" Opacity=".5"/></Ellipse.Effect></Ellipse></ControlTemplate>
+                                    </Thumb.Template></Thumb></Track.Thumb>
+                                </Track>
+                            </ControlTemplate>
+                        </Slider.Template>
+                    </Slider>
+                </Grid>
+                <UniformGrid Rows="1" Columns="8" Height="32" x:Name="Presets"/>
+                <Grid Margin="0,16,0,0">
+                    <TextBox x:Name="HexValue" FontFamily="Consolas" FontSize="15" MaxLength="7" Padding="9,6" Width="108" HorizontalAlignment="Left" VerticalContentAlignment="Center" AutomationProperties.Name="HEX"/>
+                    <Button x:Name="Dropper" HorizontalAlignment="Right" Width="207" Foreground="#005AB5" Background="#16007AFF" Padding="6,8" FontSize="12" Cursor="Cross">
+                        <Viewbox StretchDirection="DownOnly"><StackPanel Orientation="Horizontal">
+                            <Path Fill="#0767BA" Margin="0,1,8,0" Data="M10,1 Q13,-1 15,2 Q16,4 13,7 L11,9 7,5Z M6,5 L11,10 10,11 9,10 4,15 1,15 1,12 6,7 5,6Z"/>
+                            <TextBlock Text="{DynamicResource CBDropper}"/>
+                        </StackPanel></Viewbox>
+                    </Button>
+                </Grid>
+                <UniformGrid Rows="1" Margin="0,19,0,0">
+                    <Button x:Name="Discard" Content="{DynamicResource CBClose}" Background="#D9FFFFFF" Foreground="#19558B" Margin="0,0,4,0"/>
+                    <Button x:Name="AcceptTint" Content="{DynamicResource CBConfirmColor}" Background="#007AFF" Foreground="White" Margin="4,0,0,0"/>
+                </UniformGrid>
+            </StackPanel>
+        </Border>
+    </Grid>
     <Grid x:Name="UpdateWarning" Background="#49203D5A" Visibility="Collapsed">
         <Border Width="366" VerticalAlignment="Center" CornerRadius="23" Background="#F4F5FAFF" BorderBrush="White"
                 BorderThickness="1" Padding="22,21,22,14">

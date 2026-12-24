@@ -1,3 +1,4 @@
+// 2026/12/24 14:09:53  Xy9peng  安装向导仅首次应用已选启动方式；保留升级前设置，不覆盖其他目录。
 // 2026/12/24 09:21:44  Xy9peng  使用任务定义中的当前用户身份，依据失败后回读的设置区分提示。
 #if !MSIX
 using System;
@@ -164,7 +165,37 @@ namespace ClearBar
             return "LoginUnchanged";
         }
 
-        // Called only from a user click, after any cross-installation confirmation.
+        /// <summary>按首次安装向导的 quick 选择先启用普通自启，再尝试一次快速启动。off 用于卸载，仅移除本目录条目。返回实际状态。</summary>
+        internal LoginMode Setup(bool quick,bool off)
+        {
+            Read();
+            if(Previous!=null){return Mode;}
+            if(off)
+            {
+                if(Mode!=LoginMode.Off)
+                {
+                    Change(LoginMode.Off,false);
+                    Read();
+                }
+                return Mode;
+            }
+            if(Mode!=LoginMode.Off){return Mode;}
+            Change(LoginMode.Normal,false);
+            Read();
+            if(quick && Available && Mode==LoginMode.Normal)
+            {
+                try{Change(LoginMode.Quick,false);}
+                catch(Exception error)
+                {
+                    // 快速启动失败只回读，尊重安全软件的决定，保留已确认的普通启用状态。
+                    TaskbarGuard.Log("setup quick unavailable",error);
+                }
+                Read();
+            }
+            return Mode;
+        }
+
+        // Only from explicit setup choices or the control panel. Never migrate another copy silently.
         // Put the new entry in place first, then retire the old one or undo the new entry.
         internal void Change(LoginMode next,bool confirmed)
         {

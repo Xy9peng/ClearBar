@@ -1,3 +1,4 @@
+// 2026/12/24 14:09:53  Xy9peng  遵守日志开关，恢复任务栏所需的撤销记录保持独立。
 // 2026/12/24 09:21:44  Xy9peng  先取走保护进程句柄，再通知和等待，避免重入时释放同一实例。
 // 2026/12/23 16:27:55  Xy9peng  恢复外观后再核对用户的自动重启偏好。
 // 2026/12/23 16:19:17  Xy9peng  记录退出原因，核对恢复结果并限制崩溃重启频率。
@@ -146,12 +147,15 @@ namespace ClearBar
         {
             try
             {
+                if(!Engine.Logging){return;}
                 var folder=Path.GetDirectoryName(Journal);
                 Directory.CreateDirectory(folder);
                 var file=new FileInfo(Path.Combine(folder,"recovery.log"));
+                if(file.Exists && (file.Attributes&FileAttributes.ReparsePoint)!=0){return;}
                 if(error!=null)
                 {
                     // 不记录可能夹带用户数据的异常消息或文件路径。
+                    Diagnostics.Fault(eventName,error.HResult);
                     var frames=new StackTrace(error,false);
                     eventName+=" "+error.GetType().FullName+" 0x"+error.HResult.ToString("X8");
                     for(int i=0;i<Math.Min(6,frames.FrameCount);i++)
@@ -166,7 +170,8 @@ namespace ClearBar
                 using(var self=Process.GetCurrentProcess())
                 using(var writer=new StreamWriter(file.FullName,!file.Exists || file.Length<131072))
                 {
-                    writer.WriteLine("{0:yyyy-MM-dd HH:mm:ss.fff} [{1}] {2}",DateTime.Now,self.Id,eventName);
+                    writer.WriteLine(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                        "{0:yyyy-MM-dd HH:mm:ss.fff} [{1}] {2}",DateTime.Now,self.Id,eventName));
                 }
             }
             catch(Exception) { /* 故障记录不能中断退出或再次触发异常。 */ }
@@ -229,6 +234,8 @@ namespace ClearBar
                     var code=parent.ExitCode;
                     var uptime=DateTime.UtcNow-started;
                     bool recovered=restored && failed==0;
+                    Engine.ReadStyle();
+                    if(code!=0 && !closing){Diagnostics.Fault("unexpected exit",code);}
                     Log("parent="+parentId+" exit=0x"+code.ToString("X8")+" restored="+recovered+" uptime="+(long)uptime.TotalSeconds);
                     if(!recovered || closing || !ShouldRestart(code,restarted,uptime,GetSystemMetrics(0x2000)!=0))
                     {
@@ -237,7 +244,6 @@ namespace ClearBar
                     }
 
                     // 主进程可能在保护启动后调整开关。还原完成后才读取最终偏好，关闭时仅停止重启。
-                    Engine.ReadStyle();
                     if(!Engine.RestartOnCrash)
                     {
                         Log("restart disabled");

@@ -1,3 +1,4 @@
+// 2026/12/24 14:09:53  Xy9peng  渲染命令分离背景和文字，记录失败码并允许启动阶段的短暂就绪延迟。
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -13,7 +14,7 @@ namespace ClearBar
     // No arbitrary process, path, XAML or command is accepted from settings or the command line.
     internal class NativeTransport
     {
-        const string Channel="ClearBar.TaskbarBrush.v1";
+        const string Channel="ClearBar.TaskbarBrush.v3";
         static readonly Guid Component=new Guid("c5c2988b-f365-4d8c-949d-d135a0a73753");
         static readonly IntPtr MessageOnly=new IntPtr(-3);
         readonly Probe probe=new Probe();
@@ -158,6 +159,7 @@ namespace ClearBar
         uint shell;
         int started;
         bool attempted,blocked;
+        internal int LastError { get; private set; }
         internal NativeTaskbar(NativeTransport transport){api=transport;}
         internal bool Active { get { return targets.Count>0; } }
         internal int Count { get { return targets.Count; } }
@@ -182,6 +184,7 @@ namespace ClearBar
 
         NativeResult Fail(IntPtr client,int error)
         {
+            LastError=error;
             if(!blocked) api.Report(error);
             blocked=true;
             return Restore(client)?NativeResult.Fallback:NativeResult.Restoring;
@@ -189,7 +192,8 @@ namespace ClearBar
 
         internal NativeResult Apply(IntPtr client,int style,int transparency)
         {
-            if(!Supports(style) || transparency<0 || transparency>100 || client==IntPtr.Zero)
+            bool labels=style==Engine.Split && Engine.LetterMode!=0;
+            if((!Supports(style) && !labels) || transparency<0 || transparency>100 || client==IntPtr.Zero)
                 throw new ArgumentOutOfRangeException();
             uint current=api.Shell;
             if(current!=shell)
@@ -231,10 +235,12 @@ namespace ClearBar
                 }
                 if(connect!=null && connect.IsCompleted && connect.Result<0)
                     return Fail(client,connect.Result);
-                if(unchecked(Environment.TickCount-started)>=5000) return Fail(client,258);
+                if(unchecked(Environment.TickCount-started)>=7500) return Fail(client,258);
                 return NativeResult.Waiting;
             }
-            int command=(style+1) | ((100-transparency)<<8);
+            // 分段保留系统背景时仅请求文字；高对比度以系统可读性为准。
+            int letters=System.Windows.SystemParameters.HighContrast?0:Engine.LetterMode;
+            int command=(labels?4:(style+1)|((100-transparency)<<8)) | (letters<<16);
             foreach(var bar in bars)
             {
                 targets[bar]=receivers[bar];
@@ -243,6 +249,7 @@ namespace ClearBar
             // A later topology change gets its own discovery window.
             attempted=false;
             connect=null;
+            LastError=0;
             return NativeResult.Active;
         }
     }

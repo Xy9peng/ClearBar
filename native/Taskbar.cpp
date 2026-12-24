@@ -1,3 +1,4 @@
+// 2026/12/24 14:09:53  Xy9peng  独立编码可撤销的文字颜色请求，保留背景和退出保护。
 // A taskbar-only Windows XAML Diagnostics extension. No CLR runs in the shell.
 #include "Brushes.h"
 #include <xamlOM.h>
@@ -9,7 +10,7 @@
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 namespace clearbar {
-constexpr wchar_t channel[] = L"ClearBar.TaskbarBrush.v1";
+constexpr wchar_t channel[] = L"ClearBar.TaskbarBrush.v3";
 constexpr UINT request = WM_APP + 0x357;
 constexpr LRESULT accepted = 0x4342;
 constexpr LRESULT busy = 0x4343;
@@ -66,14 +67,22 @@ struct Endpoint {
         if (value == 0) return reset(receiver) ? accepted : 0;
         DWORD pid{};
         unsigned style = static_cast<unsigned>(value) & 255;
-        if (style < 1 || style > 3 || value < 0 || (value >> 8) > 100 || !valid() ||
+        // 位 0..7 为材质，8..15 为强度，16..17 为文字选择。拒绝未知值。
+        unsigned opacity = static_cast<unsigned>((value >> 8) & 255);
+        unsigned letters = static_cast<unsigned>((value >> 16) & 3);
+        if (style < 1 || style > 4 || value < 0 || value > 0x2ffff || opacity > 100 ||
+            (style == 4 && (letters == 0 || opacity != 0)) || !valid() ||
             !GetWindowThreadProcessId(client, &pid) || pid == GetCurrentProcessId()) return 0;
         if (!controller && !SetTimer(receiver, watchdog, 500, nullptr)) return 0;
         owner = pid;
         controller = client;
         refreshed = GetTickCount64();
         auto island = source.get();
-        if (island && brushes.apply(island, style, static_cast<unsigned>(value >> 8))) return accepted;
+        if (island && (style == 4 ? (!brushes.active() || brushes.restore()) : brushes.apply(island, style, opacity)))
+        {
+            brushes.foreground(island, letters);
+            return accepted;
+        }
         reset(receiver);
         return 0;
     }

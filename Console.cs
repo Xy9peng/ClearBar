@@ -1,3 +1,4 @@
+// 2026/12/24 14:09:53  Xy9peng  绑定反馈日志、版面过渡和玻璃取色器。
 // 2026/12/24 11:52:13  Xy9peng  节日自动切换，本年手动选择独立保存，隐藏窗口暂停动画。
 // 2026/12/24 10:12:12  Xy9peng  同一面板的控制台导航、调色与分类反馈。
 using System;
@@ -233,6 +234,57 @@ namespace ClearBar
         }
 
         bool syncMedia,sending;
+        int diagnosticRoute;
+        string report="";
+        /// <summary>固定本次随表单提交的诊断文本，同时刷新预览。不读取表单或屏幕。</summary>
+        void RefreshReport()
+        {
+            report=Diagnostics.Snapshot(style,diagnosticRoute,native.LastError);
+            ((TextBox)((Grid)Content).FindName("Report")).Text=report;
+        }
+
+        /// <summary>绑定 panel 中的日志开关及保留期。用户主动关闭或清理时移除历史，失败时提示。</summary>
+        void SetupReports(Grid panel)
+        {
+            var enabled=(CheckBox)panel.FindName("Logging");
+            var keep=(ComboBox)panel.FindName("Retention");
+            var state=(TextBlock)panel.FindName("SendState");
+            enabled.IsChecked=Engine.Logging;
+            keep.SelectedIndex=Array.IndexOf(Engine.Retention,Engine.KeepDays);
+            Action store=delegate
+            {
+                bool old=Engine.Logging;
+                int days=Engine.KeepDays;
+                Engine.Logging=enabled.IsChecked==true;
+                Engine.KeepDays=Engine.Retention[keep.SelectedIndex];
+                try
+                {
+                    SaveChanges();
+                    state.Text=Diagnostics.Clean(false)?"":Locale.Text("Error");
+                }
+                catch(Exception)
+                {
+                    Engine.Logging=old;
+                    Engine.KeepDays=days;
+                    enabled.IsChecked=old;
+                    keep.SelectedIndex=Array.IndexOf(Engine.Retention,days);
+                    state.Text=Locale.Text("Error");
+                }
+                RefreshReport();
+            };
+            enabled.Click+=delegate{store();};
+            keep.SelectionChanged+=delegate
+            {
+                if(keep.SelectedIndex>=0 && Engine.KeepDays!=Engine.Retention[keep.SelectedIndex]){store();}
+            };
+            ((Button)panel.FindName("ClearLog")).Click+=delegate
+            {
+                state.Text=Locale.Text(Diagnostics.Clean(true)?"Cleared":"Error");
+                RefreshReport();
+            };
+            ((Button)panel.FindName("ReviewLog")).Click+=delegate{RefreshReport();Navigate(5);};
+            ((Button)panel.FindName("BackToFeedback")).Click+=delegate{Navigate(3);};
+        }
         int page;
         FrameworkElement[] pages;
         Button navigate;
@@ -240,9 +292,9 @@ namespace ClearBar
         /// <summary>绑定 panel 内部页面、颜色、分段和反馈命令，初始化不写偏好，无返回值。</summary>
         void SetupPages(Grid panel)
         {
-            pages=new FrameworkElement[5];
+            pages=new FrameworkElement[6];
             int n=0;
-            foreach(string name in new[]{"HomePage","ConsolePage","AboutPage","FeedbackPage","NewsPage"})
+            foreach(string name in new[]{"HomePage","ConsolePage","AboutPage","FeedbackPage","NewsPage","LogPage"})
             {
                 pages[n++]=(FrameworkElement)panel.FindName(name);
             }
@@ -271,27 +323,26 @@ namespace ClearBar
                 Engine.SplitGlass=ends.SelectedIndex==1;
                 if(style==Engine.Split){Try(delegate{Choose(style);});}
             };
-            ((Button)panel.FindName("ResetTint")).Click+=delegate{Tint(Engine.DefaultTint);};
-            ((Button)panel.FindName("PickTint")).Click+=delegate
-            {
-                using(var picker=new Forms.ColorDialog{FullOpen=true,Color=System.Drawing.Color.FromArgb(unchecked((int)(0xff000000|Engine.Tint)))})
-                {
-                    if(picker.ShowDialog()==Forms.DialogResult.OK){Tint((uint)picker.Color.ToArgb()&0xffffff);}
-                }
-            };
+            ((Button)panel.FindName("ResetTint")).Click+=delegate{Tint(style==2?Engine.DefaultDark:Engine.DefaultTint);};
+            SetupReports(panel);
+            SetupAppearance(panel);
             SetupScenes(panel);
         }
 
         /// <summary>切换到编号 next 所指的面板，保留未提交的反馈并避免页外按键触发彩蛋，无返回值。</summary>
         void Navigate(int next)
         {
+            if(palette!=null && palette.Visibility==Visibility.Visible){OpenPalette(false);}
+            int previous=page;
             page=next;
+            if(page==3 && previous!=5 && !sending){RefreshReport();}
             sequence.Reset();
             UpdateAnimation();
             for(int i=0;i<pages.Length;i++)
             {
                 pages[i].Visibility=i==page?Visibility.Visible:Visibility.Collapsed;
             }
+            if(previous!=next){EnterPage(pages[next],next>previous?1:-1);}
             navigate.SetResourceReference(ContentControl.ContentProperty,page==1?"CBHome":"CBConsole");
             ShowPreview();
 #if !MSIX
@@ -305,8 +356,9 @@ namespace ClearBar
         /// <summary>将 RGB 色值 value 同步到预览、已创建的每屏画刷和偏好，重检渲染路径，无返回值。</summary>
         void Tint(uint value)
         {
-            Engine.Tint=value;
-            gaps.SetColor(Engine.ColorValue(1));
+            if(style==2){Engine.DarkTint=value;}
+            else{Engine.Tint=value;}
+            gaps.SetColor(Engine.ColorValue(Engine.Material(style)));
             DelaySave();
             Try(Check);
         }
@@ -324,7 +376,7 @@ namespace ClearBar
             var body=(TextBox)panel.FindName("Details");
             var contact=(TextBox)panel.FindName("Contact");
             var state=(TextBlock)panel.FindName("SendState");
-            string payload=Feedback.Encode(type,title.Text,body.Text,contact.Text,Forms.Application.ProductVersion);
+            string payload=Feedback.Encode(type,title.Text,body.Text,contact.Text,Forms.Application.ProductVersion,report);
             if(payload==null)
             {
                 state.SetResourceReference(TextBlock.TextProperty,"CBIncomplete");

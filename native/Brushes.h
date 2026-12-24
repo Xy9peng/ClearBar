@@ -1,5 +1,7 @@
+// 2026/12/24 14:09:53  Xy9peng  系统文字使用独立的可撤销前景动画，保留原始绑定和图标颜色。
 #pragma once
 #include <windows.h>
+#include <vector>
 #undef GetCurrentTime
 #include <unknwn.h>
 #include <winrt/Windows.Foundation.h>
@@ -49,9 +51,112 @@ struct Targets {
     }
 };
 
+// 仅操作任务栏内具名的系统标签，不读取文字，也不改替代字形的图标控件。
+class LetterBrush
+{
+    using Label = xaml::Controls::TextBlock;
+    anim::Storyboard group{nullptr};
+    media::SolidColorBrush ink{nullptr};
+    std::vector<Label> applied;
+    unsigned choice = 0;
+    ULONGLONG scanned = 0;
+
+    /// @brief 在当前任务栏的既有视觉树中收集文字标签，跳过字形图标，不读文本。
+    /// @param node 当前可视节点
+    /// @param labels 接收当前匹配的标签
+    /// @param budget 递归访问余量，按节点递减
+    /// @param depth 当前深度
+    /// @param clock 是否处于时钟、日期或输入法的自适应文字容器
+    void collect(xaml::DependencyObject const& node, std::vector<Label>& labels,
+        int& budget, int depth, bool clock)
+    {
+        if (!node || --budget < 0 || depth > 48 || labels.size() >= 96) { return; }
+        if (auto element = node.try_as<xaml::FrameworkElement>())
+        {
+            auto name = element.Name();
+            clock = clock || name == L"TimeInnerTextBlock" || name == L"DateInnerTextBlock" ||
+                name == L"LanguageInnerTextBlock" || name == L"TimeTextBlock" || name == L"DateTextBlock";
+            if (auto label = element.try_as<Label>())
+            {
+                if (clock || name == L"LabelControl" || name == L"SearchBoxTextBlock" || name == L"BatteryTextBlock")
+                {
+                    // 不与系统自身的过渡动画争夺同一前景属性。
+                    if (label.Foreground() == ink ||
+                        label.Foreground() == label.GetAnimationBaseValue(Label::ForegroundProperty()))
+                    {
+                        labels.push_back(label);
+                    }
+                }
+                return;
+            }
+        }
+        int count = media::VisualTreeHelper::GetChildrenCount(node);
+        for (int i = 0; i < count && budget > 0; ++i)
+        {
+            collect(media::VisualTreeHelper::GetChild(node, i), labels, budget, depth + 1, clock);
+        }
+    }
+public:
+    /// @brief 停止文字动画并释放标签引用，恢复系统当前样式。
+    /// @param
+    void reset()
+    {
+        if (group) { group.Stop(); }
+        group = nullptr;
+        ink = nullptr;
+        applied.clear();
+        choice = 0;
+        scanned = 0;
+    }
+
+    /// @brief 为已验证的任务栏应用文字颜色，静止时复用原有动画，每五秒核对动态标签。
+    /// @param source 当前任务栏的 XAML 宿主
+    /// @param mode 0 跟随系统，1 白色，2 黑色
+    void update(Source const& source, unsigned mode)
+    {
+        if (!mode)
+        {
+            if (choice) { reset(); }
+            return;
+        }
+        auto now = GetTickCount64();
+        if (choice == mode && now - scanned < 5000) { return; }
+        std::vector<Label> labels;
+        int budget = 4096;
+        collect(source.Content(), labels, budget, 0, false);
+        if (choice == mode && labels == applied)
+        {
+            scanned = now;
+            return;
+        }
+        reset();
+        choice = mode;
+        scanned = now;
+        if (labels.empty()) { return; }
+        ink = media::SolidColorBrush(mode == 1 ? Color{255,255,255,255} : Color{255,0,0,0});
+        group = anim::Storyboard();
+        for (auto const& label : labels)
+        {
+            anim::ObjectAnimationUsingKeyFrames change;
+            change.EnableDependentAnimation(true);
+            anim::DiscreteObjectKeyFrame key;
+            key.KeyTime(anim::KeyTime{});
+            key.Value(ink);
+            change.KeyFrames().Append(key);
+            anim::Storyboard::SetTarget(change, label);
+            anim::Storyboard::SetTargetProperty(change, L"Foreground");
+            group.Children().Append(change);
+        }
+        group.Begin();
+        group.SkipToFill();
+        applied.swap(labels);
+    }
+};
+
 // Every operation runs on the island's own UI thread. A held animation leaves the
 // underlying binding/theme intact. Stopping it reveals the latest system brush.
 class Brushes {
+    LetterBrush letters;
     RectShape fill{nullptr}, stroke{nullptr};
     media::Brush surface{nullptr}, edge{nullptr};
     anim::Storyboard group{nullptr};
@@ -79,6 +184,7 @@ public:
     }
     bool restore() noexcept {
         try {
+            letters.reset();
             if (group) {
                 group.Stop();
                 if ((fill.XamlRoot() && fill.Fill() == surface) ||
@@ -92,6 +198,14 @@ public:
             mode = 0;
             return true;
         } catch (...) { return false; }
+    }
+    /// @brief 在背景确认成功后单独处理文字，个别系统文字不可用时保留原生背景。
+    /// @param source 已核对的任务栏 XAML 宿主
+    /// @param selection 系统、白色或黑色
+    void foreground(Source const& source, unsigned selection) noexcept
+    {
+        try { letters.update(source, selection); }
+        catch (...) { try { letters.reset(); } catch (...) {} }
     }
     bool apply(Source const& source, unsigned style, unsigned opacity) noexcept {
         try {

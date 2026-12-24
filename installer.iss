@@ -1,3 +1,4 @@
+; 2026/12/24 14:26:06  Xy9peng  安装版补桌面入口，首次交互安装提供可取消的普通及快速启动。
 ; 2026/12/24 11:58:33  Xy9peng  便携更新不创建卸载项和快捷方式，不改动所在目录的许可证文件。
 ; 2026/12/23 18:18:21  Xy9peng  安装向导复用编译器提供的本地语言，程序内可独立切换十二种界面。
 ; 2026/12/23 15:00:08  Xy9peng  澄栏首发安装包，仅安装到当前用户，沿用主程序版本和图标。
@@ -54,6 +55,28 @@ ru.StopClearBar=Закройте ClearBar в области уведомлени
 de.StopClearBar=Beenden Sie ClearBar im Infobereich und versuchen Sie es erneut.
 pl.StopClearBar=Zamknij ClearBar w zasobniku systemowym i spróbuj ponownie.
 
+en.StartLogin=Start ClearBar when I sign in
+en.TryQuick=Try fast start once (uses a logon task)
+zhcn.StartLogin=登录 Windows 时自动启动澄栏
+zhcn.TryQuick=尝试一次快速启动（使用登录计划任务）
+zht.StartLogin=登入 Windows 時自動啟動澄欄
+zht.TryQuick=嘗試一次快速啟動（使用登入排程工作）
+ja.StartLogin=サインイン時に ClearBar を起動する
+ja.TryQuick=高速起動を一度試す（ログオンタスク）
+ko.StartLogin=로그인 시 ClearBar 시작
+ko.TryQuick=빠른 시작 한 번 시도 (로그온 작업 사용)
+ru.StartLogin=Запускать ClearBar при входе
+ru.TryQuick=Попробовать быстрый запуск один раз (задача входа)
+de.StartLogin=ClearBar bei der Anmeldung starten
+de.TryQuick=Schnellstart einmal versuchen (Anmeldeaufgabe)
+pl.StartLogin=Uruchamiaj ClearBar po zalogowaniu
+pl.TryQuick=Wypróbuj szybki start (zadanie logowania)
+
+[Tasks]
+; 取消快速启动时普通自启仍可独立保留。
+Name: "login"; Description: "{cm:StartLogin}"; Flags: checkablealone; Check: FreshInstall
+Name: "login\quick"; Description: "{cm:TryQuick}"; Check: FreshInstall
+
 [Files]
 Source: "{#Program}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion; Check: not KeepFolderLicense
@@ -62,14 +85,75 @@ Source: "LICENSE"; DestDir: "{app}"; DestName: "ClearBar.LICENSE.txt"; Flags: ig
 [Icons]
 Name: "{userprograms}\澄栏 ClearBar"; Filename: "{app}\ClearBar.exe"; Check: not PortableUpdate
 
+Name: "{userdesktop}\澄栏 ClearBar"; Filename: "{app}\ClearBar.exe"; Check: NeedsDesktop
+
 [Run]
+Filename: "{app}\ClearBar.exe"; Parameters: "--setup-quick"; Tasks: login\quick; Check: FreshInstall; Flags: runhidden waituntilterminated skipifsilent
+Filename: "{app}\ClearBar.exe"; Parameters: "--setup-normal"; Tasks: login and not login\quick; Check: FreshInstall; Flags: runhidden waituntilterminated skipifsilent
 Filename: "{app}\ClearBar.exe"; Description: "{cm:LaunchProgram,ClearBar}"; Flags: nowait postinstall skipifsilent
 
+[UninstallRun]
+Filename: "{app}\ClearBar.exe"; Parameters: "--remove-login"; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "ClearBarLogin"
+
 [Code]
+var
+    NewProfile: Boolean;
+
 // 只供原位便携更新使用，返回是否免注册安装。无参数及副作用。
 function PortableUpdate: Boolean;
 begin
     Result := ExpandConstant('{param:ClearBarMode|}') = 'portable';
+end;
+
+// 安装开始前固定新用户状态。升级、转换、静默和便携路径均保留原启动选择，无参数或副作用。
+function FreshInstall: Boolean;
+begin
+    Result := NewProfile and not WizardSilent and (ExpandConstant('{param:ClearBarMode|}') = '');
+end;
+
+// 只比较 Folder 中快捷方式的目标路径。返回是否已有该程序入口，不修改已有同名或改名的快捷方式。
+function HasShortcut(Folder: String): Boolean;
+var
+    Item: TFindRec;
+    Shell, Link: Variant;
+    LinkPath, Target: String;
+begin
+    Result := False;
+    if FindFirst(AddBackslash(Folder) + '*.lnk', Item) then
+    begin
+        try
+            Shell := CreateOleObject('WScript.Shell');
+            repeat
+                LinkPath := AddBackslash(Folder) + Item.Name;
+                try
+                    Link := Shell.CreateShortcut(LinkPath);
+                    Target := Link.TargetPath;
+                    if CompareText(Target, ExpandConstant('{app}\ClearBar.exe')) = 0 then
+                    begin
+                        Result := True;
+                        Exit;
+                    end;
+                except
+                    // 无法读取的其他快捷方式不参与判断，不记录其内容。
+                end;
+            until not FindNext(Item);
+        finally
+            FindClose(Item);
+        end;
+    end;
+end;
+
+// 安装版首次或更新时补齐缺失入口。便携版提前返回，不枚举桌面。
+function NeedsDesktop: Boolean;
+begin
+    Result := False;
+    if PortableUpdate or FileExists(ExpandConstant('{userdesktop}\澄栏 ClearBar.lnk')) then Exit;
+    try
+        Result := not HasShortcut(ExpandConstant('{userdesktop}')) and
+            not HasShortcut(ExpandConstant('{commondesktop}'));
+    except
+        Result := False;
+    end;
 end;
 
 // 便携程序可能与其他内容共用目录。使用专属许可文件名，转安装版后继续沿用。无参数及副作用。
@@ -104,6 +188,8 @@ end;
 // 安装入口，无参数。仅在主程序退出后允许写入文件。
 function InitializeSetup: Boolean;
 begin
+    NewProfile := not RegKeyExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{BD54A542-56A1-4A5E-AFA1-C192FF39A684}_is1') and
+        not FileExists(ExpandConstant('{localappdata}\ClearBar\appearance.txt'));
     Result := ClearBarStopped;
 end;
 

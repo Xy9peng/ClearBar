@@ -1,3 +1,4 @@
+// 2026/12/24 14:09:53  Xy9peng  验证时钟文字颜色、未命名控件与系统主题的恢复。
 // Tests use only local XAML islands. No Explorer connection or installed instance needed.
 #include <stdexcept>
 static void verify(bool ok, char const* label) {
@@ -97,6 +98,18 @@ int main(int argc, char** argv) {
             frame.Children().Append(back);
             frame.Children().Append(edge);
             frame.Children().Append(icon);
+            xaml::Controls::TextBlock clockLabel, searchLabel, batteryLabel, untouched;
+            clockLabel.Name(L"TimeInnerTextBlock");
+            clockLabel.Foreground(original);
+            searchLabel.Name(L"SearchBoxTextBlock");
+            batteryLabel.Name(L"BatteryTextBlock");
+            searchLabel.Foreground(original);
+            batteryLabel.Foreground(original);
+            frame.Children().Append(searchLabel);
+            frame.Children().Append(batteryLabel);
+            untouched.Foreground(original);
+            frame.Children().Append(clockLabel);
+            frame.Children().Append(untouched);
             root.Children().Append(frame);
             second.Children().Append(other);
             a.Content(root);
@@ -110,6 +123,18 @@ int main(int argc, char** argv) {
                 back.Fill().as<media::SolidColorBrush>().Color().A == 0 &&
                 edge.Fill().as<media::SolidColorBrush>().Color().A == 0, "clear background and border");
             verify(icon.Fill() == original && icon.IsHitTestVisible() && back.IsHitTestVisible(), "untouched input and foreground");
+            primary.foreground(a, 1);
+            verify(clockLabel.Foreground().as<media::SolidColorBrush>().Color() == Color{255,255,255,255}
+                && untouched.Foreground() == original, "white clock, unrelated text untouched");
+            clockLabel.Foreground(theme);
+            primary.foreground(a, 2);
+            verify(clockLabel.Foreground().as<media::SolidColorBrush>().Color() == Color{255,0,0,0}, "black clock");
+            verify(searchLabel.Foreground() == clockLabel.Foreground() && batteryLabel.Foreground() == clockLabel.Foreground(),
+                "shared foreground for search and battery labels");
+            primary.foreground(a, 0);
+            verify(searchLabel.Foreground() == original && batteryLabel.Foreground() == original,
+                "search and battery labels restored");
+            verify(clockLabel.Foreground() == theme, "clock follows current system binding");
             verify(secondary.apply(b, 3, 0) && other.Fill().as<media::SolidColorBrush>().Color() == Color{255,24,40,61},
                 "second island dark without border");
             verify(primary.apply(a, 2, 10), "acrylic");

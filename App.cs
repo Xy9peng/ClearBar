@@ -1,3 +1,4 @@
+// 2026/12/24 14:09:53  Xy9peng  接入独立更新说明、任务栏文字、媒体底色和反馈诊断。
 // 2026/12/24 11:52:13  Xy9peng  分开调度版本与公告检查，在毛玻璃面板内选择手动下载或验证后更新。
 // 2026/12/24 10:08:00  Xy9peng  整合六种外观、可选分段磨砂、主题和同窗控制台，复用现有恢复流程。
 // 2026/12/24 09:21:44  Xy9peng  退出时只清理一次，登录设置失败后回读实际状态并在原位置提示。
@@ -35,8 +36,8 @@ using Forms=System.Windows.Forms;
 
 [assembly: AssemblyTitle("澄栏 ClearBar")]
 [assembly: AssemblyProduct("ClearBar")]
-[assembly: AssemblyVersion("1.0.6.0")]
-[assembly: AssemblyInformationalVersion("1.0.20261224.06")]
+[assembly: AssemblyVersion("1.0.7.0")]
+[assembly: AssemblyInformationalVersion("1.0.20261224.07")]
 [assembly: AssemblyCompany("Xy9peng")]
 
 namespace ClearBar {
@@ -183,7 +184,7 @@ namespace ClearBar {
             };
             barSlider.ValueChanged+=delegate
             {
-                if(style!=1 && !(style==Engine.Split && Engine.SplitGlass))
+                if(Engine.Material(style)!=1)
                 {
                     return;
                 }
@@ -517,13 +518,18 @@ namespace ClearBar {
         }
 
         /// <summary>在主面板原有毛玻璃内展示最新结果及安装选择，不自动启动下载。</summary>
-        void ShowNews()
+        void ShowNews(Updates current=null)
         {
             if(downloading){return;}
-            displayed=latest;
+            displayed=current??latest;
             var panel=(Grid)Content;
             bool bulletin=displayed.Id.Length>0 && !displayed.NewVersion;
-            string summary=displayed.Id.Length>0?(bulletin?"":Locale.Text("Notice")+"\n")+displayed.Notice:"";
+            string summary=displayed.Notice;
+            bool release=displayed.NewVersion;
+            ((Border)panel.FindName("ReleaseBody")).Visibility=release?Visibility.Visible:Visibility.Collapsed;
+            ((TextBlock)panel.FindName("ReleaseNotes")).Text=string.IsNullOrWhiteSpace(displayed.Notes)?
+                Locale.Text("NoNotes"):displayed.Notes;
+            ((TextBlock)panel.FindName("NoticeTitle")).Visibility=release && displayed.Id.Length>0?Visibility.Visible:Visibility.Collapsed;
             if(!displayed.ReleaseRead && !displayed.NoticeRead){summary=Locale.Text("Offline");}
             else if(displayed.FailedChannel!=null)
             {
@@ -535,6 +541,8 @@ namespace ClearBar {
                 (displayed.NewVersion?"   →   "+displayed.Tag:"");
             ((TextBlock)panel.FindName("NewsSummary")).Text=summary;
             ((Border)panel.FindName("NewsBody")).Visibility=summary.Length==0?Visibility.Collapsed:Visibility.Visible;
+            ((ScrollViewer)panel.FindName("NotesScroll")).ScrollToTop();
+            ((ScrollViewer)panel.FindName("NoticeScroll")).ScrollToTop();
             var info=(TextBlock)panel.FindName("InstallInfo");
             var install=(Button)panel.FindName("Install");
             var convert=(Button)panel.FindName("Convert");
@@ -548,7 +556,7 @@ namespace ClearBar {
             convert.Visibility=portable?Visibility.Visible:Visibility.Collapsed;
             open.Visibility=bulletin?Visibility.Collapsed:Visibility.Visible;
             ((ProgressBar)panel.FindName("InstallProgress")).Visibility=Visibility.Collapsed;
-            Navigate(4);
+            if(page!=4){Navigate(4);}
         }
 
         /// <summary>按 visible 显示或收起毛玻璃更新失败提示，隔离底层按钮焦点，不自动打开浏览器。</summary>
@@ -652,7 +660,28 @@ namespace ClearBar {
                 string oldTag=seen.Length>0?seen[0]:"",oldId=seen.Length>1?seen[1]:"";
                 bool follow=Engine.Notifications;
                 string etag=manual?null:noticeETag;
-                var result=await Task.Run(()=>Updates.Fetch(version,channels,follow,oldId,etag));
+                Updates result;
+                bool shown=false;
+                if(channels==3)
+                {
+                    // 不互相等待才发请求。并发时版本只查一次，先成功的手动结果先显示。
+                    var releaseTask=Task.Run(()=>Updates.Fetch(version,1,false,oldId,null));
+                    var noticeTask=Task.Run(()=>Updates.Fetch(version,2,false,oldId,etag));
+                    var first=await Task.WhenAny(releaseTask,noticeTask);
+                    result=await first;
+                    if(quitting || generationAtStart!=newsGeneration){return;}
+                    if(manual && page==1 && !downloading && (result.ReleaseRead || result.Id.Length>0))
+                    {
+                        ShowNews(result);
+                        shown=true;
+                    }
+                    var remaining=await (first==releaseTask?noticeTask:releaseTask);
+                    result.Merge(remaining);
+                }
+                else
+                {
+                    result=await Task.Run(()=>Updates.Fetch(version,channels,follow,oldId,etag));
+                }
                 if(quitting || generationAtStart!=newsGeneration){return;}
                 if(result.ReleaseRequested && (channels&1)==0)
                 {
@@ -672,8 +701,9 @@ namespace ClearBar {
                         result.NewVersion=true;
                         result.Tag=latest.Tag;
                         result.Assets=latest.Assets;
+                        result.Notes=latest.Notes;
                     }
-                    if(!result.NoticeRead && latest.Id.Length>0)
+                    if(result.Id.Length==0 && latest.Id.Length>0)
                     {
                         result.Notice=latest.Notice;
                         result.Id=latest.Id;
@@ -682,13 +712,14 @@ namespace ClearBar {
                 latest=result;
                 if(manual)
                 {
-                    ShowNews();
+                    // 先到的结果已经打开后，不因较慢通道完成而抢回页面。
+                    if(!shown || (page==4 && displayed==result)){ShowNews();}
                     latest=null;
                 }
                 else if(result.NewVersion || result.Id.Length>0)
                 {
                     string title=result.NewVersion?Locale.Text("Update")+" · "+result.Tag:Locale.Text("Notice");
-                    var body=result.Notice.Length>0?result.Notice:Updates.Page;
+                    var body=result.NewVersion?(string.IsNullOrEmpty(result.Notes)?Locale.Text("NoNotes"):result.Notes):result.Notice;
                     tray.ShowBalloonTip(8000,"ClearBar · "+title,body.Length>200?body.Substring(0,200)+"…":body,Forms.ToolTipIcon.Info);
                 }
                 if(result.NewVersion || result.Id.Length>0)
@@ -935,6 +966,9 @@ namespace ClearBar {
             try{f();}catch(Exception ex){untilCheck=20;TaskbarGuard.Log("operation",ex);Set(Locale.Text("Error"),Locale.Text("Error"),false);Reveal();}
         }
         void Set(string text,string more,bool ok) {
+            int route=!ok?(text==Locale.Text("Wait")?4:5):style==Engine.Split?3:native.Active?1:allXaml?2:6;
+            diagnosticRoute=route;
+            Diagnostics.Record(style,route,native.LastError);
             if(status.Text==text && detail.Text==more && dot.Fill==(ok?Brushes.MediumSeaGreen:Brushes.DarkOrange))
             {
                 return;
@@ -1128,7 +1162,7 @@ namespace ClearBar {
                     return;
                 }
                 Set(Locale.Text(Engine.Modes[style]),total+" / "+total+" "+
-                    Locale.Text(usingFallback?"NativeFallback":"FullInfo"),true);
+                    (usingFallback?Locale.Text("NativeFallback")+" 0x"+native.LastError.ToString("X8"):Locale.Text("FullInfo")),true);
             }
             catch(Exception ex)
             {
@@ -1171,8 +1205,11 @@ namespace ClearBar {
         bool CheckNative()
         {
             bool glassSplit=style==Engine.Split && Engine.SplitGlass;
-            bool custom=glassSplit || (style==1 && Engine.Tint!=Engine.DefaultTint);
-            bool wanted=NativeTransport.Included && Engine.NativePreferred && (NativeTaskbar.Supports(style) || glassSplit);
+            bool media=Engine.IsMedia(style);
+            bool textOnly=style==Engine.Split && !glassSplit && Engine.LetterMode!=0 && !SystemParameters.HighContrast;
+            bool custom=glassSplit || media || (style==2 && Engine.DarkTint!=Engine.DefaultDark) ||
+                (style==1 && Engine.Tint!=Engine.DefaultTint);
+            bool wanted=NativeTransport.Included && Engine.NativePreferred && (NativeTaskbar.Supports(style) || glassSplit || media || textOnly);
             if(!wanted) usingFallback=false;
             if(!wanted || usingFallback)
             {
@@ -1184,6 +1221,14 @@ namespace ClearBar {
                 renderer.Text=Locale.Text("Retry");
                 Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
                 return true;
+            }
+            // 系统分段保留背景与输入区域，只在已有分段流程内叠加文字样式。
+            if(textOnly)
+            {
+                var ink=native.Apply(Controller,Engine.Split,0);
+                renderer.Text=ink==NativeResult.Active?"XAML":Locale.Text("Split");
+                usingFallback=ink==NativeResult.Fallback;
+                return ink==NativeResult.Restoring;
             }
             pointerTimer.Stop();
             if(whole.Areas.Count!=0 || !custom){gaps.Hide();}
@@ -1207,6 +1252,11 @@ namespace ClearBar {
                     return true;
                 }
                 renderer.Text="XAML";
+                if(media && (Engine.CurrentPath.Length==0 || gaps.MediaFailed))
+                {
+                    Set(Locale.Text(Engine.Modes[style]),Locale.Text(gaps.MediaFailed?"MediaError":style==Engine.Picture?"MissingImage":"Missing"),false);
+                    return true;
+                }
                 Set(Locale.Text(Engine.Modes[style]),native.Count+" / "+native.Count+" "+Locale.Text("NativeActive"),true);
                 return true;
             }
@@ -1334,6 +1384,7 @@ namespace ClearBar {
         void Choose(int i)
         {
             generation++;
+            if(palette!=null && palette.Visibility==Visibility.Visible){OpenPalette(false);}
             if(i!=style && Engine.IsMedia(style))
             {
                 gaps.StopMedia();
@@ -1358,6 +1409,7 @@ namespace ClearBar {
             syncMedia=false;
             // 与滑块共用合并保存。界面立即更新，正常退出时仍会同步写完最后一次选择。
             DelaySave();
+            if(IsVisible && page==0){EnterPage((FrameworkElement)panel.FindName("StyleCard"),1);}
             if(recreate)
             {
                 ShowSample();
@@ -1372,9 +1424,16 @@ namespace ClearBar {
             {
                 styles[i].IsChecked=i==style;
             }
-            barOptions.Visibility=style==1 || (style==Engine.Split && Engine.SplitGlass)?Visibility.Visible:Visibility.Collapsed;
+            int basis=Engine.Material(style);
+            barOptions.Visibility=basis==1 || style==2?Visibility.Visible:Visibility.Collapsed;
             var panel=(Grid)Content;
             bool motion=Engine.IsMedia(style);
+            syncingBase=true;
+            ((ComboBox)panel.FindName("MediaBase")).SelectedIndex=motion?basis:0;
+            syncingBase=false;
+            ((FrameworkElement)panel.FindName("BarLine")).Visibility=basis==1?Visibility.Visible:Visibility.Collapsed;
+            ((FrameworkElement)panel.FindName("BarSlider")).Visibility=basis==1?Visibility.Visible:Visibility.Collapsed;
+            ((TextBlock)panel.FindName("ColorLabel")).Text=Locale.Text(style==2?"DarkColor":"Color");
             ((StackPanel)panel.FindName("MediaOptions")).Visibility=motion?Visibility.Visible:Visibility.Collapsed;
             if(motion){ShowMediaSettings();}
             else{ShowPreview();}
@@ -1400,9 +1459,12 @@ namespace ClearBar {
             Canvas.SetLeft(previewTray,split?239:131);
             panelValue.Text=Engine.PanelTransparency+"%";
             barValue.Text=Engine.BarTransparency+"%";
-            tint.Opacity=glass?1-Engine.PanelTransparency/100.0:1;
-            ((Border)panel.FindName("TintChip")).Background=new SolidColorBrush(Color.FromRgb((byte)(Engine.Tint>>16),(byte)(Engine.Tint>>8),(byte)Engine.Tint));
-            ((TextBlock)panel.FindName("TintHex")).Text="#"+Engine.Tint.ToString("X6");
+            bool edge=Engine.ClearGlass && !SystemParameters.HighContrast;
+            ApplyLiquid(panel,edge);
+            tint.Opacity=glass?1-.88*Engine.PanelTransparency/100.0:1;
+            uint selected=style==2?Engine.DarkTint:Engine.Tint;
+            ((Border)panel.FindName("TintChip")).Background=new SolidColorBrush(Rgb(selected));
+            ((TextBlock)panel.FindName("TintHex")).Text="#"+selected.ToString("X6");
             uint color=Engine.ColorValue(style);
             material.Color=Color.FromArgb((byte)(color>>24),(byte)color,(byte)(color>>8),(byte)(color>>16));
         }
@@ -1485,6 +1547,20 @@ namespace ClearBar {
         /// <summary>处理启动参数 args 和单实例唤醒，运行桌面消息循环，无返回值。</summary>
         [STAThread] static void Main(string[] args)
         {
+#if !MSIX
+            // 仅由安装向导在可见的启动选项确认后调用；便携版和日常启动不进入此分支。
+            if(args.Length==1 && (args[0]=="--setup-normal" || args[0]=="--setup-quick" || args[0]=="--remove-login"))
+            {
+                if(!Upgrade.Installed){return;}
+                try
+                {
+                    Engine.ReadStyle();
+                    new LoginStartup().Setup(args[0]=="--setup-quick",args[0]=="--remove-login");
+                }
+                catch(Exception ex){TaskbarGuard.Log("setup login",ex);}
+                return;
+            }
+#endif
             // 保护实例不创建面板、托盘或启动项，主实例退出后自动结束。
             if(args.Length>0 && args[0]=="--restore-on-exit")
             {
@@ -1515,10 +1591,11 @@ namespace ClearBar {
                 {
                     TaskbarGuard.Log("unhandled",e.ExceptionObject as Exception);
                 };
-                TaskbarGuard.Log(restarting?"recovered startup":atLogin?"startup login":"startup");
                 try
                 {
                     int initialStyle=Engine.ReadStyle();
+                    TaskbarGuard.Log(restarting?"recovered startup":atLogin?"startup login":"startup");
+                    Diagnostics.Record(initialStyle,0,0);
                     if(!TaskbarGuard.Recover(0))
                     {
                         MessageBox.Show(Locale.Text("NoBar"),"ClearBar");

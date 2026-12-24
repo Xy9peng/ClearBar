@@ -1,3 +1,4 @@
+// 2026/12/24 14:09:53  Xy9peng  为动图和图片保留透明像素，分离媒体窗口和下层材质。
 // 2026/12/24 10:08:00  Xy9peng  静态图片与静音动画共用每屏限幅和绘制目标，静态图片不启用时钟。
 // 2026/12/23 17:57:18  Xy9peng  以共享静音播放器或单帧动图缓存绘制各屏任务栏背景。
 using System;
@@ -27,7 +28,6 @@ namespace ClearBar
         readonly Dictionary<IntPtr,Target> targets=new Dictionary<IntPtr,Target>();
         readonly DispatcherTimer clock=new DispatcherTimer(DispatcherPriority.Background);
         readonly Action changed;
-        readonly SolidColorBrush background=new SolidColorBrush(Color.FromRgb(24,40,61));
         MediaPlayer player;
         Drawing.Image gif;
         FileStream data;
@@ -95,12 +95,13 @@ namespace ClearBar
                 var settings=new HwndSourceParameters("ClearBar.Motion",w,h);
                 settings.WindowStyle=unchecked((int)0x80000000);
                 settings.ExtendedWindowStyle=0x080000A0;
+                settings.UsesPerPixelOpacity=true;
                 settings.PositionX=x;
                 settings.PositionY=y;
                 t=new Target{Source=new HwndSource(settings)};
                 targets.Add(bar,t);
                 t.Source.SizeToContent=SizeToContent.Manual;
-                t.Source.CompositionTarget.BackgroundColor=background.Color;
+                t.Source.CompositionTarget.BackgroundColor=Colors.Transparent;
                 t.Source.RootVisual=t.Visual;
             }
             if(t.Width!=w || t.Height!=h)
@@ -123,6 +124,12 @@ namespace ClearBar
                 Open();
             }
             return true;
+        }
+
+        /// <summary>返回 bar 对应的自有媒体窗口句柄，供材质排在媒体之后。只在放置成功后调用。</summary>
+        internal IntPtr WindowFor(IntPtr bar)
+        {
+            return targets[bar].Source.Handle;
         }
 
         /// <summary>移除 layouts 已不包含的任务栏目标，其他屏幕保留同一播放进度，无返回值。</summary>
@@ -276,7 +283,6 @@ namespace ClearBar
                 {
                     // 物理像素统一变换到当前显示器的 WPF 单位，整个背景由原生窗口裁切。
                     dc.PushTransform(new MatrixTransform(t.Source.CompositionTarget.TransformFromDevice));
-                    dc.DrawRectangle(background,null,new Rect(0,0,t.Width,t.Height));
                     Rect rect=Fit(t.Width,t.Height,width,height,Engine.CurrentScale,Engine.CurrentPosition);
                     if(!rect.IsEmpty && !Failed)
                     {

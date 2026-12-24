@@ -1,3 +1,4 @@
+// 2026/12/24 14:09:53  Xy9peng  覆盖 .07 反馈、独立说明、材质与日志隐私边界。
 // 2026/12/24 11:52:13  Xy9peng  核对版本检查时钟、节日偏好、安装包限制和 .06 程序版本。
 // 2026/12/24 10:08:00  Xy9peng  验证六模式布局、偏好兼容和可选收件服务。
 // 2026/12/24 09:24:02  Xy9peng  回归保护进程重复释放、登录任务注册失败和多语言提示布局。
@@ -581,6 +582,36 @@ class Tests
             data[i]=0x212121;
         }
         Assert(!BarImage.Separate(data,1920,48,histogram),"blank foreground rejected");
+        // Separate 会就地清除上一帧的空白色，重新填入真实底色再绘制本帧。
+        for(int i=0;i<data.Length;i++)
+        {
+            data[i]=i>=10*1920 && i<10*1920+96?0x008b99:0x212121;
+        }
+        data[10*1920+1820]=0x41302a;
+        data[10*1920+1810]=0xc2def2;
+        data[10*1920+1500]=0xeeeeee;
+        Assert(BarImage.Separate(data,1920,48,histogram,null,1800,1900,1) &&
+            data[10*1920]==unchecked((int)0xff008b99) && ((uint)data[10*1920+1500]>>24)<255,
+            "1920x48 antialias preserves chromatic icons and high coverage");
+        int glyph=data[10*1920+1810];
+        Assert((glyph&255)==((glyph>>16)&255) && (glyph&255)==(int)((uint)glyph>>24) &&
+            (glyph&255)<255 && (glyph&255)>0,"clock has no subpixel tint in white mode");
+
+        // 模拟副屏时钟统一降低到 80% 不透明度，跟随系统保持原值，指定颜色才还原笔画。
+        foreach(int letters in new[]{0,1,2})
+        {
+            for(int i=0;i<data.Length;i++)
+            {
+                data[i]=0x212121;
+            }
+            int solid=10*1920+1800;
+            for(int i=0;i<60;i++){data[solid+i]=0xd3d3d3;}
+            data[solid+60]=0x7a7a7a;
+            bool captured=BarImage.Separate(data,1920,48,histogram,null,1800,1900,letters);
+            int a=(int)((uint)data[solid]>>24),edge=(int)((uint)data[solid+60]>>24);
+            Assert(captured && a==(letters==0?204:255) && Math.Abs(2*edge-a)<=1 &&
+                (data[solid]&255)==(letters==2?0:a),"secondary text full stroke and half coverage "+letters);
+        }
 
         // 副屏中段超过总宽度一半，裁掉的黑块不能成为基色，也不能抹掉边上的黑色图标。
         var gap=new Segments.Layout{Width=1920,Height=48,Start=400,End=1700};
@@ -690,6 +721,9 @@ class Tests
             ((System.Windows.Controls.TextBlock)panel.FindName("NewsHeading")).Text=Locale.Text("Update");
             ((System.Windows.Controls.TextBlock)panel.FindName("NewsVersion")).Text="ClearBar   1.0.20261224.05   →   1.0.20261224.06";
             ((System.Windows.Controls.TextBlock)panel.FindName("NewsSummary")).Text=new string('测',800);
+            ((FrameworkElement)panel.FindName("ReleaseBody")).Visibility=Visibility.Visible;
+            ((FrameworkElement)panel.FindName("NoticeTitle")).Visibility=Visibility.Visible;
+            ((System.Windows.Controls.TextBlock)panel.FindName("ReleaseNotes")).Text=new string('x',6000);
             ((System.Windows.Controls.TextBlock)panel.FindName("InstallInfo")).Text=Locale.Text("InstallInfo");
             ((System.Windows.Controls.Button)panel.FindName("Install")).Content=Locale.Text("KeepPortable");
             panel.Measure(new Size(464,double.PositiveInfinity));
@@ -713,7 +747,7 @@ class Tests
             Engine.Position==50 && Engine.Scale==100 && Engine.MediaPath=="","upgrade preserves settings and enables notices");
         Engine.Decode(new[]{"100","60","4","1","en-GB","","-1","200","1"});
         Assert(Engine.Position==50 && Engine.Scale==100 && Locale.Index==5,"layout preference bounds");
-        Assert(Engine.ColorValue(Engine.Motion)==Engine.ColorValue(2),"animation uses dark backing");
+        Assert(Engine.ColorValue(Engine.Motion)==0,"animation defaults to a transparent base");
         Assert(Motion.Fit(3072,72,360,72,100,0)==new Rect(0,0,360,72),"animation left");
         Assert(Motion.Fit(1920,48,360,72,50,100)==new Rect(1800,12,120,24),"animation right and scaled");
         Assert(Motion.Fit(120,48,8000,10,110,110)==new Rect(0,23,120,1),"panoramic frame clamped");
@@ -734,10 +768,12 @@ class Tests
         var sample=System.Text.Encoding.UTF8.GetBytes("{\"tag_name\":\"v1.0.20261223.10\",\"draft\":false,\"prerelease\":false,"+
             "\"body\":\"<!-- ClearBar:n1 -->测试公告<!-- /ClearBar -->\"}");
         var result=Updates.Decode(sample,"1.0.20261223.02");
-        Assert(result.NewVersion && result.Id=="n1" && result.Notice=="测试公告","release and notice");
-        Assert(result.Unseen("","") && !result.Unseen(result.Tag,"n1") && result.Unseen(result.Tag,"old"),"deduplicate notifications");
+        Assert(result.NewVersion && result.Id=="" && result.Notice=="" && result.Notes=="","strip legacy inline announcement");
+        result.ReadNotice(System.Text.Encoding.UTF8.GetBytes("n1"));
+        Assert(result.Unseen("","") && !result.Unseen(result.Tag,result.Id) && result.Unseen(result.Tag,"old"),"deduplicate notifications");
         result=Updates.Decode(sample,"1.0.20261224.01");
-        Assert(!result.NewVersion && result.Unseen("","") && !result.Unseen("","n1"),"new notice without upgrade");
+        result.ReadNotice(System.Text.Encoding.UTF8.GetBytes("n1"));
+        Assert(!result.NewVersion && result.Unseen("","") && !result.Unseen("",result.Id),"new notice without upgrade");
         Assert(Updates.ParseVersion("1.0.20261223.02")==Updates.ParseVersion("v1.0.20261223.2"),"numeric versions");
         bool rejected=false;
         try {Updates.ParseVersion("1.0.20261223.01/other");}catch(InvalidDataException){rejected=true;}
@@ -799,7 +835,7 @@ class Tests
         Assert(Engine.Decode(saved)==5 && Engine.CurrentPath=="photo.png" && Engine.CurrentPosition==91 &&
             Engine.CurrentScale==35 && Engine.Scale==73 && Engine.Position==81 && Engine.MediaPath=="movie.gif","separate image and movie profiles");
         Assert(Engine.SplitGlass && Engine.Notices && !Engine.Notifications && Engine.Theme==1 && Engine.Unlocked==3,"independent preferences");
-        Assert(Engine.ColorValue(1)==0x66266BEB && Engine.ColorValue(5)==Engine.ColorValue(2),"RGB tint and image backing");
+        Assert(Engine.ColorValue(1)==0x66266BEB && Engine.ColorValue(5)==0,"RGB tint and image backing");
         saved[13]="bad";
         saved[17]="7";
         Engine.Decode(saved);
@@ -854,12 +890,14 @@ class Tests
         Assert(rejected,"oversized bulletin rejected");
         for(int index=0;index<4;index++)
         {
-            var form=Feedback.Encode(index,"A&B","测试\n• +","","1.0.20261224.05");
+            var form=Feedback.Encode(index,"A&B","测试\n• +","","1.0.20261224.07","snapshot");
+            Assert(form.Contains("snapshot") && Feedback.Encode(index,"title","abc","","1.0.20261224.07","")==null,
+                "mandatory diagnostic for category "+index);
             Assert(form.StartsWith("kind="+index+"&title=A%26B") && form.Contains("%0A") &&
                 !form.Contains("Users") && !form.Contains("Gmail"),"private feedback category "+index);
         }
-        Assert(Feedback.Encode(4,"title","body","","1")==null && Feedback.Encode(0,"a\nb","x","","1")==null &&
-            Feedback.Encode(0,"title","x","bad","1")==null && Feedback.Encode(0," ","x","","1")==null,
+        Assert(Feedback.Encode(4,"title","body","","1","snapshot")==null && Feedback.Encode(0,"a\nb","x","","1","snapshot")==null &&
+            Feedback.Encode(0,"title","x","bad","1","snapshot")==null && Feedback.Encode(0," ","x","","1","snapshot")==null,
             "reject invalid categories, headers, contacts and empty title");
         foreach(double second in new[]{0.0,1.5,4.2,7.7,9.3})
         {
@@ -920,7 +958,7 @@ class Tests
     /// <summary>用候选程序 path 的本地样本校验附件选择、完整性与版本约束。无网络访问，不执行或修改安装包。</summary>
     static void CheckUpgrade(string path)
     {
-        const string next="1.0.20261224.06",before="1.0.20261224.05";
+        const string next="1.0.20261224.07",before="1.0.20261224.06";
         string name="ClearBar-"+next+"-win-x64-Setup.exe";
         string url="https://github.com/Xy9peng/ClearBar/releases/download/"+next+"/"+name;
         var file=new ReleaseFile{Name=name,State="uploaded",Url=url,Size=new FileInfo(path).Length};
@@ -960,14 +998,70 @@ class Tests
         }
     }
 
+    /// <summary>用隔离文件和内存数据测试日志过滤、更新说明和新偏好，不读本机历史。</summary>
+    static void CheckIteration()
+    {
+        Engine.Decode(new string[0]);
+        Assert(Engine.Logging && Engine.KeepDays==7 && Engine.NativePreferred,"fresh install logging and XAML");
+        Engine.Logging=false;
+        Engine.KeepDays=30;
+        Engine.DarkTint=0x113355;
+        Engine.LetterMode=1;
+        Engine.PictureGlass=Engine.ClearGlass=true;
+        var lines=Engine.Encode(2,true);
+        Engine.Decode(lines);
+        Assert(!Engine.Logging && Engine.KeepDays==30 && Engine.ClearGlass && Engine.LetterMode==1 &&
+            Engine.ColorValue(2)==0xff553311 && Engine.ColorValue(1)==0x664d3521,"custom dark independent of acrylic");
+        Assert(Engine.Material(4)==0 && Engine.Material(5)==1 && Engine.ColorValue(5)==Engine.ColorValue(1),"independent media glass");
+        var text=Diagnostics.Snapshot(2,1,0);
+        Assert(!text.Contains("UTC /") && text.Contains("XAML=1") && text.Length<=Diagnostics.MaxReport,
+            "disabled history only supplies previewed snapshot");
+        Assert(Feedback.Encode(0,"t",new string('测',2000),"","1",new string('x',960))!=null &&
+            Feedback.Encode(0,"t","z","","1",new string('x',961))==null,"feedback transport limit");
+        string path=Path.GetTempFileName();
+        try
+        {
+            var now=new DateTime(2026,12,24,12,0,0,DateTimeKind.Utc);
+            string valid="20261224110000 1 2 0x80004005 11";
+            File.WriteAllLines(path,new[]{"20261221110000 1 1 0x00000000 11",valid,"user@invalid.example",
+                @"C:\private\demo.gif","20261226110000 2 2 0x00000000 11"});
+            var recent=Diagnostics.Recent(path,1,now);
+            Assert(recent.Length==1 && recent[0]==valid && Diagnostics.Recent(path,7,now).Length==2,
+                "purge expired, future and untrusted log text");
+            const string failure="20261224110100 ! login 0x80004005";
+            File.WriteAllLines(path,new[]{failure,"20261224110100 ! private 0x80004005",failure+" file.txt",valid+" user"});
+            recent=Diagnostics.Recent(path,7,now);
+            Assert(recent.Length==1 && recent[0]==failure,"only allow listed error categories and fixed codes");
+            // 最近写过的文件也应淘汰内部的旧记录。
+            string current=DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff",System.Globalization.CultureInfo.InvariantCulture)+" [1] startup";
+            File.WriteAllLines(path,new[]{"2020-01-01 08:00:00.000 [1] old",current});
+            Diagnostics.TrimRecovery(path,DateTime.Now.AddDays(-1));
+            Assert(File.ReadAllLines(path).Length==1 && File.ReadAllLines(path)[0]==current,"periodic cleanup of mixed recovery log");
+        }
+        finally{File.Delete(path);}
+        string release="{\"tag_name\":\"1.0.20261224.07\",\"draft\":false,\"prerelease\":false,"+
+            "\"body\":\"### Improvements\\n- **Speed**\\n<!-- ClearBar:id -->old<!-- /ClearBar -->\"}";
+        var entry=Updates.Decode(System.Text.Encoding.UTF8.GetBytes(release),"1.0.20261224.06");
+        var bulletin=new Updates();
+        bulletin.ReadNotice(System.Text.Encoding.UTF8.GetBytes("announcement"));
+        entry.ReleaseRead=true;
+        bulletin.Merge(entry);
+        Assert(bulletin.NewVersion && bulletin.ReleaseRead && bulletin.Notes=="Improvements\n- Speed" &&
+            bulletin.Notice=="announcement" && bulletin.Id!="","independent update notes and bulletin");
+        Engine.Decode(new string[0]);
+    }
+
     static void CheckNative()
     {
         Engine.Decode(new[]{"98","76","1","0","de-DE","saved.gif","25","55","0"});
-        Assert(!Engine.NativePreferred,"legacy profile stays on compositor");
+        Assert(Engine.NativePreferred,"no previous renderer setting prefers native");
         Engine.NativePreferred=true;
         var settings=Engine.Encode(1,false);
-        Assert(settings.Length==20 && Engine.Decode(settings)==1 && Engine.NativePreferred && !Engine.RestartOnCrash &&
+        Assert(settings.Length==27 && Engine.Decode(settings)==1 && Engine.NativePreferred && !Engine.RestartOnCrash &&
             Engine.MediaPath=="saved.gif" && Engine.BarTransparency==76 && !Engine.Notifications,"renderer preference round trip");
+        settings[9]="0";
+        Engine.Decode(settings);
+        Assert(!Engine.NativePreferred,"explicit opt-out remains off");
         settings[9]="true";
         Engine.Decode(settings);
         Assert(!Engine.NativePreferred,"malformed renderer preference stays off");
@@ -1123,6 +1217,20 @@ class Tests
 
     static void CheckLogin()
     {
+        // 假计划任务的异常不能进入用户真实诊断文件。
+        bool logging=Engine.Logging;
+        Engine.Logging=false;
+        var defaults=new FakeLogin();
+        Assert(defaults.Setup(true,false)==LoginMode.Quick && defaults.Run==null && defaults.Registered,
+            "interactive setup selects a single quick entry");
+        Assert(defaults.Setup(false,true)==LoginMode.Off && !defaults.Registered,"remove only our login entry");
+        var refused=new FakeLogin{FailCreate=true};
+        Assert(refused.Setup(true,false)==LoginMode.Normal && refused.Writes==1 && refused.Run==LoginStartup.Command,
+            "blocked quick keeps normal without retries");
+        Assert(refused.Setup(true,false)==LoginMode.Normal && refused.Writes==1,"existing normal is respected");
+        var unavailable=new FakeLogin{Unavailable=true};
+        Assert(unavailable.Setup(true,false)==LoginMode.Normal && unavailable.Writes==1,"scheduler unavailable keeps normal");
+        Engine.Logging=logging;
         var desktop=new Desktop{Unavailable=true};
         Assert(desktop.WaitForDesktop(50),"login waits for shell");
         desktop.Unavailable=false;
@@ -1287,6 +1395,7 @@ class Tests
         CheckRepeatedClose();
         CheckLogin();
         CheckNative();
+        CheckIteration();
         CheckLanguages();
         CheckRecovery();
         CheckSegments();
@@ -1318,8 +1427,8 @@ class Tests
 #endif
         CheckUpgrade(path);
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.0.6.0","candidate version");
-        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261224.06","release product version");
+        Assert(app.GetName().Version.ToString()=="1.0.7.0","candidate version");
+        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261224.07","release product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||

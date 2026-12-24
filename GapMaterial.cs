@@ -1,3 +1,4 @@
+// 2026/12/24 14:09:53  Xy9peng  按系统图标、透明媒体、可选磨砂的顺序排列自有图层。
 // 2026/12/24 10:08:00  Xy9peng  保留自绘窗口的两端磨砂、中央透明，原生透明模式下复用相同材质。
 // 2026/12/23 17:57:18  Xy9peng  动画沿用深色背景的窗口定位和原生前景检查，退出及时释放解码器。
 // 2026/12/23 14:08:34  Xy9peng  复用两屏的材质目标和色刷，隐藏时解除背景采样，避免每次切换重建合成器。
@@ -295,8 +296,9 @@ namespace ClearBar
         internal bool Update(IReadOnlyDictionary<IntPtr,Segments.Layout> layouts,int style,bool warm=false)
         {
             bool split=style==Engine.Split;
-            if(split){style=1;}
-            if(!warm && style!=1 && style!=2 && !Engine.IsMedia(style))
+            bool hasMedia=Engine.IsMedia(style);
+            style=split?1:Engine.Material(style);
+            if(!warm && style==0 && !hasMedia)
             {
                 Hide();
                 return true;
@@ -316,24 +318,19 @@ namespace ClearBar
             bool success=false;
             try
             {
-                if(Engine.IsMedia(style))
+                if(hasMedia)
                 {
-                    if(motion==null)
-                    {
-                        Hide();
-                        motion=new Motion(MediaChanged);
-                    }
+                    if(motion==null){motion=new Motion(MediaChanged);}
                     motion.Prune(layouts);
                 }
-                else
+                else{StopMedia();}
+                if((style!=0 || warm) && compositor==null){Initialize();}
+                // 更改媒体底色不重新打开文件。撤掉材质时保留播放位置。
+                if(current!=0 && style==0)
                 {
-                    StopMedia();
-                    if(compositor==null){Initialize();}
+                    foreach(var layer in surfaces.Values){layer.SetMode(compositor,0);}
                 }
-                if(current!=style)
-                {
-                    SetColor(Engine.ColorValue(style));
-                }
+                if(style!=0){SetColor(Engine.ColorValue(style));}
                 foreach(IntPtr bar in new List<IntPtr>(surfaces.Keys))
                 {
                     if(!layouts.ContainsKey(bar) || layouts[bar]==null)
@@ -357,13 +354,15 @@ namespace ClearBar
                         return false;
                     }
                     int x=box.Left+gap.Start,y=box.Top,w=gap.End-gap.Start,h=gap.Height;
-                    if(Engine.IsMedia(style))
+                    IntPtr front=gap.Front==IntPtr.Zero?bar:gap.Front;
+                    if(hasMedia)
                     {
-                        if(!motion.Place(bar,gap.Front==IntPtr.Zero?bar:gap.Front,x,y,w,h))
+                        if(!motion.Place(bar,front,x,y,w,h))
                         {
                             return false;
                         }
-                        continue;
+                        if(style==0){continue;}
+                        front=motion.WindowFor(bar);
                     }
                     Surface surface;
                     bool added=!surfaces.TryGetValue(bar,out surface);
@@ -381,12 +380,12 @@ namespace ClearBar
                     if(split && (SplitAreas==null || !SplitAreas.TryGetValue(bar,out clip) || clip==null ||
                         clip.Width!=gap.Width || clip.Height!=gap.Height)){return false;}
                     if(!surface.Clip(clip)){return false;}
-                    if(!warm && !surface.Place(gap.Front==IntPtr.Zero?bar:gap.Front,x,y,w,h))
+                    if(!warm && !surface.Place(front,x,y,w,h))
                     {
                         return false;
                     }
                 }
-                current=Engine.IsMedia(style)?0:style;
+                current=style;
                 success=true;
                 return true;
             }

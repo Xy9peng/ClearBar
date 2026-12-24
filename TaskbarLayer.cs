@@ -1,3 +1,4 @@
+// 2026/12/24 14:09:53  Xy9peng  按系统时钟控件的实际范围处理子像素边缘，保留彩色图标和文字的连续覆盖率。
 // 2026/12/23 18:13:23  Xy9peng  空闲时合并图标刷新，鼠标靠近后保持原交互帧率。
 // 2026/12/23 16:19:17  Xy9peng  前景刷新失败时停帧并还原，交给现有检查逻辑重试。
 // 2026/12/23 14:07:28  Xy9peng  分段切回前先备好完整图标与材质，一次检查保护状态，避免逐屏重复等待。
@@ -264,6 +265,8 @@ namespace ClearBar
         readonly int width,height;
         readonly int[] pixels;
         readonly int[] histogram=new int[256];
+        int clockLeft,clockRight,lastClock;
+        Task<Rectangle> clockLookup;
         IntPtr dc,bmp,bits,old;
         int[] extra;
         int lastExtra,lastFrame,failures;
@@ -390,7 +393,8 @@ namespace ClearBar
         }
 
         /// <summary>从 data 分离预乘前景。w、h 为物理尺寸，hist 统计中性底色，split 仅在首次接手分段时给出。原地更新，返回是否可识别。</summary>
-        internal static bool Separate(int[] data,int w,int h,int[] hist,Segments.Layout split=null)
+        internal static bool Separate(int[] data,int w,int h,int[] hist,Segments.Layout split=null,
+            int clockStart=0,int clockEnd=0,int letters=0)
         {
             if(split!=null)
             {
@@ -429,8 +433,40 @@ namespace ClearBar
             }
             int foreground=0;
             int skip=w*Math.Max(1,(h+24)/48);
+            int rowEnd=w,start=clockStart,end=clockEnd;
+            // 副屏时钟可能整体半透明。只有指定颜色时，才按多处相同的笔画实心值校准覆盖率。
+            int full=mid<128?255-mid:mid;
+            int spanText=full;
+            if(letters!=0 && clockStart>=0 && clockStart<clockEnd && clockEnd<=w)
+            {
+                int peak=0,repeated=0;
+                for(int row=skip;row<data.Length;row+=w)
+                {
+                    for(int x=clockStart;x<clockEnd;x++)
+                    {
+                        int pixel=data[row+x];
+                        if(pixel==0){continue;}
+                        int gray=(((pixel>>16)&255)+2*((pixel>>8)&255)+(pixel&255)+2)>>2;
+                        int strength=mid<128?gray-mid:mid-gray;
+                        if(strength>peak)
+                        {
+                            peak=strength;
+                            repeated=0;
+                        }
+                        if(strength==peak){repeated++;}
+                    }
+                }
+                // 不放大低对比噪点或孤立的抗锯齿像素。中间灰阶连续映射，不将边缘拉成实心。
+                if(repeated>=4 && peak*3>=2*full){spanText=peak;}
+            }
             for(int i=0;i<data.Length;i++)
             {
+                if(i==rowEnd)
+                {
+                    start+=w;
+                    end+=w;
+                    rowEnd+=w;
+                }
                 int p=data[i],r=(p>>16)&255,g=(p>>8)&255,b=p&255;
                 int high=Math.Max(Math.Max(r,g),b),low=Math.Min(Math.Min(r,g),b);
                 if(i<skip || p==0 || (Math.Max(high-mid,mid-low)<=5 && high-low<=3))
@@ -440,8 +476,21 @@ namespace ClearBar
                 }
                 // 保留有色图标实心区域，文字的抗锯齿边沿按亮度差反算不透明度。
                 foreground++;
+                if(i>=start && i<end)
+                {
+                    // 在时钟的小字号文字内合并 ClearType 三个通道的覆盖率，避免明暗背景切换时留下红蓝轮廓。
+                    int luminance=(r+2*g+b+2)>>2;
+                    bool light=luminance>mid;
+                    int span=light?255-mid:mid;
+                    if(light==(mid<128)){span=spanText;}
+                    int coverage=(Math.Abs(luminance-mid)*255+span/2)/span;
+                    bool white=letters==0?light:letters==1;
+                    data[i]=(coverage<<24)|(white?coverage*0x010101:0);
+                    continue;
+                }
                 int alpha=Math.Max((high-mid)*255/(255-mid),(mid-low)*255/mid);
-                if(high-low>40 || alpha>220)
+                // 只让明显有色的图标保持实心。原先将 221..254 整段拉满会损失字边层次。
+                if(high-low>40)
                 {
                     alpha=255;
                 }
@@ -450,6 +499,35 @@ namespace ClearBar
                     (Math.Min(alpha,Math.Max(g-basePart,0))<<8)|Math.Min(alpha,Math.Max(b-basePart,0));
             }
             return foreground>h && foreground<data.Length/2;
+        }
+
+        /// <summary>仅按系统时钟控件的类名和物理边界定位，不读文本，布局不明确则返回空范围。</summary>
+        Rectangle LocateClock()
+        {
+            IntPtr previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
+            if(previous==IntPtr.Zero){return Rectangle.Empty;}
+            try
+            {
+                if(probe.Owner(bar)!=owner){return Rectangle.Empty;}
+                var root=System.Windows.Automation.AutomationElement.FromHandle(bar);
+                var query=new System.Windows.Automation.PropertyCondition(
+                    System.Windows.Automation.AutomationElement.ClassNameProperty,"SystemTray.OmniButton");
+                int best=0,left=0;
+                foreach(System.Windows.Automation.AutomationElement item in root.FindAll(System.Windows.Automation.TreeScope.Descendants,query))
+                {
+                    var box=item.Current.BoundingRectangle;
+                    if(box.IsEmpty || box.Width<height*.85 || box.Width>height*3 || box.Left<area.l ||
+                        box.Right>area.r || box.Top<area.t || box.Bottom>area.b || area.r-box.Right>height*1.5){continue;}
+                    if(box.Right-area.l>best)
+                    {
+                        best=(int)(box.Right-area.l);
+                        left=(int)(box.Left-area.l);
+                    }
+                }
+                return new Rectangle(left,0,best-left,height);
+            }
+            catch(Exception){return Rectangle.Empty;}
+            finally{SetThreadDpiAwarenessContext(previous);}
         }
 
         /// <summary>只读取任务栏窗口到内存，合并父层的附属控件。split 提供首帧上仍在裁剪的区域。返回是否获取了有效帧。</summary>
@@ -467,7 +545,22 @@ namespace ClearBar
             }
             GdiFlush();
             Marshal.Copy(bits,pixels,0,pixels.Length);
-            if(!Separate(pixels,width,height,histogram,split))
+            // 独立查询，不让 UI 自动化卡住取帧。两次查询最少间隔十秒，单屏限一个在途请求。
+            int now=Environment.TickCount;
+            if(clockLookup!=null && clockLookup.IsCompleted)
+            {
+                Rectangle position=clockLookup.Result;
+                clockLeft=position.Left;
+                clockRight=position.Right;
+                clockLookup=null;
+            }
+            if(clockLookup==null && (lastClock==0 || unchecked(now-lastClock)>=10000))
+            {
+                lastClock=now;
+                clockLookup=Task.Run((Func<Rectangle>)LocateClock);
+            }
+            if(!Separate(pixels,width,height,histogram,split,clockLeft,clockRight,
+                Engine.LetterMode==0 || SystemInformation.HighContrast?0:Engine.LetterMode))
             {
                 return false;
             }

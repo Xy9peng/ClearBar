@@ -1,3 +1,4 @@
+// 2026/12/24 14:09:53  Xy9peng  提取 GitHub 发布正文，公告仅来自独立文件，限制响应时长和展示字数。
 // 2026/12/24 11:52:13  Xy9peng  公告每分钟条件查询，版本检测独立计时，新公告优先联查。
 // 2026/12/24 10:08:00  Xy9peng  独立读取公告正文和发布版本，单一通道故障不影响另一通道。
 // 2026/12/23 17:57:18  Xy9peng  读取仓库最新正式版及内嵌公告，仅提供固定的发布页链接。
@@ -42,7 +43,7 @@ namespace ClearBar
         [DataMember(Name="body")] string body {get;set;}
         [DataMember(Name="draft",IsRequired=true)] bool draft {get;set;}
         [DataMember(Name="prerelease",IsRequired=true)] bool preview {get;set;}
-        internal string Notice="",Id="";
+        internal string Notice="",Id="",Notes="";
         internal bool NewVersion,ReleaseRead,NoticeRead;
         // 只有请求过而未成功的通道才提示异常，主动关闭的通道不会被误报为离线。
         internal string FailedChannel,NoticeETag;
@@ -75,7 +76,7 @@ namespace ClearBar
             return new Version(tag.TrimStart('v'));
         }
 
-        /// <summary>从 json 读取正式发布，与本机 local 比较。只识别发布说明内的限长公告，返回结果，不访问网络。</summary>
+        /// <summary>从 json 读取正式发布，与本机 local 比较。发布说明为纯文本，过滤旧版嵌入公告，返回结果，不访问网络。</summary>
         internal static Updates Decode(byte[] json,string local)
         {
             if(json.Length>Limit){throw new InvalidDataException();}
@@ -86,14 +87,21 @@ namespace ClearBar
             }
             if(result==null || result.draft || result.preview){throw new InvalidDataException();}
             result.NewVersion=ParseVersion(result.Tag)>ParseVersion(local);
-            // 反序列化时不会调用字段初始值。无标记的旧版仍可检查更新。
+            // 反序列化时不会调用字段初始值。旧版内嵌公告不再作为新版说明或独立公告显示。
             result.Id=result.Notice="";
-            var match=Regex.Match(result.body??"",@"<!-- ClearBar:([A-Za-z0-9_-]{1,48}) -->([\s\S]{1,800}?)<!-- /ClearBar -->",RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(200));
-            if(match.Success)
+            string value=(result.body??"").Replace("\r","").Trim();
+            int start=value.IndexOf("<!-- ClearBar:",StringComparison.Ordinal);
+            while(start>=0)
             {
-                result.Notice=Regex.Replace(match.Groups[2].Value,@"[\p{Cc}\p{Cf}]+"," ").Trim();
-                if(result.Notice.Length!=0){result.Id=match.Groups[1].Value;}
+                const string end="<!-- /ClearBar -->";
+                int after=value.IndexOf(end,start,StringComparison.Ordinal);
+                value=after<0?value.Substring(0,start):value.Remove(start,after+end.Length-start);
+                start=value.IndexOf("<!-- ClearBar:",start,StringComparison.Ordinal);
             }
+            if(value.Length>6000){value=value.Substring(0,6000).TrimEnd() + "…";}
+            value=Regex.Replace(value,@"[\p{Cf}\x00-\x09\x0b-\x1f]"," ");
+            value=Regex.Replace(value,@"(?m)^#{1,6} +","").Replace("**","").Replace("`","");
+            result.Notes=value.Trim();
             return result;
         }
 
@@ -131,6 +139,7 @@ namespace ClearBar
                     string unused;
                     var release=Decode(Download(Endpoint,Limit,null,out unused),local);
                     result.Tag=release.Tag;
+                    result.Notes=release.Notes;
                     result.NewVersion=release.NewVersion;
                     result.Assets=release.Assets;
                     result.ReleaseRead=true;
@@ -152,7 +161,7 @@ namespace ClearBar
             request.UserAgent="ClearBar";
             request.Accept=url==Endpoint?"application/vnd.github+json":"text/plain";
             request.AllowAutoRedirect=false;
-            request.Timeout=request.ReadWriteTimeout=12000;
+            request.Timeout=request.ReadWriteTimeout=url==Endpoint?8000:5500;
             request.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
             received=null;
             if(url==Bulletin && !string.IsNullOrEmpty(etag))
@@ -194,6 +203,28 @@ namespace ClearBar
                     return null;
                 }
             }
+        }
+
+        /// <summary>合并独立完成的通道 other。保留已就绪的版本元数据，公告不改变可安装性，无返回值。</summary>
+        internal void Merge(Updates other)
+        {
+            if(other.ReleaseRead)
+            {
+                Tag=other.Tag;
+                Notes=other.Notes;
+                Assets=other.Assets;
+                NewVersion=other.NewVersion;
+                ReleaseRead=true;
+            }
+            if(other.NoticeRead)
+            {
+                Notice=other.Notice;
+                Id=other.Id;
+                NoticeETag=other.NoticeETag;
+                NoticeRead=true;
+            }
+            ReleaseRequested|=other.ReleaseRequested;
+            if(other.FailedChannel!=null){FailedChannel=other.FailedChannel;}
         }
 
         /// <summary>与本机上次已提示的版本 tag 和公告 id 比对，返回是否需要托盘提醒，不写入文件。</summary>

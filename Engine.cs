@@ -1,3 +1,4 @@
+// 2026/12/24 14:09:53  Xy9peng  保存深色、独立媒体底色、文字、玻璃界面和诊断偏好，保留旧配置索引。
 // 2026/12/24 11:52:13  Xy9peng  按分钟保存版本检查频率，兼容旧配置。
 // 2026/12/24 10:08:00  Xy9peng  增量保存图片布局、磨砂着色、分段、公告与已解锁主题，不迁移旧版自启。
 // 2026/12/23 17:57:18  Xy9peng  保留前四行配置，扩展语言、媒体位置、大小及通知选择。
@@ -55,8 +56,22 @@ namespace ClearBar
         }
         internal static int Position=50,Scale=100;
         internal static bool Notifications;
-        // The tenth line is opt-in. Older profiles keep the existing compositor.
-        internal static bool NativePreferred;
+        internal const uint DefaultDark=0x18283D;
+        internal static uint DarkTint=DefaultDark;
+        internal static bool NativePreferred=true,MotionGlass,PictureGlass,ClearGlass;
+        internal static int LetterMode;
+        internal static volatile bool Logging=true;
+        internal static readonly int[] Retention={1,7,30};
+        internal static int KeepDays=7;
+
+        /// <summary>按模式 style 返回实际底色模式，图片与动画独立保存，分段两端共用磨砂。无副作用。</summary>
+        internal static int Material(int style)
+        {
+            if(style==Motion){return MotionGlass?1:0;}
+            if(style==Picture){return PictureGlass?1:0;}
+            if(style==Split){return SplitGlass?1:0;}
+            return style;
+        }
         internal static readonly string NoticeState=Path.Combine(Root,"notifications.txt");
 
         /// <summary>从偏好 lines 的 index 行读取百分比。小于 minimum 或大于 100 时返回 fallback，不改动原值。</summary>
@@ -75,7 +90,8 @@ namespace ClearBar
             Position=Percent(lines,6,0,50);
             Scale=Percent(lines,7,5,100);
             Notifications=lines.Length<9 || lines[8]=="1";
-            NativePreferred=lines.Length>=10 && lines[9]=="1";
+            // 无渲染偏好的首次安装优先使用系统 XAML，明确关闭的旧配置保持不变。
+            NativePreferred=lines.Length<10 || lines[9]=="1";
             // 旧配置保留前十行。公告继承原总开关，单独关闭更新后仍可保留公告。
             PicturePath=lines.Length>10?lines[10]:"";
             PicturePosition=Percent(lines,11,0,50);
@@ -94,6 +110,19 @@ namespace ClearBar
             if(Theme>2 || (Unlocked&Theme)==0){Theme=0;}
             SeasonChoice=0;
             if(lines.Length>19){int.TryParse(lines[19],out SeasonChoice);}
+            if(lines.Length<=20 || lines[20].Length!=6 || !uint.TryParse(lines[20],
+                System.Globalization.NumberStyles.AllowHexSpecifier,System.Globalization.CultureInfo.InvariantCulture,out DarkTint))
+            {
+                DarkTint=DefaultDark;
+            }
+            MotionGlass=lines.Length>21 && lines[21]=="1";
+            PictureGlass=lines.Length>22 && lines[22]=="1";
+            LetterMode=Percent(lines,23,0,0);
+            if(LetterMode>2){LetterMode=0;}
+            ClearGlass=lines.Length>24 && lines[24]=="1";
+            Logging=lines.Length<26 || lines[25]=="1";
+            int days=Percent(lines,26,1,7);
+            KeepDays=Array.IndexOf(Retention,days)<0?7:days;
             PictureSelected=false;
             PanelTransparency=55;
             BarTransparency=60;
@@ -129,7 +158,9 @@ namespace ClearBar
             return new[]{PanelTransparency.ToString(),BarTransparency.ToString(),i.ToString(),restartOnCrash?"1":"0",
                 Locale.Codes[Locale.Index],MediaPath,Position.ToString(),Scale.ToString(),Notifications?"1":"0",
                 NativePreferred?"1":"0",PicturePath,PicturePosition.ToString(),PictureScale.ToString(),Tint.ToString("X6"),
-                SplitGlass?"1":"0",Notices?"1":"0",Unlocked.ToString(),Theme.ToString(),ReleaseMinutes.ToString(),SeasonChoice.ToString()};
+                SplitGlass?"1":"0",Notices?"1":"0",Unlocked.ToString(),Theme.ToString(),ReleaseMinutes.ToString(),SeasonChoice.ToString(),
+                DarkTint.ToString("X6"),MotionGlass?"1":"0",PictureGlass?"1":"0",LetterMode.ToString(),
+                ClearGlass?"1":"0",Logging?"1":"0",KeepDays.ToString()};
         }
 
         /// <summary>在澄栏目录内原子写入 path 的各行 lines。写入失败清理本次临时文件，无返回值。</summary>
@@ -162,13 +193,14 @@ namespace ClearBar
         /// <summary>按索引 i 返回 Windows 窗口的 AABBGGRR 色值。无副作用。</summary>
         public static uint ColorValue(int i)
         {
+            if(IsMedia(i)){i=Material(i);}
             if(i==0 || i==Split)
             {
                 return 0;
             }
-            if(i==2 || IsMedia(i))
+            if(i==2)
             {
-                return 0xFF3D2818;
+                return 0xff000000|((DarkTint&255)<<16)|(DarkTint&0xff00)|(DarkTint>>16);
             }
             uint alpha=(uint)((255*(100-BarTransparency)+50)/100);
             return (alpha<<24)|((Tint&255)<<16)|(Tint&0xff00)|(Tint>>16);
