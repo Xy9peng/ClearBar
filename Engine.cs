@@ -1,3 +1,4 @@
+// 2026/12/24 10:08:00  Xy9peng  增量保存图片布局、磨砂着色、分段、公告与已解锁主题，不迁移旧版自启。
 // 2026/12/23 17:57:18  Xy9peng  保留前四行配置，扩展语言、媒体位置、大小及通知选择。
 // 2026/12/23 16:27:55  Xy9peng  偏好第四行记录异常重启开关，兼容旧版配置。
 // 2026/12/23 12:50:48  Xy9peng  统一整条效果的托盘名称。
@@ -18,9 +19,24 @@ namespace ClearBar
         internal static readonly string Regions=Path.Combine(Root,"segments.txt");
         public static int PanelTransparency=55, BarTransparency=60;
         internal static bool RestartOnCrash=true;
-        internal const int Split=3,Motion=4;
-        internal static readonly string[] Modes={"Clear","Acrylic","Dark","Split","Motion"};
-        internal static string MediaPath="";
+        internal const int Split=3,Motion=4,Picture=5;
+        internal static readonly string[] Modes={"Clear","Acrylic","Dark","Split","Motion","Picture"};
+        internal static string MediaPath="",PicturePath="";
+        internal static int PicturePosition=50,PictureScale=100;
+        internal const uint DefaultTint=0x21354D;
+        internal static uint Tint=DefaultTint;
+        internal static bool SplitGlass,Notices;
+        internal static int Theme,Unlocked;
+        internal static bool PictureSelected;
+        internal static string CurrentPath { get {return PictureSelected?PicturePath:MediaPath;} }
+        internal static int CurrentScale { get {return PictureSelected?PictureScale:Scale;} }
+        internal static int CurrentPosition { get {return PictureSelected?PicturePosition:Position;} }
+
+        /// <summary>判断 style 是否使用同一套媒体布局，返回判断结果，不改变选择。</summary>
+        internal static bool IsMedia(int style)
+        {
+            return style==Motion || style==Picture;
+        }
         internal static int Position=50,Scale=100;
         internal static bool Notifications;
         // The tenth line is opt-in. Older profiles keep the existing compositor.
@@ -44,6 +60,21 @@ namespace ClearBar
             Scale=Percent(lines,7,5,100);
             Notifications=lines.Length<9 || lines[8]=="1";
             NativePreferred=lines.Length>=10 && lines[9]=="1";
+            // 旧配置保留前十行。公告继承原总开关，单独关闭更新后仍可保留公告。
+            PicturePath=lines.Length>10?lines[10]:"";
+            PicturePosition=Percent(lines,11,0,50);
+            PictureScale=Percent(lines,12,5,100);
+            if(lines.Length<=13 || lines[13].Length!=6 || !uint.TryParse(lines[13],
+                System.Globalization.NumberStyles.AllowHexSpecifier,System.Globalization.CultureInfo.InvariantCulture,out Tint))
+            {
+                Tint=DefaultTint;
+            }
+            SplitGlass=lines.Length>14 && lines[14]=="1";
+            Notices=lines.Length<=15?Notifications:lines[15]=="1";
+            Unlocked=Percent(lines,16,0,0)&3;
+            Theme=Percent(lines,17,0,0);
+            if(Theme>2 || (Unlocked&Theme)==0){Theme=0;}
+            PictureSelected=false;
             PanelTransparency=55;
             BarTransparency=60;
             if(lines.Length>=2 && int.TryParse(lines[0],out panel) && int.TryParse(lines[1],out bar)
@@ -54,6 +85,7 @@ namespace ClearBar
             }
             if(lines.Length>=3 && int.TryParse(lines[2],out style) && style>=0 && style<Modes.Length)
             {
+                PictureSelected=style==Picture;
                 return style;
             }
             return 0;
@@ -76,7 +108,8 @@ namespace ClearBar
         {
             return new[]{PanelTransparency.ToString(),BarTransparency.ToString(),i.ToString(),restartOnCrash?"1":"0",
                 Locale.Codes[Locale.Index],MediaPath,Position.ToString(),Scale.ToString(),Notifications?"1":"0",
-                NativePreferred?"1":"0"};
+                NativePreferred?"1":"0",PicturePath,PicturePosition.ToString(),PictureScale.ToString(),Tint.ToString("X6"),
+                SplitGlass?"1":"0",Notices?"1":"0",Unlocked.ToString(),Theme.ToString()};
         }
 
         /// <summary>在澄栏目录内原子写入 path 的各行 lines。写入失败清理本次临时文件，无返回值。</summary>
@@ -113,12 +146,12 @@ namespace ClearBar
             {
                 return 0;
             }
-            if(i==2 || i==Motion)
+            if(i==2 || IsMedia(i))
             {
                 return 0xFF3D2818;
             }
             uint alpha=(uint)((255*(100-BarTransparency)+50)/100);
-            return (alpha<<24)|0x004D3521;
+            return (alpha<<24)|((Tint&255)<<16)|(Tint&0xff00)|(Tint>>16);
         }
     }
 }

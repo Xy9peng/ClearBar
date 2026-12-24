@@ -1,3 +1,4 @@
+// 2026/12/24 10:08:00  Xy9peng  静态图片与静音动画共用每屏限幅和绘制目标，静态图片不启用时钟。
 // 2026/12/23 17:57:18  Xy9peng  以共享静音播放器或单帧动图缓存绘制各屏任务栏背景。
 using System;
 using System.Collections.Generic;
@@ -32,7 +33,8 @@ namespace ClearBar
         FileStream data;
         WriteableBitmap bitmap;
         DrawingImage video;
-        internal ImageSource Preview {get{return video!=null?(ImageSource)video:bitmap;}}
+        BitmapSource still;
+        internal ImageSource Preview {get{return still!=null?still:(video!=null?(ImageSource)video:bitmap);}}
         byte[] delays;
         int frame,frames,width,height;
         long nextFrame;
@@ -56,8 +58,8 @@ namespace ClearBar
             clock.Tick+=Next;
         }
 
-        /// <summary>验证 path 为本机磁盘的 GIF 或视频，不接受网络地址、设备路径和播放列表。无写入。</summary>
-        internal static bool Local(string path)
+        /// <summary>验证 path 为本机磁盘的 图片、GIF 或视频，不接受网络地址、设备路径和播放列表。无写入。</summary>
+        internal static bool Local(string path,bool picture=false)
         {
             if(string.IsNullOrEmpty(path) || path.Length<4 || !char.IsLetter(path[0]) || path[1]!=':' ||
                 path[2]!='\\' || path.IndexOfAny(Path.GetInvalidPathChars())>=0 || path.IndexOf(':',2)>=0)
@@ -65,7 +67,7 @@ namespace ClearBar
                 return false;
             }
             string ext=Path.GetExtension(path).ToLowerInvariant();
-            if(ext!=".gif" && ext!=".mp4" && ext!=".m4v" && ext!=".wmv")
+            if(picture?ext!=".png" && ext!=".jpg" && ext!=".jpeg" && ext!=".bmp":ext!=".gif" && ext!=".mp4" && ext!=".m4v" && ext!=".wmv")
             {
                 return false;
             }
@@ -136,13 +138,52 @@ namespace ClearBar
             }
         }
 
+        /// <summary>读取用户选择的本机图片 path，限制输入和解码尺寸，返回与文件脱离的静态帧。失败时抛出格式异常。</summary>
+        internal static BitmapSource LoadStill(string path)
+        {
+            if(!Local(path,true)){throw new InvalidDataException();}
+            using(var file=File.OpenRead(path))
+            {
+                if(file.Length>32*1024*1024){throw new InvalidDataException();}
+                var decoder=BitmapDecoder.Create(file,BitmapCreateOptions.DelayCreation|BitmapCreateOptions.IgnoreColorProfile,BitmapCacheOption.None);
+                if(!(decoder is PngBitmapDecoder || decoder is JpegBitmapDecoder || decoder is BmpBitmapDecoder))
+                {
+                    throw new InvalidDataException();
+                }
+                var frame=decoder.Frames[0];
+                int w=frame.PixelWidth,h=frame.PixelHeight;
+                if(w<1 || h<1 || (long)w*h>64000000){throw new InvalidDataException();}
+                // 按长宽比选一条限制边，避免把竖图放大，也不保留原始大图。
+                file.Position=0;
+                var output=new BitmapImage();
+                output.BeginInit();
+                output.StreamSource=file;
+                output.CacheOption=BitmapCacheOption.OnLoad;
+                output.CreateOptions=BitmapCreateOptions.IgnoreColorProfile;
+                if(w>32*h){output.DecodePixelWidth=Math.Min(8192,w);}
+                else{output.DecodePixelHeight=Math.Min(256,h);}
+                output.EndInit();
+                output.Freeze();
+                return output;
+            }
+        }
+
         /// <summary>按本地文件类型打开静音视频或动图，文件无效时只保留深色底，无参数及返回值。</summary>
         void Open()
         {
-            string path=Engine.MediaPath;
+            string path=Engine.CurrentPath;
             if(path.Length==0){return;}
             try
             {
+                if(Engine.PictureSelected)
+                {
+                    still=LoadStill(path);
+                    width=still.PixelWidth;
+                    height=still.PixelHeight;
+                    Arrange();
+                    changed();
+                    return;
+                }
                 if(!Local(path) || !File.Exists(path)){throw new InvalidDataException();}
                 if(Path.GetExtension(path).Equals(".gif",StringComparison.OrdinalIgnoreCase))
                 {
@@ -236,10 +277,11 @@ namespace ClearBar
                     // 物理像素统一变换到当前显示器的 WPF 单位，整个背景由原生窗口裁切。
                     dc.PushTransform(new MatrixTransform(t.Source.CompositionTarget.TransformFromDevice));
                     dc.DrawRectangle(background,null,new Rect(0,0,t.Width,t.Height));
-                    Rect rect=Fit(t.Width,t.Height,width,height,Engine.Scale,Engine.Position);
+                    Rect rect=Fit(t.Width,t.Height,width,height,Engine.CurrentScale,Engine.CurrentPosition);
                     if(!rect.IsEmpty && !Failed)
                     {
                         if(player!=null){dc.DrawVideo(player,rect);}
+                        else if(still!=null){dc.DrawImage(still,rect);}
                         else if(bitmap!=null){dc.DrawImage(bitmap,rect);}
                     }
                     dc.Pop();
@@ -304,6 +346,7 @@ namespace ClearBar
             if(player!=null){player.Close();player=null;}
             if(gif!=null){gif.Dispose();gif=null;}
             if(data!=null){data.Dispose();data=null;}
+            still=null;
             video=null;
             bitmap=null;
         }

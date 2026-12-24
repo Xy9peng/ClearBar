@@ -1,3 +1,4 @@
+// 2026/12/24 09:21:44  Xy9peng  使用任务定义中的当前用户身份，依据失败后回读的设置区分提示。
 #if !MSIX
 using System;
 using System.IO;
@@ -117,7 +118,9 @@ namespace ClearBar
 
         internal virtual void CreateTask()
         {
-            folder.RegisterTaskDefinition(taskName,Definition(),CreateOnly,sid,null,InteractiveToken);
+            // Principal 和登录触发器已经绑定当前用户 SID。不给注册接口另传覆盖身份或密码。
+            // 始终只创建，不覆盖同名任务。失败时由界面回读，不重试写入。
+            folder.RegisterTaskDefinition(taskName,Definition(),CreateOnly,null,null,InteractiveToken,null);
         }
 
         internal virtual void DeleteTask()
@@ -145,6 +148,20 @@ namespace ClearBar
             catch(Exception) { Available=false; scheduled=false; }
             if(scheduled && Previous!=null) throw new InvalidDataException();
             Mode=scheduled?LoginMode.Quick:run!=null && Previous==null?LoginMode.Normal:LoginMode.Off;
+        }
+
+        /// <summary>根据失败的目标 requested 与重新读出的状态返回提示词条。无法确认时不推断是否已启用，无副作用。</summary>
+        internal string ChangeErrorKey(LoginMode requested)
+        {
+            if(!Available || Previous!=null || Mode==requested)
+            {
+                return "LoginUnknown";
+            }
+            if(requested==LoginMode.Quick)
+            {
+                return Mode==LoginMode.Normal?"QuickKept":"QuickOff";
+            }
+            return "LoginUnchanged";
         }
 
         // Called only from a user click, after any cross-installation confirmation.

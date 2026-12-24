@@ -1,0 +1,320 @@
+// 2026/12/24 10:12:12  Xy9peng  同一面板的控制台导航、调色与分类反馈。
+using System;
+using System.Diagnostics;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Media;
+using Forms=System.Windows.Forms;
+
+namespace ClearBar
+{
+    internal sealed partial class App
+    {
+
+        readonly Sequence sequence=new Sequence();
+        Window show;
+        NightArt sky,landscape;
+        System.Windows.Threading.DispatcherTimer sceneClock;
+        readonly Stopwatch sceneTime=new Stopwatch();
+        Grid background;
+        FrameworkElement face;
+        TransformGroup effects=new TransformGroup();
+
+        /// <summary>绑定 panel 的主题按钮和窗口内序列。只在主页响应，离开窗口或收起后清空进度。</summary>
+        void SetupScenes(Grid panel)
+        {
+            background=(Grid)panel.FindName("Night");
+            face=(FrameworkElement)panel.FindName("Interface");
+            effects.Children.Add(new ScaleTransform());
+            effects.Children.Add(new RotateTransform());
+            effects.Children.Add(new TranslateTransform());
+            face.RenderTransform=effects;
+            foreach(string key in new[]{"Stars","Holiday"})
+            {
+                var toggle=(CheckBox)panel.FindName(key);
+                toggle.Click+=delegate
+                {
+                    int theme=key=="Stars"?1:2;
+                    SetTheme(toggle.IsChecked==true?theme:0,false);
+                };
+            }
+            Deactivated+=delegate{sequence.Reset();};
+            IsVisibleChanged+=delegate
+            {
+                sequence.Reset();
+                if(sky!=null){sky.Running=landscape.Running=IsVisible;}
+            };
+            PreviewKeyDown+=delegate(object sender,System.Windows.Input.KeyEventArgs e)
+            {
+                if(page!=0 || e.IsRepeat || quitting){return;}
+                var key=e.Key;
+                if((System.Windows.Input.Keyboard.Modifiers&~System.Windows.Input.ModifierKeys.Shift)!=0)
+                {
+                    sequence.Reset();
+                    return;
+                }
+                if(key==System.Windows.Input.Key.LeftShift || key==System.Windows.Input.Key.RightShift){return;}
+                int signal=sequence.Push(key,launch.ElapsedMilliseconds);
+                if(signal==0){return;}
+                e.Handled=true;
+                if(signal==2){SetTheme(2,true);return;}
+                AnimateKey(key);
+                if(signal==1){SetTheme(1,true);}
+            };
+            SetTheme(Engine.Theme,false);
+        }
+
+        /// <summary>为首次序列匹配的按键 key 执行单次轻量变换，替换未完成的同类动画，不改变窗口边界。</summary>
+        void AnimateKey(System.Windows.Input.Key key)
+        {
+            var scale=(ScaleTransform)effects.Children[0];
+            var rotate=(RotateTransform)effects.Children[1];
+            var move=(TranslateTransform)effects.Children[2];
+            var motion=new System.Windows.Media.Animation.DoubleAnimation{From=0,Duration=TimeSpan.FromMilliseconds(110),
+                AutoReverse=true,FillBehavior=System.Windows.Media.Animation.FillBehavior.Stop,DecelerationRatio=.65};
+            if(key==System.Windows.Input.Key.Enter)
+            {
+                var pulse=new System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames();
+                int i=0;
+                foreach(double size in new[]{1,.76,1.37,.96,1})
+                {
+                    pulse.KeyFrames.Add(new System.Windows.Media.Animation.EasingDoubleKeyFrame(size,
+                        System.Windows.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(new[]{0,155,385,580,720}[i++])),
+                        new System.Windows.Media.Animation.SineEase()));
+                }
+                pulse.FillBehavior=System.Windows.Media.Animation.FillBehavior.Stop;
+                scale.BeginAnimation(ScaleTransform.ScaleXProperty,pulse);
+                scale.BeginAnimation(ScaleTransform.ScaleYProperty,pulse);
+            }
+            else if(key==System.Windows.Input.Key.A || key==System.Windows.Input.Key.B)
+            {
+                motion.To=key==System.Windows.Input.Key.A?13:-13;
+                rotate.BeginAnimation(RotateTransform.AngleProperty,motion);
+            }
+            else
+            {
+                motion.To=key==System.Windows.Input.Key.Left || key==System.Windows.Input.Key.Up?-13:13;
+                move.BeginAnimation(key==System.Windows.Input.Key.Left || key==System.Windows.Input.Key.Right?
+                    TranslateTransform.XProperty:TranslateTransform.YProperty,motion);
+            }
+        }
+
+        /// <summary>切换 theme 对应的背景，unlock 表示刚完成彩蛋。保存解锁位，只有完整圣诞序列会启动桌面动画。</summary>
+        void SetTheme(int theme,bool unlock)
+        {
+            var panel=(Grid)Content;
+            if(unlock){Engine.Unlocked|=theme;}
+            bool save=unlock || theme!=Engine.Theme;
+            Engine.Theme=theme;
+            ((FrameworkElement)panel.FindName("Themes")).Visibility=Engine.Unlocked!=0?Visibility.Visible:Visibility.Collapsed;
+            ((FrameworkElement)panel.FindName("StarsRow")).Visibility=(Engine.Unlocked&1)!=0?Visibility.Visible:Visibility.Collapsed;
+            ((FrameworkElement)panel.FindName("HolidayRow")).Visibility=(Engine.Unlocked&2)!=0?Visibility.Visible:Visibility.Collapsed;
+            ((CheckBox)panel.FindName("Stars")).IsChecked=theme==1;
+            ((CheckBox)panel.FindName("Holiday")).IsChecked=theme==2;
+            StopScenes();
+            background.Children.Clear();
+            var preview=(Grid)panel.FindName("NightPreview");
+            preview.Children.Clear();
+            ((TextBlock)panel.FindName("Brand")).Foreground=theme==0?new SolidColorBrush(Color.FromRgb(21,42,66)):Brushes.White;
+            ((TextBlock)panel.FindName("EnglishBrand")).Foreground=theme==0?new SolidColorBrush(Color.FromRgb(81,104,125)):Brushes.LightCyan;
+            ((Button)panel.FindName("ClosePanel")).Background=new SolidColorBrush(Color.FromArgb(theme==0?(byte)38:(byte)220,198,219,244));
+            ((Button)panel.FindName("Quit")).Foreground=theme==0?new SolidColorBrush(Color.FromRgb(163,55,68)):Brushes.MistyRose;
+            if(theme!=0)
+            {
+                sky=new NightArt(theme,false,false);
+                landscape=new NightArt(theme,false,true);
+                background.Children.Add(sky);
+                preview.Children.Add(landscape);
+                sky.Running=landscape.Running=IsVisible;
+            }
+            if(save){Try(SaveChanges);}
+            if(unlock && theme==2){Try(Christmas);}
+        }
+
+        /// <summary>在主屏创建不激活、鼠标穿透的透明夜景。无参数和返回值，不修改显示器亮度或桌面。</summary>
+        void Christmas()
+        {
+            var art=new NightArt(2,true,false);
+            var bounds=Forms.Screen.PrimaryScreen.Bounds;
+            show=new Window{ShowActivated=false,ShowInTaskbar=false,WindowStyle=WindowStyle.None,Topmost=true,
+                AllowsTransparency=true,Background=Brushes.Transparent,ResizeMode=ResizeMode.NoResize,Focusable=false,
+                IsHitTestVisible=false,Content=art,WindowStartupLocation=WindowStartupLocation.Manual,Left=0,Top=0};
+            var handle=new System.Windows.Interop.WindowInteropHelper(show).EnsureHandle();
+            // WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW，只修饰本程序的短时动画窗口。
+            int mask=GetWindowLong(handle,-20)|0x080000A0;
+            SetWindowLong(handle,-20,mask);
+            if((GetWindowLong(handle,-20)&0x080000A0)!=0x080000A0)
+            {
+                show.Close();
+                show=null;
+                return;
+            }
+            show.Show();
+            if(!SetWindowPos(handle,new IntPtr(-1),bounds.Left,bounds.Top,bounds.Width,bounds.Height,0x0010))
+            {
+                show.Close();
+                show=null;
+                return;
+            }
+            sceneTime.Restart();
+            sceneClock=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(33)};
+            sceneClock.Tick+=delegate
+            {
+                double time=sceneTime.Elapsed.TotalSeconds;
+                if(time>=NightArt.Length)
+                {
+                    sceneClock.Stop();
+                    sceneTime.Stop();
+                    show.Close();
+                    show=null;
+                    sceneClock=null;
+                    return;
+                }
+                art.Time=time;
+                art.InvalidateVisual();
+            };
+            sceneClock.Start();
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern int GetWindowLong(IntPtr hwnd,int index);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern int SetWindowLong(IntPtr hwnd,int index,int value);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int width,int height,int flags);
+
+        /// <summary>停掉当前主题的时钟和浮层，切换、关闭或退出时均可调用。无参数及返回值。</summary>
+        void StopScenes()
+        {
+            if(sceneClock!=null){sceneClock.Stop();sceneClock=null;}
+            sceneTime.Stop();
+            if(show!=null){show.Close();show=null;}
+            if(sky!=null){sky.Running=landscape.Running=false;sky=landscape=null;}
+        }
+
+        bool syncMedia,sending;
+        int page;
+        FrameworkElement[] pages;
+        Button navigate;
+
+        /// <summary>绑定 panel 内部页面、颜色、分段和反馈命令，初始化不写偏好，无返回值。</summary>
+        void SetupPages(Grid panel)
+        {
+            pages=new FrameworkElement[4];
+            int n=0;
+            foreach(string name in new[]{"HomePage","ConsolePage","AboutPage","FeedbackPage"})
+            {
+                pages[n++]=(FrameworkElement)panel.FindName(name);
+            }
+            navigate=(Button)panel.FindName("Navigate");
+            navigate.Click+=delegate{Navigate(page==1?0:1);};
+            ((Button)panel.FindName("About")).Click+=delegate{Navigate(2);};
+            ((Button)panel.FindName("Feedback")).Click+=delegate{Navigate(3);};
+            ((Button)panel.FindName("Submit")).Click+=delegate{SendFeedback(panel);};
+            foreach(string field in new[]{"Subject","Details","Contact"})
+            {
+                ((TextBox)panel.FindName(field)).TextChanged+=delegate
+                {
+                    if(!sending){((TextBlock)panel.FindName("SendState")).Text="";}
+                };
+            }
+            ((TextBlock)panel.FindName("AboutVersion")).Text="ClearBar   "+Forms.Application.ProductVersion+"   ·   Windows 11 x64";
+            ((Hyperlink)panel.FindName("RepoLink")).RequestNavigate+=delegate(object sender,System.Windows.Navigation.RequestNavigateEventArgs e)
+            {
+                e.Handled=true;
+                Try(delegate{Process.Start(new ProcessStartInfo("https://github.com/Xy9peng/ClearBar"){UseShellExecute=true});});
+            };
+            var ends=(ComboBox)panel.FindName("SplitBase");
+            ends.SelectedIndex=Engine.SplitGlass?1:0;
+            ends.SelectionChanged+=delegate
+            {
+                Engine.SplitGlass=ends.SelectedIndex==1;
+                if(style==Engine.Split){Try(delegate{Choose(style);});}
+            };
+            ((Button)panel.FindName("ResetTint")).Click+=delegate{Tint(Engine.DefaultTint);};
+            ((Button)panel.FindName("PickTint")).Click+=delegate
+            {
+                using(var picker=new Forms.ColorDialog{FullOpen=true,Color=System.Drawing.Color.FromArgb(unchecked((int)(0xff000000|Engine.Tint)))})
+                {
+                    if(picker.ShowDialog()==Forms.DialogResult.OK){Tint((uint)picker.Color.ToArgb()&0xffffff);}
+                }
+            };
+            SetupScenes(panel);
+        }
+
+        /// <summary>切换到编号 next 所指的面板，保留未提交的反馈并避免页外按键触发彩蛋，无返回值。</summary>
+        void Navigate(int next)
+        {
+            page=next;
+            sequence.Reset();
+            for(int i=0;i<pages.Length;i++)
+            {
+                pages[i].Visibility=i==page?Visibility.Visible:Visibility.Collapsed;
+            }
+            navigate.SetResourceReference(ContentControl.ContentProperty,page==1?"CBHome":"CBConsole");
+            ShowPreview();
+#if !MSIX
+            if(page==1){UpdateLogin(null);}
+#endif
+            // 防止已隐藏的反馈输入框保留焦点。
+            System.Windows.Input.Keyboard.ClearFocus();
+            Focus();
+        }
+
+        /// <summary>将 RGB 色值 value 同步到预览、已创建的每屏画刷和偏好，重检渲染路径，无返回值。</summary>
+        void Tint(uint value)
+        {
+            Engine.Tint=value;
+            gaps.SetColor(Engine.ColorValue(1));
+            DelaySave();
+            Try(Check);
+        }
+
+        /// <summary>从 panel 收集用户填写的表单。提交期间冻结表单，仅在确认送达时清空内容，无返回值。</summary>
+        async void SendFeedback(Grid panel)
+        {
+            if(sending){return;}
+            int type=0;
+            for(int i=1;i<4;i++)
+            {
+                if(((RadioButton)panel.FindName("Kind"+i)).IsChecked==true){type=i;}
+            }
+            var title=(TextBox)panel.FindName("Subject");
+            var body=(TextBox)panel.FindName("Details");
+            var contact=(TextBox)panel.FindName("Contact");
+            var state=(TextBlock)panel.FindName("SendState");
+            string payload=Feedback.Encode(type,title.Text,body.Text,contact.Text,Forms.Application.ProductVersion);
+            if(payload==null)
+            {
+                state.SetResourceReference(TextBlock.TextProperty,"CBIncomplete");
+                return;
+            }
+            string endpoint=Feedback.Endpoint();
+            if(endpoint==null)
+            {
+                state.SetResourceReference(TextBlock.TextProperty,"CBNoService");
+                return;
+            }
+            sending=true;
+            pages[3].IsEnabled=false;
+            state.Text="…";
+            bool ok=false;
+            try {ok=await Task.Run(()=>Feedback.Post(endpoint,payload));}
+            catch(Exception error){TaskbarGuard.Log("feedback transport",error);}
+            finally
+            {
+                sending=false;
+                pages[3].IsEnabled=true;
+            }
+            if(ok)
+            {
+                title.Clear();
+                body.Clear();
+                contact.Clear();
+            }
+            state.SetResourceReference(TextBlock.TextProperty,ok?"CBSent":"CBNotSent");
+        }
+    }
+}

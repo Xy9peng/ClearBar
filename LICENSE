@@ -1,3 +1,31 @@
+澄栏 ClearBar 非商业使用许可
+Copyright (c) 2026 Xy9peng
+
+适用范围
+本许可适用于自 1.0.20261224.05 起随本许可发布的澄栏新增及修改内容，包括源代码、可执行软件、界面、文档及原创素材，以权利人享有相应权利为限。
+
+非商业许可
+允许个人和组织出于非商业目的免费使用、学习、复制、修改及分发上述内容。分发时须保留版权声明和本许可全文，说明所作修改，不得暗示获得作者背书。
+
+商业授权
+未经著作权人事先书面授权，任何第三方不得将上述内容用于商业目的，包括销售、收费分发、商业捆绑、作为付费产品或服务的一部分，以及为直接或间接商业利益提供运营、部署或定制服务。商业授权请通过 https://github.com/Xy9peng/ClearBar 联系维护者。
+
+既有权利
+已发布旧版本的许可不追溯变更。先前按 MIT 或其他许可单独提供的内容仍按原许可使用。第三方组件及素材遵循各自许可。法律规定的例外不受影响。
+
+免责声明
+本软件按现状提供。在法律允许的范围内，作者不提供明示或默示担保，不对使用本软件导致的损失承担责任。
+
+ClearBar Noncommercial License
+
+This license applies to the new and modified source code, software, user interface, documentation and original assets distributed under it from version 1.0.20261224.05, to the extent owned by the copyright holder.
+You may use, study, copy, modify and redistribute these materials for noncommercial purposes. Retain the copyright notice and this license, identify changes and do not imply endorsement.
+Commercial use requires prior written authorization from the copyright holder. This includes sale, paid distribution, commercial bundling, integration in paid products or services, and deployment or customization for commercial benefit.
+Prior grants and third-party licenses remain in effect. Statutory exceptions are unaffected. The software is supplied as is, without warranty or liability to the extent permitted by law.
+
+以下 MIT 原文仅适用于此前已按该许可提供的部分，不授予新内容 MIT 许可。
+The following notice applies only to previously MIT-licensed portions.
+
 MIT License
 
 Copyright (c) 2026 Xy9peng

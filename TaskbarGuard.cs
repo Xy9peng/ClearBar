@@ -1,3 +1,4 @@
+// 2026/12/24 09:21:44  Xy9peng  先取走保护进程句柄，再通知和等待，避免重入时释放同一实例。
 // 2026/12/23 16:27:55  Xy9peng  恢复外观后再核对用户的自动重启偏好。
 // 2026/12/23 16:19:17  Xy9peng  记录退出原因，核对恢复结果并限制崩溃重启频率。
 // 2026/12/23 14:06:56  Xy9peng  四种外观复用同一退出保护，分段中断也按控制进程编号核对恢复。
@@ -359,24 +360,21 @@ namespace ClearBar
         /// <summary>退出时通知保护进程本轮已经还原，并释放管道与进程句柄。无参数和返回值。</summary>
         internal void CloseMonitor()
         {
-            if(monitor!=null)
+            // 等待期间若再次进入，嵌套调用看不到已交给外层处置的进程。
+            using(var current=System.Threading.Interlocked.Exchange(ref monitor,null))
             {
+                if(current==null) return;
                 try
                 {
-                    if(Alive)
+                    if(WaitForSingleObject(current.SafeHandle,0)==258)
                     {
-                        monitor.StandardInput.WriteLine("restored");
-                        monitor.StandardInput.Close();
-                        monitor.WaitForExit(800);
+                        current.StandardInput.WriteLine("restored");
+                        current.StandardInput.Close();
+                        current.WaitForExit(800);
                     }
                 }
                 catch(IOException){ }
                 catch(InvalidOperationException){ }
-                finally
-                {
-                    monitor.Dispose();
-                    monitor=null;
-                }
             }
         }
     }

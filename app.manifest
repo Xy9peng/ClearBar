@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- 2026/12/24 10:17:42  Xy9peng  标识本地六模式候选版。 -->
 <!-- 2026/12/23 16:41:53  Xy9peng  同步第二版数字构建号。 -->
 <!-- 2026/12/23 17:57:18  Xy9peng  同步本机候选构建号。 -->
 <!-- 2026/12/23 14:59:28  Xy9peng  同步首发数字构建号。 -->
@@ -9,7 +10,7 @@
 <!-- 2026/12/23 10:16:45  Xy9peng  实景试色开发版。 -->
 <!-- 2026/12/23 09:24:08  Xy9peng  同步澄栏版本号。 -->
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity version="1.0.4.0" name="Xy9peng.ClearBar" type="win32" processorArchitecture="amd64"/>
+  <assemblyIdentity version="1.0.5.0" name="Xy9peng.ClearBar" type="win32" processorArchitecture="amd64"/>
   <!-- 2026/12/23 12:18:51  Xy9peng  与测试机及 MSIX 最高验证版本一致，允许桌面原生 XAML 测试。 -->
   <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
     <application>

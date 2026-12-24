@@ -1,3 +1,5 @@
+// 2026/12/24 10:08:00  Xy9peng  验证六模式布局、偏好兼容和可选收件服务。
+// 2026/12/24 09:24:02  Xy9peng  回归保护进程重复释放、登录任务注册失败和多语言提示布局。
 // 2026/12/23 17:57:18  Xy9peng  核对程序资源、语言、动画边界和发布通知。
 // 2026/12/23 16:41:53  Xy9peng  同步 1.0.20261223.02 产品版本及数字构建号。
 // 2026/12/23 16:27:55  Xy9peng  验证新旧偏好和自动重启开关互不影响。
@@ -18,6 +20,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Windows;
 using ClearBar;
+using Key=System.Windows.Input.Key;
 #if NATIVE_XAML
 using NativeBrush=Windows.UI.Xaml.Media.SolidColorBrush;
 using NativeRectangle=Windows.UI.Xaml.Shapes.Rectangle;
@@ -636,6 +639,12 @@ class Tests
             var combo=(FrameworkElement)panel.FindName("Language");
             var news=(FrameworkElement)panel.FindName("News");
             complete&=combo.TranslatePoint(new Point(combo.ActualWidth,0),panel).X<=news.TranslatePoint(new Point(),panel).X;
+            ((FrameworkElement)panel.FindName("HomePage")).Visibility=Visibility.Collapsed;
+            ((FrameworkElement)panel.FindName("ConsolePage")).Visibility=Visibility.Visible;
+            ((FrameworkElement)panel.FindName("Themes")).Visibility=Visibility.Visible;
+            panel.Measure(new Size(464,double.PositiveInfinity));
+            panel.Arrange(new Rect(panel.DesiredSize));
+            panel.UpdateLayout();
             var nativeLabel=(FrameworkElement)panel.FindName("NativeLabel");
             var login=(FrameworkElement)panel.FindName("LoginLabel");
             var quick=(FrameworkElement)panel.FindName("QuickLogin");
@@ -647,6 +656,24 @@ class Tests
             panel.UpdateLayout();
             complete&=nativeLabel.TranslatePoint(new Point(nativeLabel.ActualWidth,0),panel).X<=renderer.TranslatePoint(new Point(),panel).X;
             Assert(complete && right<=left && panel.DesiredSize.Height<=820,"UI "+Locale.Codes[index]+" height="+panel.DesiredSize.Height+" margin="+(left-right));
+            // 同时展开媒体选项和登录错误，防止错误码或底部操作被裁切。
+            var feedback=(FrameworkElement)panel.FindName("LoginFeedback");
+            var notice=(System.Windows.Controls.TextBlock)panel.FindName("LoginNotice");
+            var code=(System.Windows.Controls.TextBlock)panel.FindName("LoginCode");
+            bool fits=feedback.Visibility==Visibility.Collapsed;
+            feedback.Visibility=Visibility.Visible;
+            code.Text="0x80004005";
+            foreach(string key in new[]{"QuickKept","QuickOff","LoginUnchanged","LoginUnknown"})
+            {
+                notice.SetResourceReference(System.Windows.Controls.TextBlock.TextProperty,"CB"+key);
+                panel.Measure(new Size(464,double.PositiveInfinity));
+                panel.Arrange(new Rect(panel.DesiredSize));
+                panel.UpdateLayout();
+                fits&=notice.Text==Locale.Text(key) && code.ActualWidth>0 && notice.ActualHeight>0 &&
+                    notice.TranslatePoint(new Point(notice.ActualWidth,0),panel).X<=code.TranslatePoint(new Point(),panel).X &&
+                    panel.DesiredSize.Height<=820;
+            }
+            Assert(fits,"login message layout "+Locale.Codes[index]+" height="+panel.DesiredSize.Height);
         }
         Assert(Locale.Detect("zh-MO")==2 && Locale.Detect("zh-Hant")==1 && Locale.Detect("fr-FR")==4,"locale fallback");
     }
@@ -731,13 +758,102 @@ class Tests
         }
     }
 
+    /// <summary>验证独立图片设置、按键超时与重置、公告去重、邮件编码和桌面短片的时限。仅使用内存或本次临时图片，无参数及返回值。</summary>
+    static void CheckExpansion()
+    {
+        Engine.Decode(new[]{"55","60","4","1","en-US","movie.gif","81","73","0"});
+        Assert(!Engine.Notices && !Engine.SplitGlass && Engine.Tint==Engine.DefaultTint,"no unexpected upgrade opt-ins");
+        Engine.PicturePath="photo.png";
+        Engine.PictureScale=35;
+        Engine.PicturePosition=91;
+        Engine.Tint=0xEB6B26;
+        Engine.SplitGlass=Engine.Notices=true;
+        Engine.Unlocked=3;
+        Engine.Theme=1;
+        var saved=Engine.Encode(Engine.Picture,true);
+        Assert(Engine.Decode(saved)==5 && Engine.CurrentPath=="photo.png" && Engine.CurrentPosition==91 &&
+            Engine.CurrentScale==35 && Engine.Scale==73 && Engine.Position==81 && Engine.MediaPath=="movie.gif","separate image and movie profiles");
+        Assert(Engine.SplitGlass && Engine.Notices && !Engine.Notifications && Engine.Theme==1 && Engine.Unlocked==3,"independent preferences");
+        Assert(Engine.ColorValue(1)==0x66266BEB && Engine.ColorValue(5)==Engine.ColorValue(2),"RGB tint and image backing");
+        saved[13]="bad";
+        saved[17]="7";
+        Engine.Decode(saved);
+        Assert(Engine.Tint==Engine.DefaultTint && Engine.Theme==0,"malformed theme or tint");
+        Assert(!Motion.Local(@"C:\demo.mp4",true) && !Motion.Local(@"\\server\test.jpg",true) &&
+            !Motion.Local(@"C:\demo.png") && !Motion.Local(@"C:\demo.exe:photo.bmp",true),"media filters and network rejection");
+        string file=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".png");
+        try
+        {
+            using(var image=new System.Drawing.Bitmap(1920,1080))
+            {
+                image.SetPixel(0,0,System.Drawing.Color.Teal);
+                image.Save(file,System.Drawing.Imaging.ImageFormat.Png);
+            }
+            var still=Motion.LoadStill(file);
+            File.Delete(file);
+            Assert(still.IsFrozen && still.PixelHeight==256 && still.PixelWidth<=456,"static decode bounded and file unlocked");
+        }
+        finally {if(File.Exists(file)){File.Delete(file);}}
+        var seq=new Sequence();
+        long now=0;
+        int signal=0,feedback=0;
+        foreach(var key in new[]{Key.Up,Key.Up,Key.Down,Key.Down,Key.Left,Key.Right,Key.Left,Key.Right,Key.B,Key.A,Key.B,Key.A,Key.Return})
+        {
+            signal=seq.Push(key,now+=10000);
+            if(signal<0){feedback++;}
+        }
+        Assert(signal==1 && feedback==12,"star unlock and inclusive ten-second intervals");
+        seq.Push(Key.Up,now);
+        Assert(seq.Push(Key.X,now)==0 && seq.Push(Key.Down,now)==0,"wrong key clears progress");
+        seq.Push(Key.H,now);
+        foreach(var key in new[]{Key.J,Key.J,Key.S,Key.D,Key.K,Key.L}){signal=seq.Push(key,now+=10001);}
+        Assert(signal==0,"timeout prevents partial activation");
+        feedback=0;
+        foreach(var key in new[]{Key.H,Key.J,Key.J,Key.S,Key.D,Key.K,Key.L})
+        {
+            signal=seq.Push(key,now+=100);
+            if(signal!=0){feedback++;}
+        }
+        Assert(signal==2 && feedback==1 && NightArt.Length<10,"Christmas only signals on completion");
+        var notice=new Updates();
+        notice.ReadNotice(System.Text.Encoding.UTF8.GetBytes("Hello\n公告"));
+        string first=notice.Id;
+        notice.ReadNotice(System.Text.Encoding.UTF8.GetBytes(" Hello\r\n公告  "));
+        Assert(!notice.Unseen("",first) && notice.Notice=="Hello\n公告","phone editing dedupe");
+        notice.ReadNotice(System.Text.Encoding.UTF8.GetBytes("New"));
+        Assert(notice.Unseen("",first),"announcement independent of release");
+        notice.ReadNotice(new byte[0]);
+        Assert(notice.Id=="" && !notice.Unseen("",first),"withdraw notice silently");
+        bool rejected=false;
+        try {notice.ReadNotice(new byte[4097]);}catch(InvalidDataException){rejected=true;}
+        Assert(rejected,"oversized bulletin rejected");
+        for(int index=0;index<4;index++)
+        {
+            var form=Feedback.Encode(index,"A&B","测试\n• +","","1.0.20261224.05");
+            Assert(form.StartsWith("kind="+index+"&title=A%26B") && form.Contains("%0A") &&
+                !form.Contains("Users") && !form.Contains("Gmail"),"private feedback category "+index);
+        }
+        Assert(Feedback.Encode(4,"title","body","","1")==null && Feedback.Encode(0,"a\nb","x","","1")==null &&
+            Feedback.Encode(0,"title","x","bad","1")==null && Feedback.Encode(0," ","x","","1")==null,
+            "reject invalid categories, headers, contacts and empty title");
+        foreach(double second in new[]{0.0,1.5,4.2,7.7,9.3})
+        {
+            var art=new NightArt(2,true,false){Time=second};
+            art.Measure(new Size(800,450));
+            art.Arrange(new Rect(0,0,800,450));
+            var bitmap=new System.Windows.Media.Imaging.RenderTargetBitmap(800,450,96,96,System.Windows.Media.PixelFormats.Pbgra32);
+            bitmap.Render(art);
+            Assert(!art.IsHitTestVisible && bitmap.PixelWidth==800,"transparent holiday frame "+second);
+        }
+    }
+
     static void CheckNative()
     {
         Engine.Decode(new[]{"98","76","1","0","de-DE","saved.gif","25","55","0"});
         Assert(!Engine.NativePreferred,"legacy profile stays on compositor");
         Engine.NativePreferred=true;
         var settings=Engine.Encode(1,false);
-        Assert(settings.Length==10 && Engine.Decode(settings)==1 && Engine.NativePreferred && !Engine.RestartOnCrash &&
+        Assert(settings.Length==18 && Engine.Decode(settings)==1 && Engine.NativePreferred && !Engine.RestartOnCrash &&
             Engine.MediaPath=="saved.gif" && Engine.BarTransparency==76 && !Engine.Notifications,"renderer preference round trip");
         settings[9]="true";
         Engine.Decode(settings);
@@ -812,10 +928,33 @@ class Tests
     }
 #endif
 
+    /// <summary>在释放回调中再次请求关闭，检查同一句柄只处置一次。无参数、无返回值，不启动真实进程。</summary>
+    static void CheckRepeatedClose()
+    {
+        var guard=new TaskbarGuard();
+        var process=new System.Diagnostics.Process();
+        var field=typeof(TaskbarGuard).GetField("monitor",BindingFlags.NonPublic|BindingFlags.Instance);
+        field.SetValue(guard,process);
+        int disposed=0;
+        bool detached=false;
+        process.Disposed+=delegate
+        {
+            detached=field.GetValue(guard)==null;
+            if(++disposed==1)
+            {
+                guard.CloseMonitor();
+            }
+        };
+        guard.CloseMonitor();
+        guard.CloseMonitor();
+        Assert(detached && disposed==1 && !guard.Alive,"reentrant monitor cleanup owns a single handle");
+    }
+
     // All writes in the ordinary login tests go to these in-memory fields.
     sealed class FakeLogin : LoginStartup
     {
         internal string Run;
+        internal Exception CreateError;
         internal bool Registered,FailWrite,FailDelete,FailCreate,Unavailable;
         internal int Writes;
         internal override string ReadRun(){return Run;}
@@ -832,6 +971,10 @@ class Tests
         }
         internal override void CreateTask()
         {
+            if(CreateError!=null)
+            {
+                throw CreateError;
+            }
             if(FailCreate || Registered) throw new InvalidOperationException();
             Writes++;
             Registered=true;
@@ -858,6 +1001,28 @@ class Tests
         Assert(desktop.WaitForDesktop(9200) && !desktop.WaitForDesktop(10000),"bound cold login polling");
         desktop.XamlCount=2;
         Assert(!desktop.WaitForDesktop(220) && desktop.Writes==0,"early desktop ready without accent writes");
+        // 复现系统返回 E_FAIL 的两个入口。回读必须反映真实状态，不能擅自打开普通自启。
+        foreach(string entry in new[]{LoginStartup.Command,null})
+        {
+            var broken=new FakeLogin{Run=entry,CreateError=new COMException("test",unchecked((int)0x80004005))};
+            broken.Read();
+            int errors=0;
+            for(int attempt=0;attempt<2;attempt++)
+            {
+                try { broken.Change(LoginMode.Quick,false); }
+                catch(COMException ex)
+                {
+                    if(ex.HResult==unchecked((int)0x80004005)) errors++;
+                }
+                broken.Read();
+            }
+            Assert(errors==2 && broken.Writes==0 && broken.Run==entry && !broken.Registered &&
+                broken.ChangeErrorKey(LoginMode.Quick)==(entry==null?"QuickOff":"QuickKept"),
+                "repeat scheduler E_FAIL preserves "+broken.Mode);
+            broken.Unavailable=true;
+            broken.Read();
+            Assert(broken.ChangeErrorKey(LoginMode.Quick)=="LoginUnknown","no false confirmation after unreadable scheduler");
+        }
         var login=new FakeLogin{Run=LoginStartup.Command};
         login.Read();
         Assert(login.Writes==0 && login.Mode==LoginMode.Normal,"reading settings preserves existing startup");
@@ -988,6 +1153,8 @@ class Tests
         Assert(!TaskbarGuard.ShouldRestart(TaskbarGuard.CrashExit,true,TimeSpan.FromSeconds(299),false),"crash loop blocked");
         Assert(TaskbarGuard.ShouldRestart(TaskbarGuard.CrashExit,true,TimeSpan.FromMinutes(5),false),"stable instance can recover again");
         CheckNewOptions();
+        CheckExpansion();
+        CheckRepeatedClose();
         CheckLogin();
         CheckNative();
         CheckLanguages();
@@ -1015,13 +1182,13 @@ class Tests
         var resources=app.GetManifestResourceNames();
         Assert(Array.IndexOf(resources,"Panel.xaml")>=0 && Array.IndexOf(resources,"Languages.gz")>=0,"panel and compressed languages embedded");
 #if TASKBAR_XAML
-        Assert(resources.Length==3 && Array.IndexOf(resources,"ClearBar.Xaml.dll")>=0,"fixed XAML extension embedded");
+        Assert((resources.Length==3 || (resources.Length==4 && Array.IndexOf(resources,"Feedback.url")>=0)) && Array.IndexOf(resources,"ClearBar.Xaml.dll")>=0,"fixed XAML extension embedded");
 #else
-        Assert(resources.Length==2 && !NativeTransport.Included,"no native component in composite-only builds");
+        Assert((resources.Length==2 || (resources.Length==3 && Array.IndexOf(resources,"Feedback.url")>=0)) && !NativeTransport.Included,"no native component in composite-only builds");
 #endif
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.0.4.0","candidate version");
-        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261224.04","release product version");
+        Assert(app.GetName().Version.ToString()=="1.0.5.0","candidate version");
+        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261224.05","release product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||

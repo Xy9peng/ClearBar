@@ -20,6 +20,8 @@ jobs:
       # 沿用本地构建与常规测试。真实双屏和交互式 XAML 测试由本机单独验证。
       - name: Build ClearBar and run tests
         shell: pwsh
+        env:
+          CLEARBAR_FEEDBACK_URL: ${{ vars.CLEARBAR_FEEDBACK_URL }}
         run: .\build.ps1 -CandidateOnly
 
       - name: Build the unsigned installer

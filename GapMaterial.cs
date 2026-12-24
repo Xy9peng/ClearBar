@@ -1,3 +1,4 @@
+// 2026/12/24 10:08:00  Xy9peng  保留自绘窗口的两端磨砂、中央透明，原生透明模式下复用相同材质。
 // 2026/12/23 17:57:18  Xy9peng  动画沿用深色背景的窗口定位和原生前景检查，退出及时释放解码器。
 // 2026/12/23 14:08:34  Xy9peng  复用两屏的材质目标和色刷，隐藏时解除背景采样，避免每次切换重建合成器。
 // 2026/12/23 12:50:48  Xy9peng  整条材质放在真实前景后面，保持两屏共享底色。
@@ -53,11 +54,41 @@ namespace ClearBar
         [DllImport("user32.dll")]
         static extern IntPtr GetWindow(IntPtr window,uint direction);
 
+        [DllImport("user32.dll")]
+        static extern int SetWindowRgn(IntPtr window,IntPtr region,bool redraw);
+        [DllImport("gdi32.dll")]
+        static extern bool DeleteObject(IntPtr region);
+
         sealed class Surface : NativeWindow,IDisposable
         {
             DesktopWindowTarget target;
             SpriteVisual root,tint;
             CompositionBackdropBrush blur;
+            int left=-1,right,span,depth;
+
+            /// <summary>按 layout 只裁剪自有磨砂窗口，空值恢复整条。返回区域设置结果，不裁剪系统输入窗口。</summary>
+            internal bool Clip(Segments.Layout layout)
+            {
+                if(layout==null)
+                {
+                    if(left>=0 && SetWindowRgn(Handle,IntPtr.Zero,true)==0){return false;}
+                    left=-1;
+                    return true;
+                }
+                if(left==layout.Start && right==layout.End && span==layout.Width && depth==layout.Height){return true;}
+                IntPtr region=layout.Region(true);
+                if(region==IntPtr.Zero){return false;}
+                if(SetWindowRgn(Handle,region,true)==0)
+                {
+                    DeleteObject(region);
+                    return false;
+                }
+                left=layout.Start;
+                right=layout.End;
+                span=layout.Width;
+                depth=layout.Height;
+                return true;
+            }
 
             /// <summary>在本进程创建不激活的材质窗口。owner 提供共享画刷和合成器，w 和 h 是物理像素尺寸。无返回值。</summary>
             internal void Create(GapMaterial owner,int w,int h)
@@ -237,10 +268,35 @@ namespace ClearBar
             }
         }
 
+        internal IReadOnlyDictionary<IntPtr,Segments.Layout> SplitAreas {get;set;}
+
+        /// <summary>在原生透明背景后放置 style 的自有材质，返回是否成功。保留系统图标和点击范围。</summary>
+        internal bool BehindNative(int style)
+        {
+            var areas=new Dictionary<IntPtr,Segments.Layout>();
+            IntPtr previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
+            if(previous==IntPtr.Zero){return false;}
+            try
+            {
+                foreach(var bar in probe.Read())
+                {
+                    Bounds box;
+                    if(!GetWindowRect(bar,out box)){return false;}
+                    int width=box.Right-box.Left;
+                    areas[bar]=new Segments.Layout{Width=width,End=width,Height=box.Bottom-box.Top,
+                        Owner=probe.Owner(bar),Content=probe.Content(bar)};
+                }
+                return areas.Count>0 && Update(areas,style);
+            }
+            finally {SetThreadDpiAwarenessContext(previous);}
+        }
+
         /// <summary>按 layouts 和 style 更新材质，返回是否成功。预备参数 warm 只允许创建隐藏目标，失败清除自有材质。</summary>
         internal bool Update(IReadOnlyDictionary<IntPtr,Segments.Layout> layouts,int style,bool warm=false)
         {
-            if(!warm && style!=1 && style!=2 && style!=Engine.Motion)
+            bool split=style==Engine.Split;
+            if(split){style=1;}
+            if(!warm && style!=1 && style!=2 && !Engine.IsMedia(style))
             {
                 Hide();
                 return true;
@@ -260,7 +316,7 @@ namespace ClearBar
             bool success=false;
             try
             {
-                if(style==Engine.Motion)
+                if(Engine.IsMedia(style))
                 {
                     if(motion==null)
                     {
@@ -301,7 +357,7 @@ namespace ClearBar
                         return false;
                     }
                     int x=box.Left+gap.Start,y=box.Top,w=gap.End-gap.Start,h=gap.Height;
-                    if(style==Engine.Motion)
+                    if(Engine.IsMedia(style))
                     {
                         if(!motion.Place(bar,gap.Front==IntPtr.Zero?bar:gap.Front,x,y,w,h))
                         {
@@ -321,12 +377,16 @@ namespace ClearBar
                     {
                         surface.SetMode(compositor,style);
                     }
+                    Segments.Layout clip=null;
+                    if(split && (SplitAreas==null || !SplitAreas.TryGetValue(bar,out clip) || clip==null ||
+                        clip.Width!=gap.Width || clip.Height!=gap.Height)){return false;}
+                    if(!surface.Clip(clip)){return false;}
                     if(!warm && !surface.Place(gap.Front==IntPtr.Zero?bar:gap.Front,x,y,w,h))
                     {
                         return false;
                     }
                 }
-                current=style==Engine.Motion?0:style;
+                current=Engine.IsMedia(style)?0:style;
                 success=true;
                 return true;
             }
