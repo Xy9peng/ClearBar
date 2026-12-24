@@ -671,18 +671,19 @@
                         <TextBlock x:Name="NewsVersion" Foreground="#406586" FontSize="12" Margin="0,3,0,0" TextWrapping="Wrap"/>
                     </StackPanel>
                 </DockPanel>
+                <!-- 2026/12/24 15:10:09  Xy9peng  两段正文各按完整行滚动，给长译文和下载进度保留空间。 -->
                 <Border CornerRadius="15" x:Name="ReleaseBody" Visibility="Collapsed" Background="#CBFFFFFF" Padding="13" Margin="0,12,0,0">
                     <StackPanel>
                         <TextBlock Text="{DynamicResource CBChanges}" FontWeight="DemiBold" Foreground="#0665B2" Margin="0,0,0,6"/>
-                        <ScrollViewer x:Name="NotesScroll" MaxHeight="142" VerticalScrollBarVisibility="Auto">
+                        <ScrollViewer x:Name="NotesScroll" MaxHeight="120" VerticalScrollBarVisibility="Auto">
                             <TextBlock x:Name="ReleaseNotes" TextWrapping="Wrap" LineHeight="20" FontSize="13"/>
                         </ScrollViewer>
                     </StackPanel>
                 </Border>
-                <Border CornerRadius="15" x:Name="NewsBody" Background="#BEFFFFFF" Padding="13" Margin="0,17,0,0">
+                <Border CornerRadius="15" x:Name="NewsBody" Background="#BEFFFFFF" Padding="13" Margin="0,12,0,0">
                     <StackPanel>
                         <TextBlock x:Name="NoticeTitle" Text="{DynamicResource CBNotice}" FontWeight="DemiBold" Foreground="#0665B2" Visibility="Collapsed" Margin="0,0,0,6"/>
-                        <ScrollViewer x:Name="NoticeScroll" MaxHeight="108" VerticalScrollBarVisibility="Auto">
+                        <ScrollViewer x:Name="NoticeScroll" MaxHeight="100" VerticalScrollBarVisibility="Auto">
                             <TextBlock x:Name="NewsSummary" TextWrapping="Wrap" LineHeight="20" FontSize="13"/>
                         </ScrollViewer>
                     </StackPanel>
