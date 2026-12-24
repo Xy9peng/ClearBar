@@ -1,0 +1,91 @@
+<!-- 2026/12/24 13:13:01  Xy9peng  ClearBar · Deutsch · README -->
+<div align="center">
+
+<img src="../../docs/media/logo.png" width="104" height="104" alt="ClearBar">
+
+# ClearBar
+
+**Gestalte die Taskleiste von Windows 11 mit Transparenz, Milchglas, Fotos oder Animationen.**
+
+<a name="languages"></a>
+<p align="center">
+  <a href="../../README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="zh-CN/dark.svg"><img src="zh-CN/light.svg" height="32" alt="简体中文"></picture></a>
+  <a href="zh-TW.md"><picture><source media="(prefers-color-scheme: dark)" srcset="zh-TW/dark.svg"><img src="zh-TW/light.svg" height="32" alt="繁體中文（台灣）"></picture></a>
+  <a href="zh-HK.md"><picture><source media="(prefers-color-scheme: dark)" srcset="zh-HK/dark.svg"><img src="zh-HK/light.svg" height="32" alt="繁體中文（香港）"></picture></a>
+  <a href="yue-HK.md"><picture><source media="(prefers-color-scheme: dark)" srcset="yue-HK/dark.svg"><img src="yue-HK/light.svg" height="32" alt="粵語"></picture></a>
+  <a href="en-US.md"><picture><source media="(prefers-color-scheme: dark)" srcset="en-US/dark.svg"><img src="en-US/light.svg" height="32" alt="English (US)"></picture></a>
+  <a href="en-GB.md"><picture><source media="(prefers-color-scheme: dark)" srcset="en-GB/dark.svg"><img src="en-GB/light.svg" height="32" alt="English (UK)"></picture></a>
+  <br>
+  <a href="ja-JP.md"><picture><source media="(prefers-color-scheme: dark)" srcset="ja-JP/dark.svg"><img src="ja-JP/light.svg" height="32" alt="日本語"></picture></a>
+  <a href="ko-KR.md"><picture><source media="(prefers-color-scheme: dark)" srcset="ko-KR/dark.svg"><img src="ko-KR/light.svg" height="32" alt="한국어"></picture></a>
+  <a href="ru-RU.md"><picture><source media="(prefers-color-scheme: dark)" srcset="ru-RU/dark.svg"><img src="ru-RU/light.svg" height="32" alt="Русский"></picture></a>
+  <a href="#languages"><img src="de-DE/active.svg" height="32" alt="Deutsch"></a>
+  <a href="vi-VN.md"><picture><source media="(prefers-color-scheme: dark)" srcset="vi-VN/dark.svg"><img src="vi-VN/light.svg" height="32" alt="Tiếng Việt"></picture></a>
+  <a href="pl-PL.md"><picture><source media="(prefers-color-scheme: dark)" srcset="pl-PL/dark.svg"><img src="pl-PL/light.svg" height="32" alt="Polski"></picture></a>
+</p>
+
+[![Version](https://img.shields.io/github/v/release/Xy9peng/ClearBar?label=Version&color=087E91)](https://github.com/Xy9peng/ClearBar/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Xy9peng/ClearBar/total?label=Downloads&color=23956D)](https://github.com/Xy9peng/ClearBar/releases)
+[![Windows 11 x64](https://img.shields.io/badge/Plattform-Windows%2011%20x64-0078D4)](#download)
+[![Eigene Lizenz · Nicht kommerziell + NO CLAUDE](https://img.shields.io/badge/Eigene%20Lizenz-Nicht%20kommerziell%20%2B%20NO%20CLAUDE-6659A8)](../../LICENSE)
+
+[**Herunterladen**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[Sechs Modi](#effects)　·　[Build und Datenschutz](../../docs/DESKTOP.md)　·　[Problem melden](https://github.com/Xy9peng/ClearBar/issues)
+
+<br>
+
+<img src="de-DE/panel.png" width="46%" alt="Hauptfenster · Acryl">　<img src="de-DE/console.png" width="41%" alt="Einstellungen · Deutsch">
+
+</div>
+
+## ✨ Funktionen
+
+- **Transparenz und Unschärfe** · Je nach Modus verwendet ClearBar natives XAML oder Echtzeitkomposition. Beim Beenden stellt ClearBar das ursprüngliche Aussehen der Taskleiste wieder her.
+- **Mehrere Bildschirme** · Die Darstellung passt sich an die Taskleiste jedes Bildschirms an. Skalierung und horizontale Position werden für Bilder und Animationen getrennt gespeichert.
+- **12 Sprachen** · Öffne **Einstellungen** und wähle im Menü links von **Updates suchen** deine Sprache. Hier kannst du auch die Fenstertransparenz, den Start bei der Anmeldung und den Neustart nach einem Absturz einstellen.
+- **Updates und Mitteilungen** · Beide Benachrichtigungen lassen sich einzeln ein- und ausschalten. Installiere Updates direkt in der App oder lade sie von GitHub herunter.
+
+<a name="download"></a>
+
+## 📦 Download und Installation
+
+Lade unter [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) die Installationsdatei mit der Endung `win-x64-Setup.exe` herunter. Sie ist für **Windows 11 x64** vorgesehen und derzeit nicht signiert.
+
+Wenn du das Fenster schließt, läuft ClearBar im Infobereich weiter. Wähle vor einem manuellen Update im Kontextmenü des Symbols **Beenden · ClearBar**.
+
+<a name="effects"></a>
+
+## 🎬 Aufnahmen der Taskleiste
+
+Die Aufnahmen zeigen die Taskleiste des Hauptbildschirms für jeweils 4 Sekunden bei 60 Bildern pro Sekunde. Die ersten vier stammen aus `.06`, die letzten beiden aus `.05`. Klicke für die Originalgröße auf eine Aufnahme.
+
+**Transparent** · Fenster oder Hintergrundbild bleiben hinter der Taskleiste sichtbar.
+
+![Aufnahmen der Taskleiste · Transparent](../../docs/media/clear.png)
+
+**Acryl** · Wähle die Farbe des Milchglases und passe die Transparenz mit dem Regler an.
+
+![Aufnahmen der Taskleiste · Acryl](../../docs/media/acrylic.png)
+
+**Dunkel** · Der dunkelblaue Hintergrund hebt helle Symbole und die Uhr hervor.
+
+![Aufnahmen der Taskleiste · Dunkel](../../docs/media/dark.png)
+
+**Geteilt** · Die Mitte bleibt transparent. An beiden Enden kannst du den Systemhintergrund oder Acryl wählen.
+
+![Aufnahmen der Taskleiste · Geteilt](../../docs/media/split.png)
+
+**Animiert** · Spiele lokale GIFs oder Videos im Format MP4, M4V oder WMV ohne Ton ab.
+
+![Aufnahmen der Taskleiste · Animiert](../../docs/media/motion.png)
+
+**Bild** · Lade eine PNG-, JPEG- oder BMP-Datei, skaliere sie proportional und verschiebe sie nach links oder rechts.
+
+![Aufnahmen der Taskleiste · Bild](../../docs/media/picture.png)
+
+<div align="center">
+
+[Anleitung zur Veröffentlichung](../../docs/RELEASING.md)　·　[Versionsverlauf](https://github.com/Xy9peng/ClearBar/releases)　·　[Sicherheitsrichtlinie](../../SECURITY.md#english)　·　[Kontakt](https://github.com/Xy9peng)
+
+<sub>ClearBar · © 2026 Xy9peng</sub>
+
+</div>

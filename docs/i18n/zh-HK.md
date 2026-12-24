@@ -1,0 +1,91 @@
+<!-- 2026/12/24 13:13:01  Xy9peng  ClearBar · 繁體中文（香港） · README -->
+<div align="center">
+
+<img src="../../docs/media/logo.png" width="104" height="104" alt="ClearBar">
+
+# 澄欄 ClearBar
+
+**自訂 Windows 11 工作列，選用透明或磨砂效果，亦可顯示相片和動畫。**
+
+<a name="languages"></a>
+<p align="center">
+  <a href="../../README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="zh-CN/dark.svg"><img src="zh-CN/light.svg" height="32" alt="简体中文"></picture></a>
+  <a href="zh-TW.md"><picture><source media="(prefers-color-scheme: dark)" srcset="zh-TW/dark.svg"><img src="zh-TW/light.svg" height="32" alt="繁體中文（台灣）"></picture></a>
+  <a href="#languages"><img src="zh-HK/active.svg" height="32" alt="繁體中文（香港）"></a>
+  <a href="yue-HK.md"><picture><source media="(prefers-color-scheme: dark)" srcset="yue-HK/dark.svg"><img src="yue-HK/light.svg" height="32" alt="粵語"></picture></a>
+  <a href="en-US.md"><picture><source media="(prefers-color-scheme: dark)" srcset="en-US/dark.svg"><img src="en-US/light.svg" height="32" alt="English (US)"></picture></a>
+  <a href="en-GB.md"><picture><source media="(prefers-color-scheme: dark)" srcset="en-GB/dark.svg"><img src="en-GB/light.svg" height="32" alt="English (UK)"></picture></a>
+  <br>
+  <a href="ja-JP.md"><picture><source media="(prefers-color-scheme: dark)" srcset="ja-JP/dark.svg"><img src="ja-JP/light.svg" height="32" alt="日本語"></picture></a>
+  <a href="ko-KR.md"><picture><source media="(prefers-color-scheme: dark)" srcset="ko-KR/dark.svg"><img src="ko-KR/light.svg" height="32" alt="한국어"></picture></a>
+  <a href="ru-RU.md"><picture><source media="(prefers-color-scheme: dark)" srcset="ru-RU/dark.svg"><img src="ru-RU/light.svg" height="32" alt="Русский"></picture></a>
+  <a href="de-DE.md"><picture><source media="(prefers-color-scheme: dark)" srcset="de-DE/dark.svg"><img src="de-DE/light.svg" height="32" alt="Deutsch"></picture></a>
+  <a href="vi-VN.md"><picture><source media="(prefers-color-scheme: dark)" srcset="vi-VN/dark.svg"><img src="vi-VN/light.svg" height="32" alt="Tiếng Việt"></picture></a>
+  <a href="pl-PL.md"><picture><source media="(prefers-color-scheme: dark)" srcset="pl-PL/dark.svg"><img src="pl-PL/light.svg" height="32" alt="Polski"></picture></a>
+</p>
+
+[![最新版本](https://img.shields.io/github/v/release/Xy9peng/ClearBar?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=087E91)](https://github.com/Xy9peng/ClearBar/releases/latest)
+[![下載次數](https://img.shields.io/github/downloads/Xy9peng/ClearBar/total?label=%E4%B8%8B%E8%BC%89%E6%AC%A1%E6%95%B8&color=23956D)](https://github.com/Xy9peng/ClearBar/releases)
+[![Windows 11 x64](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%2011%20x64-0078D4)](#download)
+[![自訂授權 · 非商業用途 + NO CLAUDE](https://img.shields.io/badge/%E8%87%AA%E8%A8%82%E6%8E%88%E6%AC%8A-%E9%9D%9E%E5%95%86%E6%A5%AD%E7%94%A8%E9%80%94%20%2B%20NO%20CLAUDE-6659A8)](../../LICENSE)
+
+[**下載最新版本**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[六種效果](#effects)　·　[建置與私隱](../../docs/DESKTOP.md)　·　[報告問題](https://github.com/Xy9peng/ClearBar/issues)
+
+<br>
+
+<img src="zh-HK/panel.png" width="46%" alt="主面板 · 磨砂">　<img src="zh-HK/console.png" width="41%" alt="控制台 · 繁體中文（香港）">
+
+</div>
+
+## ✨ 主要功能
+
+- **透明及磨砂**　視乎模式使用原生 XAML 或即時合成。退出澄欄後，工作列會回復系統外觀。
+- **多個螢幕**　畫面會配合各個螢幕的工作列尺寸。圖片和動畫可分別儲存縮放比例及水平位置。
+- **介面語言**　開啟「控制台」，在「檢查更新」左邊的下拉式選單切換 12 種語言。亦可在此設定面板透明度、登入時啟動及程式崩潰後自動重啟。
+- **更新及公告**　兩類通知可獨立開關。如有新版本，可在程式內更新或前往 GitHub 手動下載。
+
+<a name="download"></a>
+
+## 📦 下載及安裝
+
+在 [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) 下載檔名以 `win-x64-Setup.exe` 結尾的安裝程式，適用於 **Windows 11 x64**。目前尚未加上數碼簽署。
+
+關閉面板後，澄欄會留在通知區運行。手動更新前，請先在通知區選單選擇「退出 · ClearBar」。
+
+<a name="effects"></a>
+
+## 🎬 工作列示範
+
+以下錄影取自主螢幕的工作列，每段 4 秒，每秒 60 格。首四段使用 `.06`，動畫和圖片使用 `.05`。按一下即可查看原來大小。
+
+**全透明**　顯示工作列背後的視窗或桌布。
+
+![工作列示範 · 全透明](../../docs/media/clear.png)
+
+**磨砂**　自選磨砂底色，拖動滑桿調校透明度。
+
+![工作列示範 · 磨砂](../../docs/media/acrylic.png)
+
+**深色**　深藍色背景令淺色圖示和時鐘更清晰。
+
+![工作列示範 · 深色](../../docs/media/dark.png)
+
+**分段透明**　中間透明，兩端可保留系統背景或改用磨砂效果。
+
+![工作列示範 · 分段透明](../../docs/media/split.png)
+
+**動畫**　播放本機 GIF 或靜音影片，支援 MP4、M4V 及 WMV。
+
+![工作列示範 · 動畫](../../docs/media/motion.png)
+
+**圖片**　匯入 PNG、JPEG 或 BMP，按比例縮放並左右移動。
+
+![工作列示範 · 圖片](../../docs/media/picture.png)
+
+<div align="center">
+
+[公告及發佈指南](../../docs/RELEASING.md)　·　[更新記錄](https://github.com/Xy9peng/ClearBar/releases)　·　[安全政策](../../SECURITY.md)　·　[聯絡維護者](https://github.com/Xy9peng)
+
+<sub>澄欄 ClearBar · © 2026 Xy9peng</sub>
+
+</div>

@@ -1,0 +1,91 @@
+<!-- 2026/12/24 13:13:01  Xy9peng  ClearBar · Polski · README -->
+<div align="center">
+
+<img src="../../docs/media/logo.png" width="104" height="104" alt="ClearBar">
+
+# ClearBar
+
+**Dostosuj pasek zadań Windows 11 za pomocą przezroczystości, matowego szkła, zdjęć lub animacji.**
+
+<a name="languages"></a>
+<p align="center">
+  <a href="../../README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="zh-CN/dark.svg"><img src="zh-CN/light.svg" height="32" alt="简体中文"></picture></a>
+  <a href="zh-TW.md"><picture><source media="(prefers-color-scheme: dark)" srcset="zh-TW/dark.svg"><img src="zh-TW/light.svg" height="32" alt="繁體中文（台灣）"></picture></a>
+  <a href="zh-HK.md"><picture><source media="(prefers-color-scheme: dark)" srcset="zh-HK/dark.svg"><img src="zh-HK/light.svg" height="32" alt="繁體中文（香港）"></picture></a>
+  <a href="yue-HK.md"><picture><source media="(prefers-color-scheme: dark)" srcset="yue-HK/dark.svg"><img src="yue-HK/light.svg" height="32" alt="粵語"></picture></a>
+  <a href="en-US.md"><picture><source media="(prefers-color-scheme: dark)" srcset="en-US/dark.svg"><img src="en-US/light.svg" height="32" alt="English (US)"></picture></a>
+  <a href="en-GB.md"><picture><source media="(prefers-color-scheme: dark)" srcset="en-GB/dark.svg"><img src="en-GB/light.svg" height="32" alt="English (UK)"></picture></a>
+  <br>
+  <a href="ja-JP.md"><picture><source media="(prefers-color-scheme: dark)" srcset="ja-JP/dark.svg"><img src="ja-JP/light.svg" height="32" alt="日本語"></picture></a>
+  <a href="ko-KR.md"><picture><source media="(prefers-color-scheme: dark)" srcset="ko-KR/dark.svg"><img src="ko-KR/light.svg" height="32" alt="한국어"></picture></a>
+  <a href="ru-RU.md"><picture><source media="(prefers-color-scheme: dark)" srcset="ru-RU/dark.svg"><img src="ru-RU/light.svg" height="32" alt="Русский"></picture></a>
+  <a href="de-DE.md"><picture><source media="(prefers-color-scheme: dark)" srcset="de-DE/dark.svg"><img src="de-DE/light.svg" height="32" alt="Deutsch"></picture></a>
+  <a href="vi-VN.md"><picture><source media="(prefers-color-scheme: dark)" srcset="vi-VN/dark.svg"><img src="vi-VN/light.svg" height="32" alt="Tiếng Việt"></picture></a>
+  <a href="#languages"><img src="pl-PL/active.svg" height="32" alt="Polski"></a>
+</p>
+
+[![Wersja](https://img.shields.io/github/v/release/Xy9peng/ClearBar?label=Wersja&color=087E91)](https://github.com/Xy9peng/ClearBar/releases/latest)
+[![Pobrania](https://img.shields.io/github/downloads/Xy9peng/ClearBar/total?label=Pobrania&color=23956D)](https://github.com/Xy9peng/ClearBar/releases)
+[![Windows 11 x64](https://img.shields.io/badge/Platforma-Windows%2011%20x64-0078D4)](#download)
+[![Licencja własna · Użytek niekomercyjny + NO CLAUDE](https://img.shields.io/badge/Licencja%20w%C5%82asna-U%C5%BCytek%20niekomercyjny%20%2B%20NO%20CLAUDE-6659A8)](../../LICENSE)
+
+[**Pobierz**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[6 trybów](#effects)　·　[Kompilacja i prywatność](../../docs/DESKTOP.md)　·　[Zgłoś problem](https://github.com/Xy9peng/ClearBar/issues)
+
+<br>
+
+<img src="pl-PL/panel.png" width="46%" alt="Panel główny · Akryl">　<img src="pl-PL/console.png" width="41%" alt="Ustawienia · Polski">
+
+</div>
+
+## ✨ Funkcje
+
+- **Przezroczystość i rozmycie** · Zależnie od trybu ClearBar korzysta z natywnego XAML lub kompozycji w czasie rzeczywistym. Zamknięcie programu przywraca pierwotny wygląd paska zadań.
+- **Wiele monitorów** · Zawartość dopasowuje się do paska zadań na każdym ekranie. Skala i położenie w poziomie są zapisywane osobno dla obrazów i animacji.
+- **12 języków** · Otwórz **Ustawienia** i wybierz język z listy po lewej stronie przycisku **Sprawdź aktualizacje**. Możesz tu też ustawić przezroczystość panelu, uruchamianie po zalogowaniu i ponowne uruchamianie po awarii.
+- **Aktualizacje i ogłoszenia** · Powiadomienia można włączać niezależnie. Nową wersję zainstalujesz w aplikacji lub pobierzesz z GitHuba.
+
+<a name="download"></a>
+
+## 📦 Pobieranie i instalacja
+
+Na stronie [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) pobierz instalator z nazwą kończącą się na `win-x64-Setup.exe`. Jest przeznaczony dla **Windows 11 x64** i obecnie nie ma podpisu cyfrowego.
+
+Po zamknięciu panelu ClearBar nadal działa w obszarze powiadomień. Przed ręczną aktualizacją wybierz **Zakończ · ClearBar** z menu ikony.
+
+<a name="effects"></a>
+
+## 🎬 Nagrania paska zadań
+
+Każde nagranie pokazuje pasek zadań głównego monitora przez 4 sekundy przy 60 klatkach na sekundę. Pierwsze cztery nagrano w wersji `.06`, pozostałe dwa w `.05`. Kliknij nagranie, aby zobaczyć je w pełnym rozmiarze.
+
+**Przezroczysty** · Za paskiem zadań widać okna lub tapetę pulpitu.
+
+![Nagrania paska zadań · Przezroczysty](../../docs/media/clear.png)
+
+**Akryl** · Wybierz odcień matowego szkła i dostosuj przezroczystość suwakiem.
+
+![Nagrania paska zadań · Akryl](../../docs/media/acrylic.png)
+
+**Ciemny** · Granatowe tło poprawia widoczność jasnych ikon i zegara.
+
+![Nagrania paska zadań · Ciemny](../../docs/media/dark.png)
+
+**Segmenty** · Środek pozostaje przezroczysty, a na obu końcach można ustawić tło systemowe lub efekt akrylu.
+
+![Nagrania paska zadań · Segmenty](../../docs/media/split.png)
+
+**Animacja** · Odtwarzaj lokalne pliki GIF lub wyciszone filmy MP4, M4V i WMV.
+
+![Nagrania paska zadań · Animacja](../../docs/media/motion.png)
+
+**Obraz** · Wczytaj plik PNG, JPEG lub BMP, zmień rozmiar z zachowaniem proporcji i przesuń obraz w lewo lub w prawo.
+
+![Nagrania paska zadań · Obraz](../../docs/media/picture.png)
+
+<div align="center">
+
+[Przewodnik publikacji](../../docs/RELEASING.md)　·　[Historia wersji](https://github.com/Xy9peng/ClearBar/releases)　·　[Zasady bezpieczeństwa](../../SECURITY.md#english)　·　[Kontakt](https://github.com/Xy9peng)
+
+<sub>ClearBar · © 2026 Xy9peng</sub>
+
+</div>

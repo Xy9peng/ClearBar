@@ -1,0 +1,91 @@
+<!-- 2026/12/24 13:13:01  Xy9peng  ClearBar · English (UK) · README -->
+<div align="center">
+
+<img src="../../docs/media/logo.png" width="104" height="104" alt="ClearBar">
+
+# ClearBar
+
+**Customise the Windows 11 taskbar with transparency, a frosted tint, photos or animation.**
+
+<a name="languages"></a>
+<p align="center">
+  <a href="../../README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="zh-CN/dark.svg"><img src="zh-CN/light.svg" height="32" alt="简体中文"></picture></a>
+  <a href="zh-TW.md"><picture><source media="(prefers-color-scheme: dark)" srcset="zh-TW/dark.svg"><img src="zh-TW/light.svg" height="32" alt="繁體中文（台灣）"></picture></a>
+  <a href="zh-HK.md"><picture><source media="(prefers-color-scheme: dark)" srcset="zh-HK/dark.svg"><img src="zh-HK/light.svg" height="32" alt="繁體中文（香港）"></picture></a>
+  <a href="yue-HK.md"><picture><source media="(prefers-color-scheme: dark)" srcset="yue-HK/dark.svg"><img src="yue-HK/light.svg" height="32" alt="粵語"></picture></a>
+  <a href="en-US.md"><picture><source media="(prefers-color-scheme: dark)" srcset="en-US/dark.svg"><img src="en-US/light.svg" height="32" alt="English (US)"></picture></a>
+  <a href="#languages"><img src="en-GB/active.svg" height="32" alt="English (UK)"></a>
+  <br>
+  <a href="ja-JP.md"><picture><source media="(prefers-color-scheme: dark)" srcset="ja-JP/dark.svg"><img src="ja-JP/light.svg" height="32" alt="日本語"></picture></a>
+  <a href="ko-KR.md"><picture><source media="(prefers-color-scheme: dark)" srcset="ko-KR/dark.svg"><img src="ko-KR/light.svg" height="32" alt="한국어"></picture></a>
+  <a href="ru-RU.md"><picture><source media="(prefers-color-scheme: dark)" srcset="ru-RU/dark.svg"><img src="ru-RU/light.svg" height="32" alt="Русский"></picture></a>
+  <a href="de-DE.md"><picture><source media="(prefers-color-scheme: dark)" srcset="de-DE/dark.svg"><img src="de-DE/light.svg" height="32" alt="Deutsch"></picture></a>
+  <a href="vi-VN.md"><picture><source media="(prefers-color-scheme: dark)" srcset="vi-VN/dark.svg"><img src="vi-VN/light.svg" height="32" alt="Tiếng Việt"></picture></a>
+  <a href="pl-PL.md"><picture><source media="(prefers-color-scheme: dark)" srcset="pl-PL/dark.svg"><img src="pl-PL/light.svg" height="32" alt="Polski"></picture></a>
+</p>
+
+[![Latest release](https://img.shields.io/github/v/release/Xy9peng/ClearBar?label=Latest%20release&color=087E91)](https://github.com/Xy9peng/ClearBar/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Xy9peng/ClearBar/total?label=Downloads&color=23956D)](https://github.com/Xy9peng/ClearBar/releases)
+[![Windows 11 x64](https://img.shields.io/badge/Platform-Windows%2011%20x64-0078D4)](#download)
+[![Custom licence · Non-commercial + NO CLAUDE](https://img.shields.io/badge/Custom%20licence-Non--commercial%20%2B%20NO%20CLAUDE-6659A8)](../../LICENSE)
+
+[**Download**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[Six modes](#effects)　·　[Build & privacy](../../docs/DESKTOP.md)　·　[Report an issue](https://github.com/Xy9peng/ClearBar/issues)
+
+<br>
+
+<img src="en-GB/panel.png" width="46%" alt="Main panel · Acrylic">　<img src="en-GB/console.png" width="41%" alt="Console · English (UK)">
+
+</div>
+
+## ✨ Features
+
+- **Transparency and blur** · ClearBar uses native XAML or real-time compositing, depending on the mode. Exit ClearBar to restore the Windows taskbar.
+- **Multiple displays** · Content fits the taskbar on each monitor. ClearBar remembers the scale and horizontal position of images and animations separately.
+- **12 interface languages** · Open **Console** and use the menu to the left of **Check for updates**. You can also adjust panel transparency, launch at sign-in and restart after a crash.
+- **Updates and announcements** · Turn each notification on or off independently. Install new versions in the app or download them from GitHub.
+
+<a name="download"></a>
+
+## 📦 Download and install
+
+Download the installer ending in `win-x64-Setup.exe` from [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest). It runs on **Windows 11 x64** and is currently unsigned.
+
+Closing the panel leaves ClearBar running in the system tray. Before a manual update, choose **Exit · ClearBar** from the tray menu.
+
+<a name="effects"></a>
+
+## 🎬 Taskbar recordings
+
+Each clip shows four seconds of the primary monitor’s taskbar at 60 fps. The first four were recorded with `.06`, the last two with `.05`. Select a clip to view it at full size.
+
+**Clear** · See the windows or wallpaper behind the taskbar.
+
+![Taskbar recordings · Clear](../../docs/media/clear.png)
+
+**Acrylic** · Pick a tint colour and drag the slider to adjust transparency.
+
+![Taskbar recordings · Acrylic](../../docs/media/acrylic.png)
+
+**Dark** · A dark blue background makes light icons and the clock easier to read.
+
+![Taskbar recordings · Dark](../../docs/media/dark.png)
+
+**Split** · Keep the centre clear and use the system background or acrylic at both ends.
+
+![Taskbar recordings · Split](../../docs/media/split.png)
+
+**Animated** · Play a local GIF or a muted MP4, M4V or WMV video.
+
+![Taskbar recordings · Animated](../../docs/media/motion.png)
+
+**Image** · Choose a PNG, JPEG or BMP, resize it proportionally and move it left or right.
+
+![Taskbar recordings · Image](../../docs/media/picture.png)
+
+<div align="center">
+
+[Publishing guide](../../docs/RELEASING.md)　·　[Release notes](https://github.com/Xy9peng/ClearBar/releases)　·　[Security policy](../../SECURITY.md#english)　·　[Contact](https://github.com/Xy9peng)
+
+<sub>ClearBar · © 2026 Xy9peng</sub>
+
+</div>

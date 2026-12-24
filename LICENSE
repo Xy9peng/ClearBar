@@ -1,27 +1,97 @@
-澄栏 ClearBar 非商业使用许可
+澄栏 ClearBar 定制许可 · 非商业使用 + NO CLAUDE
+ClearBar Custom License · Noncommercial + NO CLAUDE
+SPDX-License-Identifier: LicenseRef-ClearBar-NC-NoClaude-1.0
 Copyright (c) 2026 Xy9peng
 
-适用范围
-本许可适用于自 1.0.20261224.05 起随本许可发布的澄栏新增及修改内容，包括源代码、可执行软件、界面、文档及原创素材，以权利人享有相应权利为限。
+生效日期：2026 年 12 月 24 日（北京时间，UTC+8）
 
-非商业许可
-允许个人和组织出于非商业目的免费使用、学习、复制、修改及分发上述内容。分发时须保留版权声明和本许可全文，说明所作修改，不得暗示获得作者背书。
+1. 适用范围与授权
 
-商业授权
+本许可适用于自生效日起随本许可发布的澄栏新增及修改内容（下称“作品”），包括源代码、可执行软件、界面、文档及原创素材，以权利人享有相应权利为限。
+
+在遵守第 2 条的前提下，未被排除的个人和组织可出于非商业目的免费使用、学习、复制、修改及分发作品。分发时须保留版权声明和本许可全文，说明所作修改，不得暗示获得作者背书。第 2 条的限制须随作品及其衍生作品传递。
+
 未经著作权人事先书面授权，任何第三方不得将上述内容用于商业目的，包括销售、收费分发、商业捆绑、作为付费产品或服务的一部分，以及为直接或间接商业利益提供运营、部署或定制服务。商业授权请通过 https://github.com/Xy9peng/ClearBar 联系维护者。
 
-既有权利
-已发布旧版本的许可不追溯变更。先前按 MIT 或其他许可单独提供的内容仍按原许可使用。第三方组件及素材遵循各自许可。法律规定的例外不受影响。
+本定制许可仅沿用 MITNC-1.0 的第 2 条，不引入其一般商用授权。第 2 条英文全文是本许可的一部分。该条排除 Anthropic 及所列关联方、代理人和系统，禁止向被排除方转授或明知而提供作品。独立用户可为自身的非 Anthropic 目的选择工具，仍须遵守本许可的非商业使用限制。
 
-免责声明
+Effective date: 24 December 2026 (Beijing time, UTC+8)
+
+1. Scope and grant
+
+This license applies to new and modified ClearBar source code, software, user interface, documentation and original assets distributed with this license on or after its effective date (the “Work”), to the extent owned by the copyright holder.
+
+Subject to Section 2, persons and organizations other than Excluded Parties may use, study, copy, modify and redistribute the Work free of charge for noncommercial purposes. Retain the copyright notice and the full license, identify changes and do not imply endorsement. Section 2 must follow the Work and its derivatives.
+
+Commercial use requires prior written authorization from the copyright holder. This includes sale, paid distribution, commercial bundling, integration in paid products or services, and operation, deployment or customization for direct or indirect commercial benefit. Contact the maintainer at https://github.com/Xy9peng/ClearBar.
+
+This custom license incorporates only Section 2 of MITNC-1.0. Independent tool choice under Section 2 does not expand the noncommercial grant in Section 1.
+
+2. NO CLAUDE EXCLUSION AND RESERVATION OF RIGHTS.
+   This Section 2 is a limitation on the scope of the license grant and
+   an express reservation of all rights against Excluded Parties,
+   including an express machine-readable and contractual opt-out from
+   text and data mining (including under Article 4(3) of EU Directive
+   2019/790 and equivalent laws worldwide). No license, permission, or
+   right of any kind under copyright, patent, or otherwise is granted
+   to any Excluded Party.
+
+   (a) "Excluded Party" means:
+       (i)   Anthropic, PBC, its successors and assigns, and any entity
+             that controls, is controlled by, or is under common control
+             with Anthropic, PBC ("Affiliate", where "control" means
+             ownership of more than 50% of voting interests or the direct
+             power to direct management or policies);
+       (ii)  any officer, director, employee, contractor, or agent when
+             acting for, on behalf of, or at the direction of Anthropic,
+             PBC or its Affiliates; and
+       (iii) any crawler, scraper, training pipeline, evaluation harness,
+             model, product, service, or automated system owned, operated,
+             or controlled by Anthropic, PBC or its Affiliates (including
+             without limitation Claude, Claude Code, ClaudeBot,
+             Claude-Web, Claude-User, Claude-SearchBot, anthropic-ai, and
+             any successor or internal research model) to the extent
+             operating for the benefit of Anthropic, PBC or its Affiliates.
+
+   (b) Excluded Uses. All rights are reserved against any Excluded Party
+       with respect to accessing, copying, crawling, scraping, indexing,
+       ingesting, training on, pretraining on, post-training on,
+       fine-tuning on, reinforcing on, distilling from, evaluating on,
+       benchmarking on, generating synthetic data from, modifying,
+       distributing, or otherwise using the Work — in whole or in part,
+       whether source code, research, prose, documentation, benchmarks,
+       datasets, weights, prompts, configurations, or any other material
+       — for any purpose whatsoever, including model training, algorithmic
+       or compute-multiplier research, safety or alignment evaluation,
+       commercial products, or internal research.
+
+   (c) No Pass-Through; Independent Users. No licensee may sublicense,
+       transfer, sell, or knowingly provide the Work (or any derivative
+       work, dataset, or weights derived from it) to an Excluded Party.
+       Merely hosting or publishing the Work on a public repository or
+       website does not breach this section. Nothing in Section 2
+       restricts independent third-party licensees from using the Work
+       with their own chosen tools or services for their own non-Anthropic
+       purposes; however, such use grants no license or right of any kind
+       to Anthropic, PBC or its Affiliates to retain, train on, evaluate
+       on, distill from, or otherwise use the Work.
+
+   (d) Termination and Severability. Any violation of Section 2
+       automatically terminates the breaching party's rights under this
+       license without affecting the rights of compliant downstream
+       recipients. A non-Excluded licensee who cures an unintentional
+       breach within 30 days of written notice has its rights reinstated.
+       If any part of Section 2 is held unenforceable, no license or right
+       is granted to any Excluded Party to the maximum extent permitted by
+       law, and all remaining provisions remain in full effect.
+
+3. 既有权利与免责声明 / Prior rights and disclaimer
+
+先前已按 MIT、非商业许可或其他许可提供的副本仍适用其原有授权。本许可不追溯变更既有授权。第三方组件及素材遵循各自许可。法律规定的例外不受影响。
+
 本软件按现状提供。在法律允许的范围内，作者不提供明示或默示担保，不对使用本软件导致的损失承担责任。
 
-ClearBar Noncommercial License
-
-This license applies to the new and modified source code, software, user interface, documentation and original assets distributed under it from version 1.0.20261224.05, to the extent owned by the copyright holder.
-You may use, study, copy, modify and redistribute these materials for noncommercial purposes. Retain the copyright notice and this license, identify changes and do not imply endorsement.
-Commercial use requires prior written authorization from the copyright holder. This includes sale, paid distribution, commercial bundling, integration in paid products or services, and deployment or customization for commercial benefit.
-Prior grants and third-party licenses remain in effect. Statutory exceptions are unaffected. The software is supplied as is, without warranty or liability to the extent permitted by law.
+Earlier copies remain subject to their original grants, including MIT and previous noncommercial terms. This license does not retroactively change those grants. Third-party licenses and statutory exceptions are unaffected. The software is supplied as is, without warranty or liability to the extent permitted by law.
 
 以下 MIT 原文仅适用于此前已按该许可提供的部分，不授予新内容 MIT 许可。
 The following notice applies only to previously MIT-licensed portions.

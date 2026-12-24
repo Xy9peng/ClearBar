@@ -1,0 +1,91 @@
+<!-- 2026/12/24 13:13:01  Xy9peng  ClearBar · Tiếng Việt · README -->
+<div align="center">
+
+<img src="../../docs/media/logo.png" width="104" height="104" alt="ClearBar">
+
+# ClearBar
+
+**Tùy chỉnh thanh tác vụ Windows 11 với nền trong suốt, kính mờ, ảnh hoặc hoạt ảnh.**
+
+<a name="languages"></a>
+<p align="center">
+  <a href="../../README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="zh-CN/dark.svg"><img src="zh-CN/light.svg" height="32" alt="简体中文"></picture></a>
+  <a href="zh-TW.md"><picture><source media="(prefers-color-scheme: dark)" srcset="zh-TW/dark.svg"><img src="zh-TW/light.svg" height="32" alt="繁體中文（台灣）"></picture></a>
+  <a href="zh-HK.md"><picture><source media="(prefers-color-scheme: dark)" srcset="zh-HK/dark.svg"><img src="zh-HK/light.svg" height="32" alt="繁體中文（香港）"></picture></a>
+  <a href="yue-HK.md"><picture><source media="(prefers-color-scheme: dark)" srcset="yue-HK/dark.svg"><img src="yue-HK/light.svg" height="32" alt="粵語"></picture></a>
+  <a href="en-US.md"><picture><source media="(prefers-color-scheme: dark)" srcset="en-US/dark.svg"><img src="en-US/light.svg" height="32" alt="English (US)"></picture></a>
+  <a href="en-GB.md"><picture><source media="(prefers-color-scheme: dark)" srcset="en-GB/dark.svg"><img src="en-GB/light.svg" height="32" alt="English (UK)"></picture></a>
+  <br>
+  <a href="ja-JP.md"><picture><source media="(prefers-color-scheme: dark)" srcset="ja-JP/dark.svg"><img src="ja-JP/light.svg" height="32" alt="日本語"></picture></a>
+  <a href="ko-KR.md"><picture><source media="(prefers-color-scheme: dark)" srcset="ko-KR/dark.svg"><img src="ko-KR/light.svg" height="32" alt="한국어"></picture></a>
+  <a href="ru-RU.md"><picture><source media="(prefers-color-scheme: dark)" srcset="ru-RU/dark.svg"><img src="ru-RU/light.svg" height="32" alt="Русский"></picture></a>
+  <a href="de-DE.md"><picture><source media="(prefers-color-scheme: dark)" srcset="de-DE/dark.svg"><img src="de-DE/light.svg" height="32" alt="Deutsch"></picture></a>
+  <a href="#languages"><img src="vi-VN/active.svg" height="32" alt="Tiếng Việt"></a>
+  <a href="pl-PL.md"><picture><source media="(prefers-color-scheme: dark)" srcset="pl-PL/dark.svg"><img src="pl-PL/light.svg" height="32" alt="Polski"></picture></a>
+</p>
+
+[![Phiên bản](https://img.shields.io/github/v/release/Xy9peng/ClearBar?label=Phi%C3%AAn%20b%E1%BA%A3n&color=087E91)](https://github.com/Xy9peng/ClearBar/releases/latest)
+[![Lượt tải](https://img.shields.io/github/downloads/Xy9peng/ClearBar/total?label=L%C6%B0%E1%BB%A3t%20t%E1%BA%A3i&color=23956D)](https://github.com/Xy9peng/ClearBar/releases)
+[![Windows 11 x64](https://img.shields.io/badge/N%E1%BB%81n%20t%E1%BA%A3ng-Windows%2011%20x64-0078D4)](#download)
+[![Giấy phép riêng · Phi thương mại + NO CLAUDE](https://img.shields.io/badge/Gi%E1%BA%A5y%20ph%C3%A9p%20ri%C3%AAng-Phi%20th%C6%B0%C6%A1ng%20m%E1%BA%A1i%20%2B%20NO%20CLAUDE-6659A8)](../../LICENSE)
+
+[**Tải bản mới nhất**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[6 chế độ](#effects)　·　[Biên dịch và quyền riêng tư](../../docs/DESKTOP.md)　·　[Báo lỗi](https://github.com/Xy9peng/ClearBar/issues)
+
+<br>
+
+<img src="vi-VN/panel.png" width="46%" alt="Bảng chính · Acrylic">　<img src="vi-VN/console.png" width="41%" alt="Điều khiển · Tiếng Việt">
+
+</div>
+
+## ✨ Tính năng
+
+- **Trong suốt và kính mờ** · Tùy chế độ, ClearBar dùng XAML gốc hoặc kết hợp hình ảnh theo thời gian thực. Khi bạn thoát ứng dụng, thanh tác vụ trở về giao diện ban đầu.
+- **Nhiều màn hình** · Nội dung vừa với thanh tác vụ trên từng màn hình. Tỷ lệ và vị trí ngang của ảnh và hoạt ảnh được lưu riêng.
+- **12 ngôn ngữ** · Mở **Điều khiển** và chọn ngôn ngữ trong danh sách bên trái nút **Kiểm tra cập nhật**. Bạn cũng có thể chỉnh độ trong suốt của bảng, bật khởi động khi đăng nhập và tự khởi động lại sau sự cố.
+- **Cập nhật và thông báo** · Bật hoặc tắt riêng từng loại thông báo. Cài bản cập nhật trong ứng dụng hoặc tải thủ công từ GitHub.
+
+<a name="download"></a>
+
+## 📦 Tải xuống và cài đặt
+
+Truy cập [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) và tải tệp cài đặt có tên kết thúc bằng `win-x64-Setup.exe`. Tệp dành cho **Windows 11 x64** và hiện chưa có chữ ký số.
+
+Khi đóng bảng, ClearBar vẫn chạy trong khay hệ thống. Trước khi cập nhật thủ công, hãy chọn **Thoát · ClearBar** trong menu khay hệ thống.
+
+<a name="effects"></a>
+
+## 🎬 Video thanh tác vụ
+
+Mỗi đoạn ghi lại 4 giây trên thanh tác vụ của màn hình chính ở 60 khung hình/giây. Bốn đoạn đầu dùng bản `.06`, hai đoạn cuối dùng bản `.05`. Nhấn để xem ở kích thước gốc.
+
+**Trong suốt** · Nhìn thấy cửa sổ hoặc hình nền phía sau thanh tác vụ.
+
+![Video thanh tác vụ · Trong suốt](../../docs/media/clear.png)
+
+**Acrylic** · Chọn màu kính mờ và kéo thanh trượt để chỉnh độ trong suốt.
+
+![Video thanh tác vụ · Acrylic](../../docs/media/acrylic.png)
+
+**Tối** · Nền xanh đậm giúp các biểu tượng sáng và đồng hồ dễ nhìn hơn.
+
+![Video thanh tác vụ · Tối](../../docs/media/dark.png)
+
+**Phân đoạn** · Phần giữa trong suốt, hai đầu dùng nền hệ thống hoặc hiệu ứng Acrylic.
+
+![Video thanh tác vụ · Phân đoạn](../../docs/media/split.png)
+
+**Động** · Phát tệp GIF hoặc video MP4, M4V, WMV có sẵn trên máy và tắt tiếng.
+
+![Video thanh tác vụ · Động](../../docs/media/motion.png)
+
+**Ảnh** · Chọn ảnh PNG, JPEG hoặc BMP, phóng to hoặc thu nhỏ theo tỷ lệ và di chuyển sang trái hoặc phải.
+
+![Video thanh tác vụ · Ảnh](../../docs/media/picture.png)
+
+<div align="center">
+
+[Hướng dẫn phát hành](../../docs/RELEASING.md)　·　[Lịch sử phiên bản](https://github.com/Xy9peng/ClearBar/releases)　·　[Chính sách bảo mật](../../SECURITY.md#english)　·　[Liên hệ](https://github.com/Xy9peng)
+
+<sub>ClearBar · © 2026 Xy9peng</sub>
+
+</div>

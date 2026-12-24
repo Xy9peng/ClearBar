@@ -1,0 +1,8 @@
+<!-- 2026/12/24 13:13:01  Xy9peng  ClearBar · Polski · active -->
+<svg xmlns="http://www.w3.org/2000/svg" width="90" height="32" viewBox="0 0 90 32" role="img" xml:lang="pl-PL" aria-label="Polski">
+    <title>Polski</title>
+    <defs><linearGradient id="sea" x2="1" y2="1"><stop stop-color="#07546e"/><stop offset="1" stop-color="#007b79"/></linearGradient></defs>
+    <rect x="0.5" y="0.5" width="89" height="31" rx="10" fill="url(#sea)" stroke="#278d94"/>
+    <path d="M10 16l3 3.25 6-6.5" stroke="#bffef0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <text x="52" y="20.5" text-anchor="middle" fill="#fff" font-size="13" font-weight="650" font-family="Segoe UI,system-ui,Microsoft YaHei,PingFang SC,sans-serif">Polski</text>
+</svg>

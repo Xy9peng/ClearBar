@@ -1,0 +1,91 @@
+<!-- 2026/12/24 13:13:01  Xy9peng  ClearBar · 日本語 · README -->
+<div align="center">
+
+<img src="../../docs/media/logo.png" width="104" height="104" alt="ClearBar">
+
+# ClearBar
+
+**Windows 11 のタスクバーを透明にしたり、すりガラス風の背景や写真、アニメーションを設定したりできます。**
+
+<a name="languages"></a>
+<p align="center">
+  <a href="../../README.md"><picture><source media="(prefers-color-scheme: dark)" srcset="zh-CN/dark.svg"><img src="zh-CN/light.svg" height="32" alt="简体中文"></picture></a>
+  <a href="zh-TW.md"><picture><source media="(prefers-color-scheme: dark)" srcset="zh-TW/dark.svg"><img src="zh-TW/light.svg" height="32" alt="繁體中文（台灣）"></picture></a>
+  <a href="zh-HK.md"><picture><source media="(prefers-color-scheme: dark)" srcset="zh-HK/dark.svg"><img src="zh-HK/light.svg" height="32" alt="繁體中文（香港）"></picture></a>
+  <a href="yue-HK.md"><picture><source media="(prefers-color-scheme: dark)" srcset="yue-HK/dark.svg"><img src="yue-HK/light.svg" height="32" alt="粵語"></picture></a>
+  <a href="en-US.md"><picture><source media="(prefers-color-scheme: dark)" srcset="en-US/dark.svg"><img src="en-US/light.svg" height="32" alt="English (US)"></picture></a>
+  <a href="en-GB.md"><picture><source media="(prefers-color-scheme: dark)" srcset="en-GB/dark.svg"><img src="en-GB/light.svg" height="32" alt="English (UK)"></picture></a>
+  <br>
+  <a href="#languages"><img src="ja-JP/active.svg" height="32" alt="日本語"></a>
+  <a href="ko-KR.md"><picture><source media="(prefers-color-scheme: dark)" srcset="ko-KR/dark.svg"><img src="ko-KR/light.svg" height="32" alt="한국어"></picture></a>
+  <a href="ru-RU.md"><picture><source media="(prefers-color-scheme: dark)" srcset="ru-RU/dark.svg"><img src="ru-RU/light.svg" height="32" alt="Русский"></picture></a>
+  <a href="de-DE.md"><picture><source media="(prefers-color-scheme: dark)" srcset="de-DE/dark.svg"><img src="de-DE/light.svg" height="32" alt="Deutsch"></picture></a>
+  <a href="vi-VN.md"><picture><source media="(prefers-color-scheme: dark)" srcset="vi-VN/dark.svg"><img src="vi-VN/light.svg" height="32" alt="Tiếng Việt"></picture></a>
+  <a href="pl-PL.md"><picture><source media="(prefers-color-scheme: dark)" srcset="pl-PL/dark.svg"><img src="pl-PL/light.svg" height="32" alt="Polski"></picture></a>
+</p>
+
+[![最新版](https://img.shields.io/github/v/release/Xy9peng/ClearBar?label=%E6%9C%80%E6%96%B0%E7%89%88&color=087E91)](https://github.com/Xy9peng/ClearBar/releases/latest)
+[![ダウンロード数](https://img.shields.io/github/downloads/Xy9peng/ClearBar/total?label=%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89%E6%95%B0&color=23956D)](https://github.com/Xy9peng/ClearBar/releases)
+[![Windows 11 x64](https://img.shields.io/badge/%E5%AF%BE%E5%BF%9C%E7%92%B0%E5%A2%83-Windows%2011%20x64-0078D4)](#download)
+[![独自ライセンス · 非商用 + NO CLAUDE](https://img.shields.io/badge/%E7%8B%AC%E8%87%AA%E3%83%A9%E3%82%A4%E3%82%BB%E3%83%B3%E3%82%B9-%E9%9D%9E%E5%95%86%E7%94%A8%20%2B%20NO%20CLAUDE-6659A8)](../../LICENSE)
+
+[**最新版を入手**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[6 つのモード](#effects)　·　[ビルドとプライバシー](../../docs/DESKTOP.md)　·　[問題を報告](https://github.com/Xy9peng/ClearBar/issues)
+
+<br>
+
+<img src="ja-JP/panel.png" width="46%" alt="メインパネル · アクリル">　<img src="ja-JP/console.png" width="41%" alt="設定 · 日本語">
+
+</div>
+
+## ✨ 主な機能
+
+- **透明とぼかし**　モードに応じてネイティブ XAML またはリアルタイム合成を使用します。ClearBar を終了すると、タスクバーは元の表示に戻ります。
+- **マルチディスプレイ**　各画面のタスクバーに合わせて表示します。画像とアニメーションの拡大率と左右の位置は別々に保存できます。
+- **12 言語に対応**　「設定」を開き、「更新を確認」の左にあるメニューで言語を選びます。パネルの透明度、サインイン時の起動、異常終了後の再起動も設定できます。
+- **更新とお知らせ**　通知は個別にオンとオフを切り替えられます。新版はアプリ内で更新するか、GitHub からダウンロードできます。
+
+<a name="download"></a>
+
+## 📦 ダウンロードとインストール
+
+[GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) から、ファイル名が `win-x64-Setup.exe` で終わるインストーラーをダウンロードしてください。**Windows 11 x64** 用で、現在は署名されていません。
+
+パネルを閉じても ClearBar はタスクトレイに常駐します。手動で更新する前に、トレイのメニューから「終了 · ClearBar」を選んでください。
+
+<a name="effects"></a>
+
+## 🎬 タスクバーの録画
+
+メイン画面のタスクバーを各 4 秒、60 fps で録画しました。最初の 4 本は `.06`、残りの 2 本は `.05` で収録しています。クリックすると原寸で表示できます。
+
+**透明**　背後のウィンドウや壁紙が透けて見えます。
+
+![タスクバーの録画 · 透明](../../docs/media/clear.png)
+
+**アクリル**　すりガラスの色を選び、スライダーで透明度を調整します。
+
+![タスクバーの録画 · アクリル](../../docs/media/acrylic.png)
+
+**ダーク**　濃い青を背景にして、明るい色のアイコンや時計を見やすくします。
+
+![タスクバーの録画 · ダーク](../../docs/media/dark.png)
+
+**分割**　中央を透明にし、両端にはシステムの背景かアクリルを使います。
+
+![タスクバーの録画 · 分割](../../docs/media/split.png)
+
+**アニメ**　ローカルの GIF や動画（MP4、M4V、WMV）を音声なしで再生します。
+
+![タスクバーの録画 · アニメ](../../docs/media/motion.png)
+
+**画像**　PNG、JPEG、BMP を読み込み、縦横比を保って拡大縮小し、左右に移動できます。
+
+![タスクバーの録画 · 画像](../../docs/media/picture.png)
+
+<div align="center">
+
+[公開手順](../../docs/RELEASING.md)　·　[更新履歴](https://github.com/Xy9peng/ClearBar/releases)　·　[セキュリティポリシー](../../SECURITY.md#english)　·　[開発者に連絡](https://github.com/Xy9peng)
+
+<sub>ClearBar · © 2026 Xy9peng</sub>
+
+</div>
