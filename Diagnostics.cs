@@ -41,8 +41,8 @@ namespace ClearBar
             foreach(string line in File.ReadAllLines(path))
             {
                 // 只接受时间、已知状态和固定宽度错误码，拒绝文件路径、自由文本和旧日志。
-                if(line.Length>40 || !System.Text.RegularExpressions.Regex.IsMatch(line,
-                    @"\A[0-9]{14} (?:[0-5] [0-6] 0x[A-F0-9]{8} [01][0-2]|! (?:login|media|update|notice|feedback|crash|exit|app|taskbar) 0x[A-F0-9]{8})\z")){continue;}
+                if(line.Length>48 || !System.Text.RegularExpressions.Regex.IsMatch(line,
+                    @"\A[0-9]{14} (?:[0-5] [0-6] 0x[A-F0-9]{8} [01][0-2]|! (?:login|readTask|register|verifyTask|media|update|notice|feedback|crash|exit|app|taskbar) 0x[A-F0-9]{8}|@ (?:Verify|Open|Init|Bridge|Connect|Retry|Wait|Partial|Send|Ready|Late) [0-9]{1,5} [0-9]{1,2}/[0-9]{1,2} 0x[A-F0-9]{8})\z")){continue;}
                 DateTime time;
                 if(DateTime.TryParseExact(line.Substring(0,14),"yyyyMMddHHmmss",CultureInfo.InvariantCulture,
                     DateTimeStyles.AssumeUniversal|DateTimeStyles.AdjustToUniversal,out time) &&
@@ -127,6 +127,14 @@ namespace ClearBar
                 Engine.NativePreferred?1:0,Engine.LetterMode));
         }
 
+        // 只记录阶段变化，不保存窗口、设备标识、路径或任务栏内容。
+        internal static void Native(NativeStage stage,int elapsed,int ready,int total,int code)
+        {
+            if(!Engine.Logging || !Enum.IsDefined(typeof(NativeStage),stage)) return;
+            Append(DateTime.UtcNow,string.Format(CultureInfo.InvariantCulture,"@ {0} {1} {2}/{3} 0x{4:X8}",
+                stage,Math.Min(99999,Math.Max(0,elapsed)),Math.Min(99,ready),Math.Min(99,total),code));
+        }
+
         /// <summary>将本机事件 source 归为固定分类，仅写入数值 code。相同故障五分钟内去重，不发送异常消息。</summary>
         internal static void Fault(string source,int code)
         {
@@ -135,7 +143,8 @@ namespace ClearBar
             switch(source)
             {
                 case "login change Normal": case "login change Quick": case "login change Off":
-                case "setup login": case "login query": case "setup quick unavailable": group="login"; break;
+                case "setup login": case "login query": case "login rollback": case "setup quick unavailable": group="login"; break;
+                case "readTask": case "register": case "verifyTask": group=source; break;
                 case "media": group="media"; break;
                 case "notification settings": case "release check": case "release read":
                 case "update verification": case "update install": case "update restore":
@@ -168,7 +177,7 @@ namespace ClearBar
                     Directory.CreateDirectory(Folder);
                     var file=new FileInfo(FileName);
                     if(file.Exists && (file.Attributes&FileAttributes.ReparsePoint)!=0){return;}
-                    using(var writer=new StreamWriter(FileName,!file.Exists || file.Length<MaxFile-48))
+                    using(var writer=new StreamWriter(FileName,!file.Exists || file.Length<MaxFile-52))
                     {
                         writer.WriteLine(now.ToString("yyyyMMddHHmmss",CultureInfo.InvariantCulture)+" "+item);
                     }
@@ -206,7 +215,7 @@ namespace ClearBar
                 try
                 {
                     string[] lines=Recent(FileName,Engine.KeepDays,DateTime.UtcNow);
-                    result.Append("\nUTC / mode / path / HRESULT / XAML+ink   (! fault)");
+                    result.Append("\nUTC / mode / path / HRESULT / XAML+ink   (! fault)\n@ XAML stage / ms / ready:total / HRESULT");
                     for(int i=lines.Length-1;i>=0 && result.Length+1+lines[i].Length<=MaxReport;i--)
                     {
                         result.Append('\n').Append(lines[i]);

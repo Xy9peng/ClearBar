@@ -55,6 +55,11 @@ static int serveFixture() {
     SetTimer(host, 1, 20000, nullptr);
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         if (msg.hwnd == host && (msg.message == WM_TIMER || msg.message == WM_CLOSE)) break;
+        if (msg.hwnd == host && msg.message == WM_APP + 92) {
+            puts(SetWindowTextW(bridge, L"ClearBar.TestBridge") ? "renamed" : "unchanged");
+            fflush(stdout);
+            continue;
+        }
         if (msg.hwnd == host && msg.message == WM_APP + 91) {
             // Confirm expiry with the controller still alive, before accepting a new command.
             bool restored = back.Fill() == original && stroke.Fill() == original && icon.Fill() == original;

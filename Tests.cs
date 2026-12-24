@@ -66,6 +66,7 @@ class Tests
         {
             return window.ToInt32()<=XamlCount;
         }
+        internal override bool HasBridge(IntPtr window){return !Unavailable;}
 
         /// <summary>按 write 方向交换测试窗口 window 的色值 value，累计写入次数，返回模拟调用结果。</summary>
         internal override bool Access(IntPtr window,ref Accent value,bool write)
@@ -548,6 +549,117 @@ class Tests
     }
 #endif
 
+    // 在已知底色上生成彩色图标的亚像素边界。换底后也必须接近原图，不能只检查同底色的回放。
+    static void CheckColorEdges()
+    {
+        foreach(int width in new[]{1920,2560,3840})
+        {
+            int height=width==1920?48:width==2560?60:96;
+            int[] data=new int[width*height],hist=new int[256];
+            foreach(int mid in new[]{33,235})
+            {
+                for(int i=0;i<data.Length;i++) data[i]=mid*0x010101;
+                int offset=width*10;
+                for(int channel=0;channel<3;channel++)
+                {
+                    for(int a=0;a<256;a++)
+                    {
+                        int bg=(mid*(255-a)+127)/255;
+                        data[offset+channel*width+a]=bg*0x010101+(a<<(channel*8));
+                    }
+                }
+                Assert(BarImage.Separate(data,width,height,hist),"RGB ramp accepted "+width);
+                int largest=0,step=0,delta=0;
+                bool valid=true;
+                for(int channel=0;channel<3;channel++)
+                {
+                    int previous=0;
+                    for(int a=0;a<256;a++)
+                    {
+                        int p=data[offset+channel*width+a],alpha=(int)((uint)p>>24);
+                        largest=Math.Max(largest,Math.Abs(alpha-a));
+                        step=Math.Max(step,Math.Abs(alpha-previous));
+                        valid&=alpha>=previous;
+                        previous=alpha;
+                        for(int c=0;c<3;c++)
+                        {
+                            int value=(p>>(c*8))&255,refValue=c==channel?a:0;
+                            valid&=value<=alpha;
+                            delta=Math.Max(delta,Math.Max(Math.Abs(value-refValue),
+                                Math.Abs(value+255-alpha-(refValue+255-a))));
+                        }
+                    }
+                }
+                Console.WriteLine("RGB {0}x{1} mid={2} alpha40/41={3}/{4} maxStep={5} maxDelta={6}",
+                    width,height,mid,(uint)data[offset+40]>>24,(uint)data[offset+41]>>24,step,delta);
+                Assert(valid && largest<=4 && step<=5 && delta<=4,"continuous premultiplied RGB over black and white "+width+" "+mid);
+            }
+        }
+    }
+
+    // 非饱和品牌色没有 0/255 通道。色块中心不能透底，四条边必须按同一比例过渡。
+    static void CheckSolidIcons()
+    {
+        const int w=1920,h=48;
+        foreach(int mid in new[]{33,235})
+        {
+            int[] data=new int[w*h];
+            for(int i=0;i<data.Length;i++) data[i]=mid*0x010101;
+            int center=w*22+880,ink=0x3676C2;
+            for(int y=-6;y<=6;y++)
+                for(int x=-6;x<=6;x++) data[center+y*w+x]=ink;
+            foreach(int step in new[]{1,-1,w,-w})
+                data[center+7*step]=((54+mid+1)/2<<16)|((118+mid+1)/2<<8)|((194+mid+1)/2);
+            Assert(BarImage.Separate(data,w,h,new int[256]) && data[center]==(ink|unchecked((int)0xff000000)),
+                "opaque muted icon center "+mid);
+            foreach(int step in new[]{1,-1,w,-w})
+            {
+                int p=data[center+7*step];
+                Assert(Math.Abs(((int)((uint)p>>24))-128)<=2 && Math.Abs((p&255)-97)<=2 &&
+                    Math.Abs(((p>>16)&255)-27)<=2,"half-covered muted icon "+mid+" direction "+step);
+            }
+        }
+    }
+
+    // 可选内存压测。复用两屏缓冲区，计时不含取帧、窗口和系统合成，不采集真实屏幕。
+    static int MeasureForeground()
+    {
+        int[] widths={1920,2560},heights={48,60};
+        int[][] frames=new int[2][],output=new int[2][];
+        int[] histogram=new int[256];
+        for(int s=0;s<2;s++)
+        {
+            int w=widths[s],h=heights[s],mid=s==0?33:235;
+            frames[s]=new int[w*h];
+            output[s]=new int[w*h];
+            for(int i=0;i<w*h;i++) frames[s][i]=mid*0x010101;
+            for(int n=0;n<24;n++)
+            {
+                int color=n%2==0?0x3676c2:0x31ac77;
+                for(int y=12;y<h-12;y++)
+                    for(int x=0;x<24;x++) frames[s][y*w+300+44*n+x]=color;
+            }
+        }
+        long[] ticks=new long[1000];
+        int gc=0;
+        for(int n=-20;n<ticks.Length;n++)
+        {
+            if(n==0) gc=GC.CollectionCount(0);
+            long start=System.Diagnostics.Stopwatch.GetTimestamp();
+            for(int s=0;s<2;s++)
+            {
+                if(!BarImage.Separate(frames[s],widths[s],heights[s],histogram,output:output[s])) return 1;
+            }
+            if(n>=0) ticks[n]=System.Diagnostics.Stopwatch.GetTimestamp()-start;
+        }
+        int collections=GC.CollectionCount(0)-gc;
+        Array.Sort(ticks);
+        double scale=1000.0/System.Diagnostics.Stopwatch.Frequency;
+        Console.WriteLine("1920x48 + 2560x60, 1000 pairs: median={0:F3} ms p95={1:F3} ms Gen0={2}",
+            ticks[499]*scale,ticks[949]*scale,collections);
+        return 0;
+    }
+
     // 2026/12/23 12:56:44  Xy9peng  在内存中检查两种主题、图标实色、透明噪点与无效输入。
     /// <summary>用符合实际任务栏尺寸的测试色列验证前景识别。只改测试数组，不访问真实窗口，无参数和返回值。</summary>
     static void CheckForeground()
@@ -790,11 +902,23 @@ class Tests
     sealed class TestTransport : NativeTransport
     {
         internal uint Explorer=42;
-        internal int Receivers=2,Connects,Failures;
+        internal int Receivers=2,Displays=2,Connects,Failures;
         internal bool RejectSecond,HoldRestore;
+        internal bool Bridge=true;
+        internal int Now,Result=unchecked((int)0x80070005);
+        internal System.Threading.Tasks.Task<int> Pending;
+        internal List<NativeStage> Stages=new List<NativeStage>();
+        internal override int Ticks { get { return Now; } }
+        internal override bool HasBridge(IntPtr bar){return Bridge;}
+        internal override void Trace(NativeStage stage,int elapsed,int ready,int total,int code){Stages.Add(stage);}
         internal Dictionary<IntPtr,int> Current=new Dictionary<IntPtr,int>();
         internal override uint Shell { get { return Explorer; } }
-        internal override List<IntPtr> Bars(){return new List<IntPtr>{(IntPtr)1,(IntPtr)2};}
+        internal override List<IntPtr> Bars()
+        {
+            var bars=new List<IntPtr>();
+            for(int i=1;i<=Displays;i++) bars.Add((IntPtr)i);
+            return bars;
+        }
         internal override IntPtr Receiver(IntPtr bar)
         {
             return (int)bar<=Receivers?(IntPtr)(Explorer*100+(int)bar):IntPtr.Zero;
@@ -812,11 +936,94 @@ class Tests
             return !(RejectSecond && bar==(IntPtr)2);
         }
         internal override void Report(int error){Failures++;}
-        internal override System.Threading.Tasks.Task<int> Connect()
+        internal override System.Threading.Tasks.Task<int> Connect(uint expected)
         {
+            if(expected!=Explorer) throw new Exception("stale shell");
             Connects++;
-            return System.Threading.Tasks.Task.FromResult(unchecked((int)0x80070005));
+            return Pending??System.Threading.Tasks.Task.FromResult(Result);
         }
+    }
+
+    static void CheckDiscovery()
+    {
+        var client=(IntPtr)7;
+        var api=new TestTransport{Receivers=0,Bridge=false,Result=unchecked((int)0x80070490)};
+        var native=new NativeTaskbar(api);
+        Func<NativeResult> apply=()=>native.Apply(client,0,0);
+        Assert(apply()==NativeResult.Waiting && api.Connects==0 && api.Stages[0]==NativeStage.Bridge,
+            "wait for taskbar bridge before opening XAML");
+        api.Now=200;
+        api.Bridge=true;
+        Assert(apply()==NativeResult.Waiting && api.Connects==1,"transient connection failure waits");
+        api.Now=999;
+        Assert(apply()==NativeResult.Waiting && api.Connects==1,"retry respects backoff");
+        api.Now=1000;
+        api.Result=0;
+        Assert(apply()==NativeResult.Waiting && api.Connects==2 && api.Stages.Contains(NativeStage.Retry),
+            "single bounded XAML retry");
+        api.Now=7499;
+        api.Receivers=1;
+        Assert(apply()==NativeResult.Waiting && !native.Active,"partial discovery leaves both displays alone");
+        api.Now=7500;
+        Assert(apply()==NativeResult.Fallback && native.LastError==258 && api.Connects==2 &&
+            api.Stages[api.Stages.Count-1]==NativeStage.Partial,"7.5 second deadline includes retry and partial receivers");
+        api.Now=9500;
+        Assert(!native.LateReady(),"late partial result keeps compositor active");
+        api.Receivers=2;
+        api.Now=12499;
+        Assert(!native.LateReady(),"no continuous retry during fallback");
+        api.Now=12500;
+        Assert(native.LateReady() && apply()==NativeResult.Active && api.Connects==2 && native.LastError==0 &&
+            api.Stages.Contains(NativeStage.Late),"all late receivers activate without another connection");
+        int count=api.Stages.Count;
+        for(int i=0;i<600;i++) apply();
+        Assert(api.Stages.Count==count && api.Connects==2,"steady heartbeats produce no new traces or connections");
+        api.Current.Remove((IntPtr)2);
+        api.Displays=api.Receivers=1;
+        Assert(apply()==NativeResult.Active && native.Count==1,"unplug releases missing display");
+        api.Displays=2;
+        Assert(apply()==NativeResult.Waiting && api.Current.Count==0,"replug restores primary until both are ready");
+        api.Receivers=2;
+        Assert(apply()==NativeResult.Active && native.Count==2 && api.Connects==2,"replug reuses both receivers");
+        native.Restore(client);
+        native.Retry();
+        api.Now+=3600000;
+        api.Displays=0;
+        Assert(apply()==NativeResult.Waiting && !native.PollSoon && !native.Active,"resume with no taskbar does not busy poll");
+        api.Displays=2;
+        Assert(apply()==NativeResult.Active && native.Count==2,"resume reacquires both displays");
+        native.Restore(client);
+        api=new TestTransport{Receivers=0,Result=0};
+        native=new NativeTaskbar(api);
+        apply();
+        api.Now=7500;
+        Assert(apply()==NativeResult.Fallback && api.Stages[api.Stages.Count-1]==NativeStage.Wait &&
+            native.LastError==258,"completed API with missing endpoints reports Wait timeout");
+        api.Now+=2000;
+        api.Receivers=2;
+        Assert(native.LateReady() && apply()==NativeResult.Active && api.Connects==1,"late XAML after 0x102 avoids duplicate initialization");
+        native.Restore(client);
+        var source=new System.Threading.Tasks.TaskCompletionSource<int>();
+        api=new TestTransport{Receivers=0,Pending=source.Task,Now=int.MaxValue-100};
+        native=new NativeTaskbar(api);
+        apply();
+        native.Retry();
+        apply();
+        api.Now=unchecked(api.Now+7500);
+        Assert(apply()==NativeResult.Fallback && api.Connects==1 && api.Stages[api.Stages.Count-1]==NativeStage.Connect,
+            "pending worker is not duplicated across a manual retry or clock wrap");
+        source.SetResult(0);
+        foreach(int wait in new[]{2000,3000,7000}){api.Now+=wait;native.LateReady();}
+        api.Receivers=2;
+        Assert(!native.LateReady() && apply()==NativeResult.Fallback,"late checks stop after three probes");
+        api.Explorer++;
+        Assert(apply()==NativeResult.Active && native.LastError==0,"new Explorer clears old timeout");
+        api=new TestTransport{Receivers=0,Result=unchecked((int)0x8001010A)};
+        native=new NativeTaskbar(api);
+        apply();
+        api.Now=800;
+        Assert(apply()==NativeResult.Fallback && apply()==NativeResult.Fallback && api.Connects==2 &&
+            !native.LateReady() && api.Failures==1,"repeat RPC failure stops after one retry");
     }
 
     /// <summary>验证独立图片设置、按键超时与重置、公告去重、邮件编码和桌面短片的时限。仅使用内存或本次临时图片，无参数及返回值。</summary>
@@ -958,7 +1165,7 @@ class Tests
     /// <summary>用候选程序 path 的本地样本校验附件选择、完整性与版本约束。无网络访问，不执行或修改安装包。</summary>
     static void CheckUpgrade(string path)
     {
-        const string next="1.0.20261224.07",before="1.0.20261224.06";
+        const string next="1.0.20261224.08",before="1.0.20261224.07";
         string name="ClearBar-"+next+"-win-x64-Setup.exe";
         string url="https://github.com/Xy9peng/ClearBar/releases/download/"+next+"/"+name;
         var file=new ReleaseFile{Name=name,State="uploaded",Url=url,Size=new FileInfo(path).Length};
@@ -1032,6 +1239,12 @@ class Tests
             File.WriteAllLines(path,new[]{failure,"20261224110100 ! private 0x80004005",failure+" file.txt",valid+" user"});
             recent=Diagnostics.Recent(path,7,now);
             Assert(recent.Length==1 && recent[0]==failure,"only allow listed error categories and fixed codes");
+            string stage="20261224110100 @ Partial 7500 1/2 0x00000102";
+            string task="20261224110100 ! register 0x80004005";
+            File.WriteAllLines(path,new[]{stage,task,stage+" path",stage.Replace("Partial","example"),
+                stage.Replace("7500","123456"),stage.Replace("1/2","user"),task+" invalid"});
+            recent=Diagnostics.Recent(path,7,now);
+            Assert(recent.Length==2 && recent[0]==stage && recent[1]==task,"only bounded fixed-format XAML and task events");
             // 最近写过的文件也应淘汰内部的旧记录。
             string current=DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff",System.Globalization.CultureInfo.InvariantCulture)+" [1] startup";
             File.WriteAllLines(path,new[]{"2020-01-01 08:00:00.000 [1] old",current});
@@ -1178,12 +1391,20 @@ class Tests
     {
         internal string Run;
         internal Exception CreateError;
+        internal Exception FirstReadError;
+        internal bool Delayed;
+        internal int Creations,PostReads;
         internal bool Registered,FailWrite,FailDelete,FailCreate,Unavailable;
         internal int Writes;
         internal override string ReadRun(){return Run;}
         internal override bool ReadTask()
         {
             if(Unavailable) throw new UnauthorizedAccessException();
+            if(Registered && ++PostReads==1)
+            {
+                if(FirstReadError!=null) throw FirstReadError;
+                if(Delayed) return false;
+            }
             return Registered;
         }
         internal override void WriteRun(string old,string value)
@@ -1194,6 +1415,7 @@ class Tests
         }
         internal override void CreateTask()
         {
+            Creations++;
             if(CreateError!=null)
             {
                 throw CreateError;
@@ -1230,12 +1452,22 @@ class Tests
         Assert(refused.Setup(true,false)==LoginMode.Normal && refused.Writes==1,"existing normal is respected");
         var unavailable=new FakeLogin{Unavailable=true};
         Assert(unavailable.Setup(true,false)==LoginMode.Normal && unavailable.Writes==1,"scheduler unavailable keeps normal");
-        Engine.Logging=logging;
+        Assert(unavailable.QueryError is UnauthorizedAccessException,"unreadable task is distinct from disabled task");
+        foreach(bool delayed in new[]{true,false})
+        {
+            var deferred=new FakeLogin{Run=LoginStartup.Command,Delayed=delayed};
+            if(!delayed) deferred.FirstReadError=new COMException("test",unchecked((int)0x80004005));
+            deferred.Read();
+            deferred.Change(LoginMode.Quick,false);
+            Assert(deferred.Registered && deferred.Run==null && deferred.PostReads==2 &&
+                deferred.Creations==1 && deferred.Writes==2,"one read-only verification retry after "+(delayed?"delayed task":"E_FAIL"));
+        }
         var desktop=new Desktop{Unavailable=true};
         Assert(desktop.WaitForDesktop(50),"login waits for shell");
         desktop.Unavailable=false;
         desktop.XamlCount=1;
         Assert(desktop.WaitForDesktop(9200) && !desktop.WaitForDesktop(10000),"bound cold login polling");
+        Assert(!desktop.WaitForDesktop(200,true) && desktop.WaitForDesktop(200),"native login accepts an untitled bridge without weakening capture checks");
         desktop.XamlCount=2;
         Assert(!desktop.WaitForDesktop(220) && desktop.Writes==0,"early desktop ready without accent writes");
         // 复现系统返回 E_FAIL 的两个入口。回读必须反映真实状态，不能擅自打开普通自启。
@@ -1253,7 +1485,7 @@ class Tests
                 }
                 broken.Read();
             }
-            Assert(errors==2 && broken.Writes==0 && broken.Run==entry && !broken.Registered &&
+            Assert(errors==2 && broken.Creations==2 && broken.Writes==0 && broken.Run==entry && !broken.Registered &&
                 broken.ChangeErrorKey(LoginMode.Quick)==(entry==null?"QuickOff":"QuickKept"),
                 "repeat scheduler E_FAIL preserves "+broken.Mode);
             broken.Unavailable=true;
@@ -1300,6 +1532,7 @@ class Tests
         bool conflict=false;
         try { login.Read(); } catch(InvalidDataException) { conflict=true; }
         Assert(conflict && login.Writes==0,"foreign startup value protected");
+        Engine.Logging=logging;
     }
 
     // Build an in-memory definition through Windows COM. Never register, delete or run a task.
@@ -1328,6 +1561,7 @@ class Tests
     [STAThread]
     static int Main(string[] args)
     {
+        if(Array.IndexOf(args,"--bench")>=0) return MeasureForeground();
         if(Array.IndexOf(args,"--scheduler")>=0)
         {
             try { CheckScheduler(); }
@@ -1395,11 +1629,14 @@ class Tests
         CheckRepeatedClose();
         CheckLogin();
         CheckNative();
+        CheckDiscovery();
         CheckIteration();
         CheckLanguages();
         CheckRecovery();
         CheckSegments();
         CheckForeground();
+        CheckColorEdges();
+        CheckSolidIcons();
         string root=AppDomain.CurrentDomain.BaseDirectory;
         string path=Path.Combine(root,"ClearBar.exe");
         if(Array.IndexOf(args,"--candidate")>=0 || !File.Exists(path))
@@ -1427,8 +1664,8 @@ class Tests
 #endif
         CheckUpgrade(path);
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.0.7.0","candidate version");
-        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261224.07","release product version");
+        Assert(app.GetName().Version.ToString()=="1.0.8.0","candidate version");
+        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261224.08","release product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||

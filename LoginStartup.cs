@@ -23,6 +23,7 @@ namespace ClearBar
         internal LoginMode Mode { get; private set; }
         internal string Previous { get; private set; }
         internal bool Available { get; private set; }
+        internal Exception QueryError { get; private set; }
         string run;
         bool scheduled;
         dynamic service,folder;
@@ -144,11 +145,39 @@ namespace ClearBar
                 if(!Path.IsPathRooted(Previous)) throw new InvalidDataException();
             }
             Available=true;
+            QueryError=null;
             try { scheduled=ReadTask(); }
             catch(InvalidDataException) { throw; }
-            catch(Exception) { Available=false; scheduled=false; }
+            catch(Exception error)
+            {
+                Available=false;
+                scheduled=false;
+                QueryError=error;
+                Diagnostics.Fault("readTask",error.HResult);
+            }
             if(scheduled && Previous!=null) throw new InvalidDataException();
             Mode=scheduled?LoginMode.Quick:run!=null && Previous==null?LoginMode.Normal:LoginMode.Off;
+        }
+
+        // 只在成功创建后短暂等待计划程序回读。缺失或 E_FAIL 时再读一次，
+        // 不重新注册，不把访问被拒或同名冲突视为暂时故障。调用端在后台线程执行。
+        void VerifyCreated()
+        {
+            try
+            {
+                try { if(ReadTask()) return; }
+                catch(System.Runtime.InteropServices.COMException error)
+                {
+                    if(error.HResult!=unchecked((int)0x80004005)) throw;
+                }
+                System.Threading.Thread.Sleep(200);
+                if(!ReadTask()) throw new InvalidOperationException();
+            }
+            catch(Exception error)
+            {
+                Diagnostics.Fault("verifyTask",error.HResult);
+                throw;
+            }
         }
 
         /// <summary>根据失败的目标 requested 与重新读出的状态返回提示词条。无法确认时不推断是否已启用，无副作用。</summary>
@@ -203,15 +232,28 @@ namespace ClearBar
                 run!=ReadRun() || (Available && scheduled!=ReadTask())) throw new InvalidOperationException();
             if(next==LoginMode.Quick)
             {
-                if(!scheduled) CreateTask();
+                if(!scheduled)
+                {
+                    try { CreateTask(); }
+                    catch(Exception error)
+                    {
+                        Diagnostics.Fault("register",error.HResult);
+                        throw;
+                    }
+                }
                 try
                 {
-                    if(!ReadTask()) throw new InvalidOperationException();
+                    if(!scheduled) VerifyCreated();
+                    else if(!ReadTask()) throw new InvalidOperationException();
                     if(run!=null) WriteRun(run,null);
                 }
                 catch
                 {
-                    if(!scheduled && ReadTask()) DeleteTask();
+                    if(!scheduled)
+                    {
+                        try { if(ReadTask()) DeleteTask(); }
+                        catch(Exception rollback){TaskbarGuard.Log("login rollback",rollback);}
+                    }
                     throw;
                 }
             }

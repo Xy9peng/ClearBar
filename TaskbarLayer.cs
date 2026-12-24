@@ -263,7 +263,7 @@ namespace ClearBar
         readonly uint owner;
         readonly Bounds area;
         readonly int width,height;
-        readonly int[] pixels;
+        readonly int[] captured,pixels;
         readonly int[] histogram=new int[256];
         int clockLeft,clockRight,lastClock;
         Task<Rectangle> clockLookup;
@@ -292,7 +292,8 @@ namespace ClearBar
             {
                 throw new InvalidOperationException("当前任务栏尺寸不支持整条显示。");
             }
-            pixels=new int[width*height];
+            captured=new int[width*height];
+            pixels=new int[captured.Length];
         }
 
         /// <summary>检查前景所在的物理位置、归属和样式，active 表示已经启用。返回是否有效，必要时调整本程序窗口层级。</summary>
@@ -392,10 +393,28 @@ namespace ClearBar
             return false;
         }
 
-        /// <summary>从 data 分离预乘前景。w、h 为物理尺寸，hist 统计中性底色，split 仅在首次接手分段时给出。原地更新，返回是否可识别。</summary>
-        internal static bool Separate(int[] data,int w,int h,int[] hist,Segments.Layout split=null,
-            int clockStart=0,int clockEnd=0,int letters=0)
+        // 用边缘内侧同色的二维色块估计非饱和图标本色。要求三个通道都能由同一覆盖率解释，
+        // 避免拿相邻文字或另一枚图标的颜色补边。只推算覆盖率，不平均相邻像素。
+        static int ColorCoverage(int[] source,int i,int step,int cross,int mid,int r,int g,int b,int minimum)
         {
+            int sample=source[i+step];
+            if(sample!=source[i+2*step] || (sample!=source[i+step+cross] && sample!=source[i+step-cross])) return 256;
+            int dr=((sample>>16)&255)-mid,dg=((sample>>8)&255)-mid,db=(sample&255)-mid;
+            int chroma=Math.Max(dr,Math.Max(dg,db))-Math.Min(dr,Math.Min(dg,db));
+            if(chroma<=32) return 256;
+            int length=dr*dr+dg*dg+db*db;
+            int a=((r*dr+g*dg+b*db)*255+length/2)/length;
+            if(a<0 || a>255 || Math.Abs(255*r-a*dr)>255 || Math.Abs(255*g-a*dg)>255 ||
+                Math.Abs(255*b-a*db)>255) return 256;
+            // 低色度参考逐步减弱，避免在灰阶抗锯齿附近增加新的硬阈值。
+            return minimum+(Math.Max(0,a-minimum)*Math.Min(64,chroma-32)+32)/64;
+        }
+
+        /// <summary>从 data 分离预乘前景。w、h 为物理尺寸，hist 统计中性底色，split 仅在首次接手分段时给出。实时采样复用独立的输出缓冲区。</summary>
+        internal static bool Separate(int[] data,int w,int h,int[] hist,Segments.Layout split=null,
+            int clockStart=0,int clockEnd=0,int letters=0,int[] output=null)
+        {
+            if(output==null){output=data;data=(int[])data.Clone();}
             if(split!=null)
             {
                 // 系统会把被裁去的像素交回成实黑。沿圆角向两侧最多扩展一个半径，仍在布局预留的安全余量内。
@@ -471,10 +490,9 @@ namespace ClearBar
                 int high=Math.Max(Math.Max(r,g),b),low=Math.Min(Math.Min(r,g),b);
                 if(i<skip || p==0 || (Math.Max(high-mid,mid-low)<=5 && high-low<=3))
                 {
-                    data[i]=0;
+                    output[i]=0;
                     continue;
                 }
-                // 保留有色图标实心区域，文字的抗锯齿边沿按亮度差反算不透明度。
                 foreground++;
                 if(i>=start && i<end)
                 {
@@ -485,17 +503,30 @@ namespace ClearBar
                     if(light==(mid<128)){span=spanText;}
                     int coverage=(Math.Abs(luminance-mid)*255+span/2)/span;
                     bool white=letters==0?light:letters==1;
-                    data[i]=(coverage<<24)|(white?coverage*0x010101:0);
+                    output[i]=(coverage<<24)|(white?coverage*0x010101:0);
                     continue;
                 }
-                int alpha=Math.Max((high-mid)*255/(255-mid),(mid-low)*255/mid);
-                // 只让明显有色的图标保持实心。原先将 221..254 整段拉满会损失字边层次。
-                if(high-low>40)
-                {
-                    alpha=255;
-                }
+                // 灰底给 RGB 三通道增加同一数值。若按色差反算的底色恰好等于最低通道，
+                // 色差就是饱和图标的覆盖率，避免用接近 0 的分母放大取整误差。
+                int alpha=high-low;
                 int basePart=(mid*(255-alpha)+127)/255;
-                data[i]=(alpha<<24)|(Math.Min(alpha,Math.Max(r-basePart,0))<<16)|
+                if(basePart!=low)
+                {
+                    // 其它颜色与灰阶按两端通道反解，不再按色差阈值把边缘强制变为实心。
+                    alpha=Math.Max((high-mid)*255/(255-mid),(mid-low)*255/mid);
+                    if(high-low>3 && alpha<255 && i>=2*w && i<data.Length-2*w && i>=rowEnd-w+2 && i<rowEnd-2)
+                    {
+                        int dr=r-mid,dg=g-mid,db=b-mid;
+                        int horizontal=Math.Min(ColorCoverage(data,i,1,w,mid,dr,dg,db,alpha),
+                            ColorCoverage(data,i,-1,w,mid,dr,dg,db,alpha));
+                        int vertical=Math.Min(ColorCoverage(data,i,w,1,mid,dr,dg,db,alpha),
+                            ColorCoverage(data,i,-w,1,mid,dr,dg,db,alpha));
+                        int inferred=Math.Min(horizontal,vertical);
+                        if(inferred<=255) alpha=inferred;
+                    }
+                    basePart=(mid*(255-alpha)+127)/255;
+                }
+                output[i]=(alpha<<24)|(Math.Min(alpha,Math.Max(r-basePart,0))<<16)|
                     (Math.Min(alpha,Math.Max(g-basePart,0))<<8)|Math.Min(alpha,Math.Max(b-basePart,0));
             }
             return foreground>h && foreground<data.Length/2;
@@ -544,7 +575,7 @@ namespace ClearBar
                 return false;
             }
             GdiFlush();
-            Marshal.Copy(bits,pixels,0,pixels.Length);
+            Marshal.Copy(bits,captured,0,captured.Length);
             // 独立查询，不让 UI 自动化卡住取帧。两次查询最少间隔十秒，单屏限一个在途请求。
             int now=Environment.TickCount;
             if(clockLookup!=null && clockLookup.IsCompleted)
@@ -559,8 +590,8 @@ namespace ClearBar
                 lastClock=now;
                 clockLookup=Task.Run((Func<Rectangle>)LocateClock);
             }
-            if(!Separate(pixels,width,height,histogram,split,clockLeft,clockRight,
-                Engine.LetterMode==0 || SystemInformation.HighContrast?0:Engine.LetterMode))
+            if(!Separate(captured,width,height,histogram,split,clockLeft,clockRight,
+                Engine.LetterMode==0 || SystemInformation.HighContrast?0:Engine.LetterMode,pixels))
             {
                 return false;
             }

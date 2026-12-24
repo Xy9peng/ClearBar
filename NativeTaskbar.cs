@@ -75,18 +75,39 @@ namespace ClearBar
         }
 
         internal virtual uint Shell { get { return probe.Owner(GetShellWindow()); } }
+        internal virtual int Ticks { get { return Environment.TickCount; } }
+        internal virtual void Trace(NativeStage stage,int elapsed,int ready,int total,int code)
+        {
+            Diagnostics.Native(stage,elapsed,ready,total,code);
+        }
         internal virtual void Report(int error){TaskbarGuard.Log("native unavailable 0x"+error.ToString("X8"));}
         internal virtual List<IntPtr> Bars() { return probe.Read(); }
+
+        internal virtual bool HasBridge(IntPtr bar)
+        {
+            uint shell=Shell;
+            return shell!=0 && probe.Owner(bar)==shell && probe.HasBridge(bar);
+        }
 
         internal virtual IntPtr Receiver(IntPtr bar)
         {
             uint shell=Shell;
-            IntPtr child=probe.Content(bar);
-            if(shell==0 || probe.Owner(bar)!=shell || child==IntPtr.Zero || probe.Owner(child)!=shell)
-                return IntPtr.Zero;
-            string name=bar.ToInt64().ToString(CultureInfo.InvariantCulture)+"."+child.ToInt64().ToString(CultureInfo.InvariantCulture);
-            IntPtr window=Probe.FindWindowEx(MessageOnly,IntPtr.Zero,Channel,name);
-            return window!=IntPtr.Zero && probe.Owner(window)==shell?window:IntPtr.Zero;
+            if(shell==0 || probe.Owner(bar)!=shell) return IntPtr.Zero;
+            // 原生端按父子句柄发布端点。标题可能尚未设置，且第一个桥接窗口不一定有端点。
+            // 只接受同一 shell 下唯一匹配的直系桥接窗口，合成取帧仍使用原有严格检查。
+            IntPtr child=IntPtr.Zero,match=IntPtr.Zero;
+            for(int i=0;i<16;i++)
+            {
+                child=Probe.FindWindowEx(bar,child,Probe.BridgeClass,null);
+                if(child==IntPtr.Zero) return match;
+                if(probe.Owner(child)!=shell) continue;
+                string name=bar.ToInt64().ToString(CultureInfo.InvariantCulture)+"."+child.ToInt64().ToString(CultureInfo.InvariantCulture);
+                IntPtr window=Probe.FindWindowEx(MessageOnly,IntPtr.Zero,Channel,name);
+                if(window==IntPtr.Zero || probe.Owner(window)!=shell) continue;
+                if(match!=IntPtr.Zero) return IntPtr.Zero;
+                match=window;
+            }
+            return IntPtr.Zero;
         }
 
         // The first AcrylicBrush can take longer than a regular UI update to initialize.
@@ -109,17 +130,18 @@ namespace ClearBar
 
         // The only entry point is Microsoft's XAML Diagnostics API. A worker can discover
         // islands but never change a brush. Only the current UI generation can request that.
-        internal virtual Task<int> Connect()
+        internal virtual Task<int> Connect(uint expected)
         {
-            uint expected=Shell;
             var done=new TaskCompletionSource<int>();
             var thread=new Thread(delegate()
             {
+                int start=Ticks;
+                NativeStage stage=NativeStage.Verify;
+                int result=unchecked((int)0x80070490);
                 try
                 {
                     if(expected==0 || expected!=Shell || probe.Read().Count==0)
                     {
-                        done.TrySetResult(unchecked((int)0x80070490));
                         return;
                     }
                     using(var explorer=Process.GetProcessById((int)expected))
@@ -130,15 +152,22 @@ namespace ClearBar
                             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),
                             StringComparison.OrdinalIgnoreCase))
                             throw new InvalidOperationException();
+                        stage=NativeStage.Open;
                         using(var component=OpenComponent(Path.GetDirectoryName(Engine.Regions)))
                         {
                             if(explorer.HasExited || Shell!=expected) throw new InvalidOperationException();
-                            int result=InitializeXamlDiagnosticsEx("VisualDiagConnection1",expected,null,component.Name,Component,null);
-                            done.TrySetResult(result);
+                            Trace(stage,unchecked(Ticks-start),0,0,0);
+                            stage=NativeStage.Init;
+                            result=InitializeXamlDiagnosticsEx("VisualDiagConnection1",expected,null,component.Name,Component,null);
                         }
                     }
                 }
-                catch(Exception error){done.TrySetResult(error.HResult);}
+                catch(Exception error){result=error.HResult;}
+                finally
+                {
+                    done.TrySetResult(result);
+                    Trace(stage,unchecked(Ticks-start),0,0,result);
+                }
             });
             thread.IsBackground=true;
             thread.SetApartmentState(ApartmentState.MTA);
@@ -148,6 +177,7 @@ namespace ClearBar
     }
 
     internal enum NativeResult { Waiting, Active, Fallback, Restoring }
+    internal enum NativeStage { Verify, Open, Init, Bridge, Connect, Retry, Wait, Partial, Send, Ready, Late }
 
     // All-or-nothing across displays. A timeout may have applied a brush, so track even
     // the last unacknowledged endpoint until it explicitly resets or disappears.
@@ -157,18 +187,40 @@ namespace ClearBar
         readonly Dictionary<IntPtr,IntPtr> targets=new Dictionary<IntPtr,IntPtr>();
         Task<int> connect;
         uint shell;
-        int started;
-        bool attempted,blocked;
+        const int DiscoveryMs=7500;
+        static readonly int[] LateChecks={2000,5000,12000};
+        int started,retryAt,lateStart,lateIndex;
+        bool discovering,blocked,retried;
+        NativeStage? previous;
         internal int LastError { get; private set; }
         internal NativeTaskbar(NativeTransport transport){api=transport;}
         internal bool Active { get { return targets.Count>0; } }
+        internal bool PollSoon { get { return discovering && unchecked(api.Ticks-started)<DiscoveryMs; } }
         internal int Count { get { return targets.Count; } }
         internal static bool Supports(int style){return style>=0 && style<=2;}
         internal void Retry()
         {
             blocked=false;
-            if(connect==null || connect.IsCompleted){attempted=false;connect=null;}
-            started=Environment.TickCount;
+            LastError=0;
+            if(connect!=null && connect.IsCompleted) connect=null;
+            discovering=false;
+            previous=null;
+            lateIndex=LateChecks.Length;
+        }
+
+        // 仅观察迟到的端点。全屏就绪前不停止合成，不重复初始化已成功或仍在进行的连接。
+        internal bool LateReady()
+        {
+            if(!blocked || Active || lateIndex>=LateChecks.Length) return false;
+            int elapsed=unchecked(api.Ticks-lateStart);
+            if(elapsed<LateChecks[lateIndex]) return false;
+            lateIndex++;
+            if(api.Shell!=shell) return false;
+            var bars=api.Bars();
+            if(bars.Count==0 || !bars.TrueForAll(bar=>api.Receiver(bar)!=IntPtr.Zero)) return false;
+            api.Trace(NativeStage.Late,elapsed,bars.Count,bars.Count,0);
+            Retry();
+            return true;
         }
 
         internal bool Restore(IntPtr client)
@@ -182,12 +234,70 @@ namespace ClearBar
             return !Active;
         }
 
-        NativeResult Fail(IntPtr client,int error)
+        NativeResult Fail(IntPtr client,int error,NativeStage stage,int ready,int total)
         {
             LastError=error;
-            if(!blocked) api.Report(error);
+            api.Trace(stage,discovering?unchecked(api.Ticks-started):0,ready,total,error);
+            api.Report(error);
             blocked=true;
+            if(error==258)
+            {
+                lateStart=api.Ticks;
+                lateIndex=0;
+            }
             return Restore(client)?NativeResult.Fallback:NativeResult.Restoring;
+        }
+
+        static bool Transient(int code)
+        {
+            // 仅处理桌面尚未就绪、RPC 暂忙或已返回的超时。权限、校验失败均不重试。
+            return code==unchecked((int)0x80070490) || code==unchecked((int)0x8001010A) ||
+                code==unchecked((int)0x800705B4);
+        }
+
+        NativeResult Discover(IntPtr client,List<IntPtr> bars,int ready)
+        {
+            if(!discovering)
+            {
+                discovering=true;
+                started=api.Ticks;
+                retried=false;
+                retryAt=0;
+                previous=null;
+            }
+            int elapsed=unchecked(api.Ticks-started);
+            NativeStage stage;
+            if(ready>0) stage=NativeStage.Partial;
+            else if(!bars.TrueForAll(api.HasBridge)) stage=NativeStage.Bridge;
+            else
+            {
+                if(connect==null && elapsed>=retryAt && elapsed<DiscoveryMs)
+                    connect=api.Connect(shell);
+                stage=connect==null?NativeStage.Retry:NativeStage.Connect;
+                if(connect!=null && connect.IsCompleted)
+                {
+                    int code=connect.Result;
+                    if(code<0)
+                    {
+                        if(retried || !Transient(code) || elapsed+800>=DiscoveryMs)
+                            return Fail(client,code,NativeStage.Connect,ready,bars.Count);
+                        retried=true;
+                        retryAt=elapsed+800;
+                        connect=null;
+                        stage=NativeStage.Retry;
+                        api.Trace(stage,elapsed,ready,bars.Count,code);
+                        previous=stage;
+                    }
+                    else stage=NativeStage.Wait;
+                }
+            }
+            if(elapsed>=DiscoveryMs) return Fail(client,258,stage,ready,bars.Count);
+            if(stage!=previous)
+            {
+                api.Trace(stage,elapsed,ready,bars.Count,0);
+                previous=stage;
+            }
+            return NativeResult.Waiting;
         }
 
         internal NativeResult Apply(IntPtr client,int style,int transparency)
@@ -227,28 +337,23 @@ namespace ClearBar
             if(receivers.Count!=bars.Count)
             {
                 if(!Restore(client)) return NativeResult.Restoring;
-                if(!attempted)
-                {
-                    attempted=true;
-                    started=Environment.TickCount;
-                    if(receivers.Count==0) connect=api.Connect();
-                }
-                if(connect!=null && connect.IsCompleted && connect.Result<0)
-                    return Fail(client,connect.Result);
-                if(unchecked(Environment.TickCount-started)>=7500) return Fail(client,258);
-                return NativeResult.Waiting;
+                return Discover(client,bars,receivers.Count);
             }
             // 分段保留系统背景时仅请求文字；高对比度以系统可读性为准。
             int letters=System.Windows.SystemParameters.HighContrast?0:Engine.LetterMode;
             int command=(labels?4:(style+1)|((100-transparency)<<8)) | (letters<<16);
+            bool wasActive=Active;
             foreach(var bar in bars)
             {
                 targets[bar]=receivers[bar];
-                if(!api.Send(bar,receivers[bar],client,command)) return Fail(client,unchecked((int)0x80004005));
+                if(!api.Send(bar,receivers[bar],client,command))
+                    return Fail(client,unchecked((int)0x80004005),NativeStage.Send,receivers.Count,bars.Count);
             }
             // A later topology change gets its own discovery window.
-            attempted=false;
-            connect=null;
+            if(!wasActive || discovering)
+                api.Trace(NativeStage.Ready,discovering?unchecked(api.Ticks-started):0,bars.Count,bars.Count,0);
+            discovering=false;
+            if(connect!=null && connect.IsCompleted) connect=null;
             LastError=0;
             return NativeResult.Active;
         }

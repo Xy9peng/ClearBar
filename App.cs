@@ -36,8 +36,8 @@ using Forms=System.Windows.Forms;
 
 [assembly: AssemblyTitle("澄栏 ClearBar")]
 [assembly: AssemblyProduct("ClearBar")]
-[assembly: AssemblyVersion("1.0.7.0")]
-[assembly: AssemblyInformationalVersion("1.0.20261224.07")]
+[assembly: AssemblyVersion("1.0.8.0")]
+[assembly: AssemblyInformationalVersion("1.0.20261224.08")]
 [assembly: AssemblyCompany("Xy9peng")]
 
 namespace ClearBar {
@@ -377,8 +377,8 @@ namespace ClearBar {
                 await Task.Run(()=>current.Read());
                 if(quitting) return;
                 startup=current;
-                login.IsChecked=current.Mode!=LoginMode.Off;
-                quickLogin.IsChecked=current.Mode==LoginMode.Quick;
+                login.IsChecked=!current.Available && current.Mode==LoginMode.Off?(bool?)null:current.Mode!=LoginMode.Off;
+                quickLogin.IsChecked=current.Available?(bool?)(current.Mode==LoginMode.Quick):null;
                 login.IsEnabled=true;
                 // 注册失败后只回读，不自动重试，也不改成另一种启动入口。
                 quickLogin.IsEnabled=current.Available;
@@ -388,6 +388,10 @@ namespace ClearBar {
                 if(changeError!=null)
                 {
                     ShowLoginError(current.ChangeErrorKey(requested.Value),changeError);
+                }
+                else if(current.QueryError!=null)
+                {
+                    ShowLoginError("LoginUnknown",current.QueryError);
                 }
             }
             catch(Exception ex)
@@ -1200,8 +1204,7 @@ namespace ClearBar {
             Try(Check);
         }
 
-        // Stop the compositor before the native renderer can take over. On failure the
-        // fallback stays active until a manual retry or a desktop change.
+        // 先确认迟到的端点已全部就绪，再停用合成。实际切换仍须通过每屏确认和失败还原。
         bool CheckNative()
         {
             bool glassSplit=style==Engine.Split && Engine.SplitGlass;
@@ -1210,7 +1213,7 @@ namespace ClearBar {
             bool custom=glassSplit || media || (style==2 && Engine.DarkTint!=Engine.DefaultDark) ||
                 (style==1 && Engine.Tint!=Engine.DefaultTint);
             bool wanted=NativeTransport.Included && Engine.NativePreferred && (NativeTaskbar.Supports(style) || glassSplit || media || textOnly);
-            if(!wanted) usingFallback=false;
+            if(!wanted || (usingFallback && native.LateReady())) usingFallback=false;
             if(!wanted || usingFallback)
             {
                 if(native.Restore(Controller))
@@ -1266,6 +1269,7 @@ namespace ClearBar {
                 usingFallback=true;
                 return false;
             }
+            if(result==NativeResult.Waiting && native.PollSoon) desktopWait.Start();
             renderer.Text=Locale.Text(result==NativeResult.Waiting?"NativePending":"Retry");
             Set(Locale.Text("Wait"),Locale.Text(result==NativeResult.Waiting?"NativePending":"Restore"),false);
             return true;
@@ -1282,7 +1286,7 @@ namespace ClearBar {
             untilCheck=1;
             if(waitingForDesktop)
             {
-                if(new Probe().WaitForDesktop(launch.ElapsedMilliseconds))
+                if(new Probe().WaitForDesktop(launch.ElapsedMilliseconds,NativeTransport.Included && Engine.NativePreferred))
                 {
                     desktopWait.Start();
                     return;

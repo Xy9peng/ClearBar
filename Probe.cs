@@ -90,10 +90,18 @@ namespace ClearBar
             return result;
         }
 
+        internal const string BridgeClass="Windows.UI.Composition.DesktopWindowContentBridge";
+
         /// <summary>返回 window 直接持有的任务栏内容窗口。不存在时返回零，无副作用。</summary>
         internal virtual IntPtr Content(IntPtr window)
         {
-            return FindWindowEx(window,IntPtr.Zero,"Windows.UI.Composition.DesktopWindowContentBridge","DesktopWindowXamlSource");
+            return FindWindowEx(window,IntPtr.Zero,BridgeClass,"DesktopWindowXamlSource");
+        }
+
+        internal virtual bool HasBridge(IntPtr window)
+        {
+            var child=FindWindowEx(window,IntPtr.Zero,BridgeClass,null);
+            return child!=IntPtr.Zero && Owner(child)==Owner(window);
         }
 
         /// <summary>检查 window 下是否有独立 XAML 内容层，返回检测结果。无副作用。</summary>
@@ -104,11 +112,12 @@ namespace ClearBar
 
         // Early logon can precede the bridge by several seconds. Do not mistake a
         // partially built XAML taskbar for a legacy taskbar or write its accent.
-        internal bool WaitForDesktop(long elapsedMs)
+        internal bool WaitForDesktop(long elapsedMs,bool native=false)
         {
             if(elapsedMs>=10000) return false;
             var bars=Read();
-            return bars.Count==0 || !bars.TrueForAll(HasXaml);
+            if(bars.Count==0) return true;
+            return native?!bars.TrueForAll(HasBridge):!bars.TrueForAll(HasXaml);
         }
     }
 }

@@ -51,6 +51,11 @@ static class Fixture
                     var receiver=transport.Receiver(bar);
                     if(receiver!=IntPtr.Zero)
                     {
+                        if(!PostMessage(bar,0x8000+92,IntPtr.Zero,IntPtr.Zero)) return 18;
+                        var renamed=child.StandardOutput.ReadLineAsync();
+                        if(!renamed.Wait(2000) || renamed.Result!="renamed" || probe.Content(bar)!=IntPtr.Zero ||
+                            !transport.HasBridge(bar) || transport.Receiver(bar)!=receiver) return 19;
+                        Console.WriteLine("OK matching XAML receiver survives changed bridge title");
                         foreach(int command in new[]{1,2|(25<<8),2|(75<<8),3,0,1})
                         {
                             uint timeout=transport.ReplyTimeout(command,transport.Shell);
