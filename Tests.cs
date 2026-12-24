@@ -784,13 +784,16 @@ class Tests
             double left=hide.TranslatePoint(new Point(),panel).X;
             var combo=(FrameworkElement)panel.FindName("Language");
             var news=(FrameworkElement)panel.FindName("News");
-            complete&=combo.TranslatePoint(new Point(combo.ActualWidth,0),panel).X<=news.TranslatePoint(new Point(),panel).X;
+            var historyButton=(FrameworkElement)panel.FindName("NoticeButton");
             ((FrameworkElement)panel.FindName("HomePage")).Visibility=Visibility.Collapsed;
             ((FrameworkElement)panel.FindName("ConsolePage")).Visibility=Visibility.Visible;
             ((FrameworkElement)panel.FindName("Themes")).Visibility=Visibility.Visible;
             panel.Measure(new Size(464,double.PositiveInfinity));
             panel.Arrange(new Rect(panel.DesiredSize));
             panel.UpdateLayout();
+            complete&=news.ActualHeight>0 && historyButton.ActualHeight>0 &&
+                combo.TranslatePoint(new Point(0,combo.ActualHeight),panel).Y<=news.TranslatePoint(new Point(),panel).Y &&
+                news.TranslatePoint(new Point(news.ActualWidth,0),panel).X<=historyButton.TranslatePoint(new Point(),panel).X;
             var nativeLabel=(FrameworkElement)panel.FindName("NativeLabel");
             var login=(FrameworkElement)panel.FindName("LoginLabel");
             var quick=(FrameworkElement)panel.FindName("QuickLogin");
@@ -832,9 +835,8 @@ class Tests
             ((FrameworkElement)panel.FindName("NewsPage")).Visibility=Visibility.Visible;
             ((System.Windows.Controls.TextBlock)panel.FindName("NewsHeading")).Text=Locale.Text("Update");
             ((System.Windows.Controls.TextBlock)panel.FindName("NewsVersion")).Text="ClearBar   1.0.20261224.05   →   1.0.20261224.06";
-            ((System.Windows.Controls.TextBlock)panel.FindName("NewsSummary")).Text=new string('测',800);
+            ((FrameworkElement)panel.FindName("NewsBody")).Visibility=Visibility.Collapsed;
             ((FrameworkElement)panel.FindName("ReleaseBody")).Visibility=Visibility.Visible;
-            ((FrameworkElement)panel.FindName("NoticeTitle")).Visibility=Visibility.Visible;
             ((System.Windows.Controls.TextBlock)panel.FindName("ReleaseNotes")).Text=new string('x',6000);
             ((System.Windows.Controls.TextBlock)panel.FindName("InstallInfo")).Text=Locale.Text("InstallInfo");
             ((System.Windows.Controls.Button)panel.FindName("Install")).Content=Locale.Text("KeepPortable");
@@ -845,6 +847,19 @@ class Tests
             Assert(fits && panel.DesiredSize.Height<=820 && last.ActualHeight>0 &&
                 last.TranslatePoint(new Point(0,last.ActualHeight),panel).Y<panel.DesiredSize.Height,
                 "check intervals and portable update layout "+Locale.Codes[index]+" height="+panel.DesiredSize.Height);
+            ((FrameworkElement)panel.FindName("NewsPage")).Visibility=Visibility.Collapsed;
+            foreach(string name in new[]{"NoticesPage","FeedbackPage"})
+            {
+                var view=(FrameworkElement)panel.FindName(name);
+                view.Visibility=Visibility.Visible;
+                panel.Measure(new Size(464,double.PositiveInfinity));
+                panel.Arrange(new Rect(panel.DesiredSize));
+                panel.UpdateLayout();
+                var control=(System.Windows.Controls.Button)panel.FindName(name=="FeedbackPage"?"Attach":"RefreshNotice");
+                Assert(panel.DesiredSize.Height<=820 && control.ActualHeight>0 && control.ActualWidth>0 &&
+                    (string)control.Content==Locale.Text(name=="FeedbackPage"?"Attach":"Refresh"),name+" "+Locale.Codes[index]);
+                view.Visibility=Visibility.Collapsed;
+            }
         }
         Assert(Locale.Detect("zh-MO")==2 && Locale.Detect("zh-Hant")==1 && Locale.Detect("fr-FR")==4,"locale fallback");
     }
@@ -1162,10 +1177,94 @@ class Tests
         Engine.Decode(new string[0]);
     }
 
+    // 使用模拟时钟、内存状态和托盘回调。不会弹出通知、联网或访问本机设置。
+    static void CheckNewsAlerts()
+    {
+        const string local="1.0.20261224.09",tag="1.0.20261224.10",newer="1.0.20261224.11";
+        string id=new string('A',64);
+        var q=new NewsAlerts();
+        q.Load(new[]{local,id},local);
+        Assert(!q.Release.Unread && !q.Notice.Unread && q.Begin(1,true,true,false)==null,
+            "same version does not cause a notification during migration");
+        q=new NewsAlerts();
+        q.Load(new[]{tag,id},local);
+        Assert(q.Release.Unread && !q.Notice.Unread && q.Begin(1,true,true,false)==null,
+            "legacy premature receipt waits for a fresh version check");
+        q.Release.Observe(tag,true);
+        Assert(q.Begin(2,false,true,false)==null && q.Begin(2,true,true,false)==q.Release,
+            "disabled version channel stays quiet, enabled confirmed update requests a banner");
+        q.Finish(3,false);
+        Assert(q.Release.Unread && q.Release.Shown=="" && q.Begin(60001,true,true,false)==null &&
+            q.Begin(60002,true,true,false)==q.Release,"failed banner retains dot and retries after one minute");
+        Assert(!q.Expired(90001) && q.Expired(90002),"missing display acknowledgement times out");
+        q.Finish(90002,false);
+        Assert(q.Begin(360001,true,true,false)==null && q.Begin(360002,true,true,false)==q.Release,
+            "unconfirmed banner retries once more in five minutes");
+        q.Finish(360003,false);
+        q.Release.Observe(tag,true);
+        Assert(q.Begin(9999999,true,true,false)==null && q.Release.Unread,"no unbounded repeat attempts on polling");
+        var restored=new NewsAlerts();
+        restored.Load(q.Encode(),local);
+        restored.Release.Observe(tag,true);
+        Assert(restored.Release.Unread && restored.Begin(0,true,true,false)==restored.Release,
+            "unconfirmed version survives restart and retries");
+        Assert(restored.Shown(100) && !restored.Shown(105) && restored.Release.Unread,"displayed is distinct from read");
+        var shown=new NewsAlerts();
+        shown.Load(restored.Encode(),local);
+        shown.Release.Observe(tag,true);
+        Assert(shown.Release.Unread && shown.Begin(80000,true,true,false)==null,"restart restores dot without repeating displayed banner");
+        Assert(!shown.Release.View(newer) && shown.Release.View(tag) && !shown.Release.Unread,"only opening matching version clears dot");
+        q=new NewsAlerts();
+        q.Load(shown.Encode(),local);
+        q.Release.Observe(tag,true);
+        Assert(!q.Release.Unread && q.Begin(0,true,true,false)==null,"opened release stays read on restart");
+        q.Release.Observe(newer,true);
+        q.Notice.Observe(new string('B',64),true);
+        Assert(q.Begin(10,true,true,false)==q.Release && q.Shown(20) &&
+            q.Begin(25,true,true,false)==null && q.Click(50)==q.Release,"simultaneous version and notice click goes to version first");
+        Assert(q.Begin(500,true,true,false)==null && q.Begin(2050,true,true,false)==q.Notice,
+            "grace period before pending notice");
+        q.Shown(2051);
+        q.Finish(2200,true);
+        Assert(q.Click(2210)==q.Notice && q.Click(2220)==null,"late click after close routed once to matching notice");
+        q=new NewsAlerts();
+        q.Notice.Observe(id,true);
+        Assert(q.Begin(5,true,true,true)==null && q.Begin(10,true,true,false)==q.Notice,
+            "notice waits briefly for concurrent version check");
+        q.Release.Observe(tag,true);
+        Assert(q.Begin(15,true,true,false)==null && q.Click(16)==q.Notice &&
+            q.Begin(2016,true,true,false)==q.Release,"version cannot overwrite active notice click");
+        q.Release.Observe(newer,true);
+        Assert(!q.Shown(2100) && q.Release.Shown=="" && q.Release.Unread,"obsolete callback never acknowledges newer version");
+        q.Finish(2200,true);
+        Assert(q.Begin(4200,true,true,false)==q.Release && q.ActiveId==newer,"new tag gets its own attempt budget");
+        var manual=new NewsAlerts();
+        manual.Release.Observe(tag,false);
+        Assert(manual.Release.View(tag) && manual.Begin(0,true,true,false)==null,"manual review suppresses duplicate balloon");
+        manual.Notice.Observe(id,true);
+        manual.Notice.Observe("",true);
+        Assert(!manual.Notice.Unread && manual.Begin(0,true,true,false)==null,"withdrawn bulletin clears pending alert");
+        var clock=new NewsSchedule();
+        clock.Start(0,1,360);
+        clock.ReleaseResult(500,false);
+        Assert(clock.ReleaseAt==60500 && clock.NoticeAt==30000,"release failure schedules independent short retry");
+        clock.Start(60500,1,360);
+        clock.ReleaseResult(61000,false);
+        Assert(clock.ReleaseAt==361000,"second release failure schedules five-minute retry");
+        clock.Start(361000,1,360);
+        clock.ReleaseResult(362000,false);
+        Assert(clock.ReleaseAt==361000+360*60000L,"retry exhaustion respects regular interval");
+        clock.Start(400000,1,10);
+        clock.ReleaseResult(402000,true);
+        Assert(clock.ReleaseAt==1000000,"successful release preserves selected interval");
+        Assert(Diagnostics.Event(Step.VersionShown,30000,0,new TimeoutException()).Contains(" Timeout "),
+            "missing tray confirmation has a distinct diagnostic");
+    }
+
     /// <summary>用候选程序 path 的本地样本校验附件选择、完整性与版本约束。无网络访问，不执行或修改安装包。</summary>
     static void CheckUpgrade(string path)
     {
-        const string next="1.0.20261224.08",before="1.0.20261224.07";
+        const string next="1.0.20261224.09",before="1.0.20261224.08";
         string name="ClearBar-"+next+"-win-x64-Setup.exe";
         string url="https://github.com/Xy9peng/ClearBar/releases/download/"+next+"/"+name;
         var file=new ReleaseFile{Name=name,State="uploaded",Url=url,Size=new FileInfo(path).Length};
@@ -1262,6 +1361,176 @@ class Tests
         Assert(bulletin.NewVersion && bulletin.ReleaseRead && bulletin.Notes=="Improvements\n- Speed" &&
             bulletin.Notice=="announcement" && bulletin.Id!="","independent update notes and bulletin");
         Engine.Decode(new string[0]);
+    }
+
+    static void CheckFeedbackAndHistory()
+    {
+        bool logging=Engine.Logging;
+        Engine.Logging=false;
+        string path=Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".log");
+        try
+        {
+            // 内存数据对象，不访问系统剪贴板或发送网络请求。
+            var pixels=System.Windows.Media.Imaging.BitmapSource.Create(2,1,96,96,System.Windows.Media.PixelFormats.Bgra32,
+                null,new byte[]{31,32,33,255,91,92,93,255},8);
+            var data=new DataObject(DataFormats.Bitmap,pixels);
+            var bitmap=FeedbackFile.Prepare(data,1);
+            var image=System.Threading.Tasks.Task.Run(bitmap).Result[0];
+            Assert(FeedbackFile.CanRead(data) && image.Thumbnail.IsFrozen && image.Type=="png" && image.Bytes[0]==137 &&
+                !FeedbackFile.CanRead(new DataObject(DataFormats.UnicodeText,"text")),"paste bitmap off thread, leave text alone");
+            using(var stream=new MemoryStream(image.Bytes))
+            {
+                var read=FeedbackFile.Prepare(new DataObject("PNG",stream),1);
+                Assert(System.Threading.Tasks.Task.Run(read).Result[0].Thumbnail.PixelWidth==2,"clipboard PNG payload");
+            }
+            using(var stream=new MemoryStream())
+            using(var writer=new BinaryWriter(stream))
+            {
+                writer.Write(40);writer.Write(2);writer.Write(1);
+                writer.Write((ushort)1);writer.Write((ushort)32);
+                writer.Write(new byte[24]);
+                writer.Write(new byte[]{0,0,255,0,255,0,0,0});
+                var dib=new DataObject();
+                dib.SetData(DataFormats.Dib,stream,false);
+                var read=FeedbackFile.Prepare(dib,1);
+                Assert(System.Threading.Tasks.Task.Run(read).Result[0].Thumbnail.PixelWidth==2,"clipboard bitmap without PNG");
+            }
+            File.WriteAllText(path,"test log");
+            var files=new DataObject(DataFormats.FileDrop,new[]{path});
+            var log=FeedbackFile.Prepare(files,1)()[0];
+            Assert(log.Type=="txt" && log.Bytes.Length==8 && FeedbackFile.CanRead(files),"local file drop");
+            var pair=new[]{image,log};
+            Assert(!FeedbackFile.Fits(pair,pair) && FeedbackFile.Fits(pair,new[]{image}) &&
+                !FeedbackFile.Fits(pair,new[]{new FeedbackFile{Bytes=new byte[FeedbackFile.MaxBytes]}}),"attachment limits");
+            string encoded=Feedback.Encode(0,"test","body","","1.0.20261224.09","snapshot");
+            string sent=Feedback.IncludeFiles(encoded,pair);
+            Assert(sent.StartsWith("kind=files0&") && sent.Contains("&count=2&type0=png&file0=") &&
+                sent.EndsWith("&type1=txt&file1=dGVzdCBsb2c") && !sent.Contains(log.Name) &&
+                Feedback.IncludeFiles(encoded,new FeedbackFile[0])==encoded,"versioned form without attachment names");
+            Assert(Feedback.Confirmed("ClearBar.OK",false) && !Feedback.Confirmed("ClearBar.OK",true) &&
+                Feedback.Confirmed("ClearBar.Files.OK",true) && !Feedback.Confirmed("Invalid",true),"no partial feedback success");
+            bool rejected=false;
+            try {FeedbackFile.Read(path+".exe");} catch(InvalidDataException){rejected=true;}
+            Assert(rejected,"unsupported attachment rejected");
+            File.WriteAllBytes(path,new byte[]{0,255,255});
+            rejected=false;
+            try {FeedbackFile.Read(path);} catch(ArgumentException){rejected=true;} catch(InvalidDataException){rejected=true;}
+            Assert(rejected,"binary text rejected");
+
+            const string tag="1.0.20261224.08",old="1.0.20261224.07";
+            const string prefix="https://github.com/Xy9peng/ClearBar/releases/tag/";
+            var release=Updates.FromLatestPage(prefix+tag,old);
+            Assert(release.ReleaseHeading=="Update" && release.WebOnly && release.Assets==null &&
+                Updates.FromLatestPage(prefix+tag,tag).ReleaseHeading=="Current","official release fallback without installer");
+            var failed=new Updates{FailedChannel="Update"};
+            failed.ReadNotice(new byte[]{65});
+            Assert(failed.ReleaseHeading=="Check" && !failed.NewVersion,"notice plus failed release never advertises update");
+            rejected=false;
+            try {Updates.FromLatestPage(prefix.Replace("github.com","github.com.invalid")+tag,old);}
+            catch(InvalidDataException){rejected=true;}
+            Assert(rejected,"fallback rejects foreign host");
+            Func<char,string,string> entry=(key,date)=>"{\"sha\":\""+new string(key,40)+
+                "\",\"commit\":{\"committer\":{\"date\":\"2026-12-"+date+"T12:00:00Z\"}}}";
+            string json="["+entry('a',"24")+","+entry('b',"23")+","+entry('c',"22")+","+entry('d',"21")+"]";
+            var utf8=System.Text.Encoding.UTF8;
+            var history=NoticeHistory.Load(1,delegate(string url,int max)
+            {
+                if(url.StartsWith("https://api.github.com/")) return utf8.GetBytes(json);
+                if(url.Contains(new string('b',40))) return utf8.GetBytes("second");
+                if(url.Contains(new string('c',40))) return utf8.GetBytes("  ");
+                return utf8.GetBytes("first");
+            });
+            Assert(!history.Incomplete && !history.More && history.Items.Count==2 && history.Items[0].Time.Day==24 &&
+                history.Items[1].Text=="second","history sorted without duplicates or blank posts");
+            history.Save(path);
+            File.AppendAllText(path,"20261221110000 //?\nnot a date\n");
+            var cached=NoticeHistory.Read(path);
+            var offline=NoticeHistory.Load(1,delegate{throw new System.Net.WebException();});
+            cached.Merge(offline);
+            Assert(offline.Incomplete && cached.Items.Count==2 && cached.Items[0].Text=="first","offline history tolerates damaged lines");
+            for(int n=0;n<=NoticeHistory.Capacity;n++)
+            {
+                var one=new Updates();
+                one.ReadNotice(utf8.GetBytes("item "+n));
+                cached.Add(one,new DateTime(2027,1,1).AddHours(n));
+            }
+            Assert(cached.Items.Count==NoticeHistory.Capacity && cached.Items[0].Text=="item 30","bounded history");
+            var now=new DateTime(2026,12,24,12,0,0,DateTimeKind.Utc);
+            const string stamp="20261224110100 ";
+            var failedEvent=stamp+Diagnostics.Event(Step.Release,8001,0,
+                new System.Net.WebException(path,System.Net.WebExceptionStatus.Timeout));
+            var parse=stamp+Diagnostics.Event(Step.Version,3,0,new InvalidDataException(path));
+            var response=stamp+Diagnostics.Event(Step.Upload,12,403,
+                new System.Net.WebException(path,System.Net.WebExceptionStatus.ProtocolError));
+            var records=new List<string>{failedEvent,parse,response,failedEvent+" path",parse.Replace("Version","Unknown")};
+            for(int n=0;n<25;n++) records.Add(stamp+Diagnostics.Event(Step.Notice,n,304,null));
+            File.WriteAllLines(path,records.ToArray());
+            var recent=Diagnostics.Recent(path,7,now);
+            var preview=new System.Text.StringBuilder(new string('X',600));
+            Diagnostics.AppendRecent(preview,recent);
+            string sample=preview.ToString();
+            Assert(recent.Length==28 && !sample.Contains(path) && sample.Contains("Release 8001 000 Timeout") &&
+                sample.Contains("Version 3 000 Format") && sample.Contains("Upload 12 403 HTTP") &&
+                sample.Length<=Diagnostics.MaxReport,"stage, timing, HTTP, privacy and failure priority");
+        }
+        finally{Engine.Logging=logging;if(File.Exists(path)) File.Delete(path);}
+    }
+
+    static void CheckLogAttachment()
+    {
+        var folder=Directory.CreateDirectory(Path.Combine(Path.GetTempPath(),"ClearBar-"+Guid.NewGuid().ToString("N")));
+        string events=Path.Combine(folder.FullName,"diagnostics.log"),legacy=Path.Combine(folder.FullName,"recovery.log");
+        string personal=Path.Combine(folder.FullName,"chosen.log");
+        bool logging=Engine.Logging;
+        try
+        {
+            Engine.Logging=true;
+            var now=DateTime.UtcNow;
+            var culture=System.Globalization.CultureInfo.InvariantCulture;
+            Func<DateTime,string> line=time=>time.ToString("yyyyMMddHHmmss",culture)+" # Release 123 200 OK 0x00000000";
+            Func<DateTime,string> local=time=>time.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss.fff",culture)+" [1] startup";
+            File.WriteAllText(personal,"leave this file alone");
+            foreach(int days in new[]{1,7,30})
+            {
+                var old=now.AddDays(-days).AddSeconds(-5);
+                File.WriteAllLines(events,new[]{line(old),line(now),"personal data"});
+                File.WriteAllLines(legacy,new[]{local(old),local(now)});
+                Diagnostics.Retain(folder.FullName,days,false,now);
+                Assert(File.ReadAllText(events).Trim()==line(now) && File.ReadAllText(legacy).Trim()==local(now),
+                    "automatic retention "+days+" days, both logs");
+            }
+            var data=new List<string>();
+            for(int i=500;i>0;i--) data.Add(line(now.AddSeconds(-i)));
+            data.Add("sensitive text");
+            data.Add(line(now.AddDays(-32)));
+            File.WriteAllLines(events,data);
+            string detail;
+            string summary=Diagnostics.Snapshot(1,1,0,true,out detail,events);
+            Assert(summary.Length<=Diagnostics.MaxReport && detail.Length>summary.Length &&
+                detail.Contains(data[0]) && detail.Contains(data[499]) && !detail.Contains(data[501]) &&
+                !detail.Contains("sensitive") && detail.StartsWith("Windows "),"diagnostic attachment contains only retained structured events");
+            var form=Feedback.Encode(0,"test","test","","1.0.20261224.09",summary);
+            var packet=Feedback.IncludeFiles(form,new FeedbackFile[0],detail);
+            string encoded=packet.Substring(packet.IndexOf("&diag=",StringComparison.Ordinal)+6).Replace('-','+').Replace('_','/');
+            encoded=encoded.PadRight((encoded.Length+3)/4*4,'=');
+            Assert(packet.StartsWith("kind=files0&") && packet.Contains("&count=0&diag=") &&
+                System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(encoded))==detail,
+                "diagnostic-only upload identical to preview");
+            Diagnostics.Snapshot(1,1,0,false,out detail,events);
+            Assert(detail=="","no log attachment without opt-in");
+            Engine.Logging=false;
+            summary=Diagnostics.Snapshot(1,1,0,true,out detail,events);
+            Assert(detail=="" && !summary.Contains("UTC /"),"disabled logging excludes attachment");
+            Diagnostics.Retain(folder.FullName,7,true,now);
+            Assert(!File.Exists(events) && !File.Exists(legacy) &&
+                File.ReadAllText(personal)=="leave this file alone","purge spares selected files");
+        }
+        finally
+        {
+            Engine.Logging=logging;
+            foreach(string path in new[]{events,legacy,personal}) if(File.Exists(path)) File.Delete(path);
+            folder.Delete();
+        }
     }
 
     static void CheckNative()
@@ -1625,12 +1894,15 @@ class Tests
         Assert(TaskbarGuard.ShouldRestart(TaskbarGuard.CrashExit,true,TimeSpan.FromMinutes(5),false),"stable instance can recover again");
         CheckNewOptions();
         CheckCalendar();
+        CheckNewsAlerts();
         CheckExpansion();
         CheckRepeatedClose();
         CheckLogin();
         CheckNative();
         CheckDiscovery();
         CheckIteration();
+        CheckFeedbackAndHistory();
+        CheckLogAttachment();
         CheckLanguages();
         CheckRecovery();
         CheckSegments();
@@ -1664,8 +1936,8 @@ class Tests
 #endif
         CheckUpgrade(path);
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.0.8.0","candidate version");
-        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261224.08","release product version");
+        Assert(app.GetName().Version.ToString()=="1.0.9.0","candidate version");
+        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261224.09","release product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||

@@ -28,6 +28,7 @@ appearance.txt
 segments.txt
 foreground.txt
 notifications.txt
+notice-history.txt
 *.log
 *.dmp
 *.mdmp

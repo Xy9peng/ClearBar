@@ -235,12 +235,28 @@ namespace ClearBar
 
         bool syncMedia,sending;
         int diagnosticRoute;
-        string report="";
+        string report="",diagnosticFile="";
+        CheckBox includeLog;
+
+        void ExpireReport()
+        {
+            if(report.Length==0) return;
+            if(page==3 || page==5) RefreshReport();
+            else
+            {
+                report=diagnosticFile="";
+                ((TextBox)((Grid)Content).FindName("Report")).Clear();
+            }
+        }
+
         /// <summary>固定本次随表单提交的诊断文本，同时刷新预览。不读取表单或屏幕。</summary>
         void RefreshReport()
         {
-            report=Diagnostics.Snapshot(style,diagnosticRoute,native.LastError);
-            ((TextBox)((Grid)Content).FindName("Report")).Text=report;
+            if(!Engine.Logging) includeLog.IsChecked=false;
+            report=Diagnostics.Snapshot(style,diagnosticRoute,native.LastError,includeLog.IsChecked==true,out diagnosticFile);
+            var preview=(TextBox)((Grid)Content).FindName("Report");
+            preview.Text=diagnosticFile.Length==0?report:report+"\n\n── ClearBar-Diagnostics.txt ──\n"+diagnosticFile;
+            preview.ScrollToHome();
         }
 
         /// <summary>绑定 panel 中的日志开关及保留期。用户主动关闭或清理时移除历史，失败时提示。</summary>
@@ -249,6 +265,8 @@ namespace ClearBar
             var enabled=(CheckBox)panel.FindName("Logging");
             var keep=(ComboBox)panel.FindName("Retention");
             var state=(TextBlock)panel.FindName("SendState");
+            includeLog=(CheckBox)panel.FindName("IncludeLog");
+            includeLog.Click+=delegate{RefreshReport();};
             enabled.IsChecked=Engine.Logging;
             keep.SelectedIndex=Array.IndexOf(Engine.Retention,Engine.KeepDays);
             Action store=delegate
@@ -280,6 +298,7 @@ namespace ClearBar
             ((Button)panel.FindName("ClearLog")).Click+=delegate
             {
                 state.Text=Locale.Text(Diagnostics.Clean(true)?"Cleared":"Error");
+                includeLog.IsChecked=false;
                 RefreshReport();
             };
             ((Button)panel.FindName("ReviewLog")).Click+=delegate{RefreshReport();Navigate(5);};
@@ -292,9 +311,9 @@ namespace ClearBar
         /// <summary>绑定 panel 内部页面、颜色、分段和反馈命令，初始化不写偏好，无返回值。</summary>
         void SetupPages(Grid panel)
         {
-            pages=new FrameworkElement[6];
+            pages=new FrameworkElement[7];
             int n=0;
-            foreach(string name in new[]{"HomePage","ConsolePage","AboutPage","FeedbackPage","NewsPage","LogPage"})
+            foreach(string name in new[]{"HomePage","ConsolePage","AboutPage","FeedbackPage","NewsPage","LogPage","NoticesPage"})
             {
                 pages[n++]=(FrameworkElement)panel.FindName(name);
             }
@@ -303,6 +322,7 @@ namespace ClearBar
             ((Button)panel.FindName("About")).Click+=delegate{Navigate(2);};
             ((Button)panel.FindName("Feedback")).Click+=delegate{Navigate(3);};
             ((Button)panel.FindName("Submit")).Click+=delegate{SendFeedback(panel);};
+            SetupAttachments(panel);
             foreach(string field in new[]{"Subject","Details","Contact"})
             {
                 ((TextBox)panel.FindName(field)).TextChanged+=delegate
@@ -363,10 +383,142 @@ namespace ClearBar
             Try(Check);
         }
 
+        readonly System.Collections.Generic.List<FeedbackFile> feedbackFiles=new System.Collections.Generic.List<FeedbackFile>();
+        bool addingFile;
+
+        void SetupAttachments(Grid panel)
+        {
+            var area=pages[3];
+            var zone=(Border)panel.FindName("DropArea");
+            var normal=zone.BorderBrush;
+            area.AllowDrop=true;
+            DragEventHandler over=delegate(object sender,DragEventArgs e)
+            {
+                try
+                {
+                    if(!FeedbackFile.CanRead(e.Data)) return;
+                    e.Effects=!sending && !addingFile && (e.AllowedEffects&DragDropEffects.Copy)!=0?
+                        DragDropEffects.Copy:DragDropEffects.None;
+                    zone.BorderBrush=e.Effects==DragDropEffects.Copy?Brushes.DodgerBlue:normal;
+                    e.Handled=true;
+                }
+                catch(Exception error){Diagnostics.Trace(Step.Attach,0,0,error);}
+            };
+            area.PreviewDragEnter+=over;
+            area.PreviewDragOver+=over;
+            area.PreviewDragLeave+=delegate{zone.BorderBrush=normal;};
+            area.PreviewDrop+=delegate(object sender,DragEventArgs e)
+            {
+                zone.BorderBrush=normal;
+                if((e.AllowedEffects&DragDropEffects.Copy)==0 || !AddFrom(panel,e.Data)) return;
+                e.Effects=DragDropEffects.Copy;
+                e.Handled=true;
+            };
+            ((Button)panel.FindName("Attach")).Click+=delegate
+            {
+                var picker=new Microsoft.Win32.OpenFileDialog{Title=Locale.Text("Attach"),Multiselect=true,
+                    Filter="PNG, JPG, BMP, TXT, LOG|*.png;*.jpg;*.jpeg;*.bmp;*.txt;*.log"};
+                if(picker.ShowDialog(this)==true) AddFrom(panel,new DataObject(DataFormats.FileDrop,picker.FileNames));
+            };
+            // 仅在用户于反馈页主动粘贴时取数据。普通文字仍按文本框原有方式处理。
+            PreviewKeyDown+=delegate(object sender,System.Windows.Input.KeyEventArgs e)
+            {
+                if(page!=3 || sending || addingFile) return;
+                var mods=System.Windows.Input.Keyboard.Modifiers;
+                if((e.Key==System.Windows.Input.Key.V && mods==System.Windows.Input.ModifierKeys.Control) ||
+                    (e.Key==System.Windows.Input.Key.Insert && mods==System.Windows.Input.ModifierKeys.Shift))
+                {
+                    try {e.Handled=AddFrom(panel,Clipboard.GetDataObject());}
+                    catch(Exception error){AttachmentProblem(panel,error);}
+                }
+            };
+            DataObject.AddPastingHandler(area,delegate(object sender,DataObjectPastingEventArgs e)
+            {
+                if(!e.IsDragDrop && AddFrom(panel,e.SourceDataObject)) e.CancelCommand();
+            });
+        }
+
+        void AttachmentProblem(Grid panel,Exception error)
+        {
+            if(error!=null) Diagnostics.Trace(Step.Attach,0,0,error);
+            var hint=(TextBlock)panel.FindName("AttachmentError");
+            hint.SetResourceReference(TextBlock.TextProperty,"CBFileError");
+            hint.Visibility=Visibility.Visible;
+        }
+
+        bool AddFrom(Grid panel,IDataObject data)
+        {
+            try
+            {
+                if(sending || addingFile || !FeedbackFile.CanRead(data)) return false;
+                var read=FeedbackFile.Prepare(data,FeedbackFile.MaxCount-feedbackFiles.Count);
+                AddFiles(panel,read);
+            }
+            catch(Exception error){AttachmentProblem(panel,error);}
+            return true;
+        }
+
+        async void AddFiles(Grid panel,Func<FeedbackFile[]> read)
+        {
+            addingFile=true;
+            var list=(StackPanel)panel.FindName("AttachmentList");
+            var attach=(Button)panel.FindName("Attach");
+            var submit=(Button)panel.FindName("Submit");
+            list.IsEnabled=attach.IsEnabled=submit.IsEnabled=false;
+            ((TextBlock)panel.FindName("SendState")).Text="…";
+            ((TextBlock)panel.FindName("AttachmentError")).Visibility=Visibility.Collapsed;
+            var watch=Stopwatch.StartNew();
+            try
+            {
+                var added=await Task.Run(read);
+                if(!FeedbackFile.Fits(feedbackFiles,added)) throw new System.IO.InvalidDataException();
+                feedbackFiles.AddRange(added);
+                ShowAttachments(panel);
+                Diagnostics.Trace(Step.Attach,watch.ElapsedMilliseconds,0);
+            }
+            catch(Exception error)
+            {
+                Diagnostics.Trace(Step.Attach,watch.ElapsedMilliseconds,0,error);
+                AttachmentProblem(panel,null);
+            }
+            finally
+            {
+                addingFile=false;
+                ((TextBlock)panel.FindName("SendState")).Text="";
+                list.IsEnabled=attach.IsEnabled=submit.IsEnabled=true;
+            }
+        }
+
+        void ShowAttachments(Grid panel)
+        {
+            var list=(StackPanel)panel.FindName("AttachmentList");
+            list.Children.Clear();
+            ((TextBlock)panel.FindName("AttachmentError")).Visibility=Visibility.Collapsed;
+            ((TextBlock)panel.FindName("SendState")).Text="";
+            foreach(var file in feedbackFiles)
+            {
+                var row=new DockPanel{Margin=new Thickness(0,6,0,0)};
+                var remove=new Button{Content="×",FontSize=16,Padding=new Thickness(8,3,8,3)};
+                remove.SetResourceReference(ToolTipProperty,"CBRemoveFile");
+                remove.SetResourceReference(System.Windows.Automation.AutomationProperties.NameProperty,"CBRemoveFile");
+                remove.Click+=delegate{feedbackFiles.Remove(file);ShowAttachments(panel);};
+                DockPanel.SetDock(remove,Dock.Right);
+                row.Children.Add(remove);
+                if(file.Thumbnail!=null) row.Children.Add(new Image{Source=file.Thumbnail,Width=44,Height=36});
+                var size=new TextBlock{Text=((file.Bytes.Length+1023)/1024)+" KB",FontSize=12,Margin=new Thickness(4),
+                    VerticalAlignment=VerticalAlignment.Center};
+                DockPanel.SetDock(size,Dock.Right);
+                row.Children.Add(size);
+                row.Children.Add(new TextBlock{Text=file.Name,TextTrimming=TextTrimming.CharacterEllipsis,FontSize=12,
+                    VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(5,0,0,0)});
+                list.Children.Add(row);
+            }
+        }
+
         /// <summary>从 panel 收集用户填写的表单。提交期间冻结表单，仅在确认送达时清空内容，无返回值。</summary>
         async void SendFeedback(Grid panel)
         {
-            if(sending){return;}
+            if(sending || addingFile){return;}
             int type=0;
             for(int i=1;i<4;i++)
             {
@@ -388,11 +540,19 @@ namespace ClearBar
                 state.SetResourceReference(TextBlock.TextProperty,"CBNoService");
                 return;
             }
+            var files=feedbackFiles.ToArray();
+            string detail=diagnosticFile;
+            if(includeLog.IsChecked==true && detail.Length==0)
+            {
+                state.SetResourceReference(TextBlock.TextProperty,"CBFileNotSent");
+                return;
+            }
+            bool attached=files.Length!=0 || detail.Length!=0;
             sending=true;
             pages[3].IsEnabled=false;
             state.Text="…";
             bool ok=false;
-            try {ok=await Task.Run(()=>Feedback.Post(endpoint,payload));}
+            try {ok=await Task.Run(()=>Feedback.Post(endpoint,Feedback.IncludeFiles(payload,files,detail),attached));}
             catch(Exception error){TaskbarGuard.Log("feedback transport",error);}
             finally
             {
@@ -404,8 +564,12 @@ namespace ClearBar
                 title.Clear();
                 body.Clear();
                 contact.Clear();
+                feedbackFiles.Clear();
+                ShowAttachments(panel);
+                includeLog.IsChecked=false;
+                RefreshReport();
             }
-            state.SetResourceReference(TextBlock.TextProperty,ok?"CBSent":"CBNotSent");
+            state.SetResourceReference(TextBlock.TextProperty,ok?"CBSent":attached?"CBFileNotSent":"CBNotSent");
         }
     }
 }

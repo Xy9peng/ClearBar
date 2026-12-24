@@ -44,8 +44,8 @@ try {
         [IO.File]::WriteAllText("$PSScriptRoot\bin\Feedback.url",$env:CLEARBAR_FEEDBACK_URL)
         $endpoint=@('/resource:bin\Feedback.url,Feedback.url')
     }
-    $shared=@('Diagnostics.cs','Upgrade.cs','Scenes.cs','Feedback.cs','NativeTaskbar.cs','LoginStartup.cs','Probe.cs','Recovery.cs','Engine.cs','Segments.cs','GapMaterial.cs',
-        'TaskbarLayer.cs','TaskbarGuard.cs','Locale.cs','Motion.cs','Updates.cs','/resource:bin\Languages.gz,Languages.gz',
+    $shared=@('Diagnostics.cs','Upgrade.cs','Scenes.cs','Feedback.cs','Attachments.cs','NoticeHistory.cs','NativeTaskbar.cs','LoginStartup.cs','Probe.cs','Recovery.cs','Engine.cs','Segments.cs','GapMaterial.cs',
+        'TaskbarLayer.cs','TaskbarGuard.cs','Locale.cs','Motion.cs','Updates.cs','NewsAlerts.cs','/resource:bin\Languages.gz,Languages.gz',
         '/resource:Panel.xaml,Panel.xaml','/reference:PresentationCore.dll,PresentationFramework.dll,System.Xaml.dll')
     & $csc /nologo /codepage:65001 /utf8output $flavor /lib:$wpf $desktop @composition @renderer /target:winexe /platform:x64 /optimize+ /out:bin\ClearBar.exe /win32icon:ClearBar.ico /win32manifest:app.manifest App.cs Console.cs Appearance.cs @endpoint @shared
     if($LASTEXITCODE){throw 'ClearBar build failed'}

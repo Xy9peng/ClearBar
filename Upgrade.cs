@@ -189,22 +189,24 @@ namespace ClearBar
         /// <summary>用户确认后为 release 准备安装，portable 表示保持便携，progress 报进度，stop 支持取消；返回持有安装包只读锁的事务。</summary>
         internal static Upgrade Prepare(Updates release,bool portable,IProgress<int> progress,CancellationToken stop)
         {
-            var file=Select(release,Forms.Application.ProductVersion);
-            string registered=RegisteredFolder();
-            bool installed=string.Equals(registered,DirectoryName,StringComparison.OrdinalIgnoreCase);
-            if(!SupportsUpdate || !string.Equals(Path.GetFileName(Program),"ClearBar.exe",StringComparison.OrdinalIgnoreCase) ||
-                Program.StartsWith(@"\\") || DirectoryName.Contains("{") || DirectoryName.Length<4 ||
-                (portable && installed) || (!portable && !installed && registered.Length>0))
+            var file=Diagnostics.Measure(Step.Select,()=>Select(release,Forms.Application.ProductVersion));
+            bool installed=Diagnostics.Measure(Step.State,delegate
             {
-                throw new InvalidOperationException();
-            }
+                string registered=RegisteredFolder();
+                bool current=string.Equals(registered,DirectoryName,StringComparison.OrdinalIgnoreCase);
+                if(!SupportsUpdate || !string.Equals(Path.GetFileName(Program),"ClearBar.exe",StringComparison.OrdinalIgnoreCase) ||
+                    Program.StartsWith(@"\\") || DirectoryName.Contains("{") || DirectoryName.Length<4 ||
+                    (portable && current) || (!portable && !current && registered.Length>0))
+                    throw new InvalidOperationException();
+                return current;
+            });
             var upgrade=new Upgrade(release.Tag.TrimStart('v'),portable,installed);
             try
             {
                 Directory.CreateDirectory(upgrade.folder);
                 if(Linked(Cache) || Linked(upgrade.folder) || Linked(DirectoryName)){throw new IOException();}
-                upgrade.Download(file,progress,stop);
-                upgrade.verified=Verify(upgrade.setup,file,upgrade.version);
+                Diagnostics.Measure(Step.Package,delegate{upgrade.Download(file,progress,stop);return true;},200);
+                upgrade.verified=Diagnostics.Measure(Step.Verify,()=>Verify(upgrade.setup,file,upgrade.version));
                 return upgrade;
             }
             catch

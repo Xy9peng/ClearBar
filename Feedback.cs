@@ -22,11 +22,39 @@ namespace ClearBar
             {
                 return null;
             }
-            // 使用旧服务已支持的正文格式，不启用额外上传通道，四种类别都必须含诊断。
+            // 纯文字反馈保留原协议，四种类别都必须含诊断。
             body+="\n\n── ClearBar Diagnostics ──\n"+snapshot;
             if(body.Length>3000){return null;}
             return "kind="+type+"&title="+Uri.EscapeDataString(title)+"&body="+Uri.EscapeDataString(body)+
                 "&contact="+Uri.EscapeDataString(contact)+"&version="+Uri.EscapeDataString(version);
+        }
+
+        static string WebSafe(byte[] bytes)
+        {
+            return Convert.ToBase64String(bytes).TrimEnd('=').Replace('+','-').Replace('/','_');
+        }
+
+        internal static string IncludeFiles(string form,FeedbackFile[] files,string detail="")
+        {
+            if(files.Length==0 && detail.Length==0) return form;
+            if(!FeedbackFile.Fits(new FeedbackFile[0],files)) throw new InvalidDataException();
+            // 旧服务会拒绝新类别前缀，防止忽略小附件却返回纯文本成功。
+            var result=new StringBuilder(form.Replace("kind=","kind=files"));
+            result.Append("&count=").Append(files.Length);
+            if(detail.Length!=0)
+            {
+                byte[] bytes=Encoding.UTF8.GetBytes(detail);
+                if(bytes.Length>Diagnostics.MaxDetail) throw new InvalidDataException();
+                result.Append("&diag=").Append(WebSafe(bytes));
+            }
+            for(int i=0;i<files.Length;i++)
+            {
+                var file=files[i];
+                if(file.Type!="png" && file.Type!="jpg" && file.Type!="txt") throw new InvalidDataException();
+                result.Append("&type").Append(i).Append('=').Append(file.Type);
+                result.Append("&file").Append(i).Append('=').Append(WebSafe(file.Bytes));
+            }
+            return result.ToString();
         }
 
         /// <summary>只使用构建时配置的 Google 部署地址，返回地址或空值。不接受配置文件指定收件人，无参数。</summary>
@@ -44,37 +72,64 @@ namespace ClearBar
         }
 
         /// <summary>向部署地址 endpoint 一次性发送 payload。只对 Google 内容域发起无正文的结果查询，返回收件服务确认。</summary>
-        internal static bool Post(string endpoint,string payload)
+        internal static bool Post(string endpoint,string payload,bool attached=false)
         {
-            ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
-            var request=(HttpWebRequest)WebRequest.Create(endpoint);
-            request.Method="POST";
-            request.Timeout=request.ReadWriteTimeout=18000;
-            request.AllowAutoRedirect=false;
-            request.ContentType="application/x-www-form-urlencoded; charset=UTF-8";
-            byte[] data=Encoding.UTF8.GetBytes(payload);
-            request.ContentLength=data.Length;
-            using(var stream=request.GetRequestStream()){stream.Write(data,0,data.Length);}
-            using(var response=(HttpWebResponse)request.GetResponse())
+            var watch=System.Diagnostics.Stopwatch.StartNew();
+            Step stage=Step.Upload;
+            int status=0;
+            try
             {
-                Uri result;
-                if(((int)response.StatusCode!=302 && (int)response.StatusCode!=303) ||
-                    !Uri.TryCreate(response.Headers["Location"],UriKind.Absolute,out result) ||
-                    result.Scheme!="https" || result.Host!="script.googleusercontent.com" || !result.IsDefaultPort)
+                ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
+                var request=(HttpWebRequest)WebRequest.Create(endpoint);
+                request.Method="POST";
+                request.Timeout=request.ReadWriteTimeout=attached?60000:18000;
+                request.AllowAutoRedirect=false;
+                request.ContentType="application/x-www-form-urlencoded; charset=UTF-8";
+                byte[] data=Encoding.UTF8.GetBytes(payload);
+                request.ContentLength=data.Length;
+                using(var stream=request.GetRequestStream()){stream.Write(data,0,data.Length);}
+                using(var response=(HttpWebResponse)request.GetResponse())
                 {
-                    return false;
-                }
-                var read=(HttpWebRequest)WebRequest.Create(result);
-                read.AllowAutoRedirect=false;
-                read.Timeout=read.ReadWriteTimeout=12000;
-                using(var reply=(HttpWebResponse)read.GetResponse())
-                using(var reader=new StreamReader(reply.GetResponseStream()))
-                {
-                    var token=new char[32];
-                    int count=reader.ReadBlock(token,0,token.Length);
-                    return reply.StatusCode==HttpStatusCode.OK && new string(token,0,count).Trim()=="ClearBar.OK";
+                    status=(int)response.StatusCode;
+                    Uri result;
+                    if(((int)response.StatusCode!=302 && (int)response.StatusCode!=303) ||
+                        !Uri.TryCreate(response.Headers["Location"],UriKind.Absolute,out result) ||
+                        result.Scheme!="https" || result.Host!="script.googleusercontent.com" || !result.IsDefaultPort)
+                    {
+                        throw new InvalidDataException();
+                    }
+                    Diagnostics.Trace(stage,watch.ElapsedMilliseconds,status);
+                    stage=Step.Receipt;
+                    watch.Restart();
+                    status=0;
+                    var read=(HttpWebRequest)WebRequest.Create(result);
+                    read.AllowAutoRedirect=false;
+                    read.Timeout=read.ReadWriteTimeout=12000;
+                    using(var reply=(HttpWebResponse)read.GetResponse())
+                    using(var reader=new StreamReader(reply.GetResponseStream()))
+                    {
+                        var token=new char[32];
+                        int count=reader.ReadBlock(token,0,token.Length);
+                        status=(int)reply.StatusCode;
+                        string outcome=new string(token,0,count).Trim();
+                        if(reply.StatusCode!=HttpStatusCode.OK || !Confirmed(outcome,attached))
+                        {
+                            if(outcome=="Busy") stage=Step.Busy;
+                            if(outcome=="Invalid") stage=Step.Rejected;
+                            if(outcome=="Failed") stage=Step.Delivery;
+                            throw new InvalidDataException();
+                        }
+                        Diagnostics.Trace(stage,watch.ElapsedMilliseconds,status);
+                        return true;
+                    }
                 }
             }
+            catch(Exception error){Diagnostics.Trace(stage,watch.ElapsedMilliseconds,status,error);throw;}
+        }
+
+        internal static bool Confirmed(string reply,bool attached)
+        {
+            return reply==(attached?"ClearBar.Files.OK":"ClearBar.OK");
         }
     }
 }

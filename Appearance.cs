@@ -352,7 +352,7 @@ namespace ClearBar
             var clear=(CheckBox)panel.FindName("GlassMode");
             clear.IsChecked=Engine.ClearGlass;
             liquidScene=(Grid)panel.FindName("LiquidScene");
-            string[] names={"ModeCard","StyleCard","ConsoleCard","AboutPage","FeedbackPage","LogPage","NewsPage"};
+            string[] names={"ModeCard","StyleCard","ConsoleCard","AboutPage","FeedbackPage","LogPage","NewsPage","NoticesPage"};
             lenses=new Border[names.Length];
             for(int i=0;i<names.Length;i++)
             {

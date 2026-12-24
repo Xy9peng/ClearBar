@@ -15,6 +15,7 @@ namespace ClearBar
     internal sealed class NewsSchedule
     {
         internal long ReleaseAt=30000,NoticeAt=30000;
+        int failures;
         internal const int NoticeSeconds=60;
 
         /// <summary>用 now 毫秒、release 和 notice 开关计算到期项，不修改计时器，最低位为更新，其次为公告。</summary>
@@ -28,6 +29,15 @@ namespace ClearBar
         {
             if((channels&1)!=0){ReleaseAt=now+60000L*minutes;}
             if((channels&2)!=0){NoticeAt=now+1000L*NoticeSeconds;}
+        }
+
+        // 正式版和备用发布页均失败后限次提前检查，避免一次瞬时断网要等几个小时。
+        internal void ReleaseResult(long now,bool success)
+        {
+            if(success){failures=0;return;}
+            failures++;
+            if(failures<=2) ReleaseAt=Math.Min(ReleaseAt,now+(failures==1?60000L:300000L));
+            else failures=0;
         }
     }
 
@@ -44,7 +54,12 @@ namespace ClearBar
         [DataMember(Name="draft",IsRequired=true)] bool draft {get;set;}
         [DataMember(Name="prerelease",IsRequired=true)] bool preview {get;set;}
         internal string Notice="",Id="",Notes="";
-        internal bool NewVersion,ReleaseRead,NoticeRead;
+        internal bool NewVersion,ReleaseRead,NoticeRead,NoticeUnchanged;
+        internal bool WebOnly;
+        internal string ReleaseHeading
+        {
+            get { return !ReleaseRead?"Check":NewVersion?"Update":"Current"; }
+        }
         // 只有请求过而未成功的通道才提示异常，主动关闭的通道不会被误报为离线。
         internal string FailedChannel,NoticeETag;
         internal bool ReleaseRequested;
@@ -111,6 +126,43 @@ namespace ClearBar
             return enabled && NoticeRead && Id.Length!=0 && Id!=oldId;
         }
 
+        // 版本接口不可用时，只从官方 Latest 页面验证重定向的标签，不跟随任意地址下载程序。
+        internal static Updates FromLatestPage(string location,string local)
+        {
+            const string prefix="https://github.com/Xy9peng/ClearBar/releases/tag/";
+            if(location==null || !location.StartsWith(prefix,StringComparison.Ordinal)) throw new InvalidDataException();
+            string tag=location.Substring(prefix.Length);
+            return new Updates{Tag=tag,ReleaseRead=true,WebOnly=true,NewVersion=ParseVersion(tag)>ParseVersion(local)};
+        }
+
+        static Updates ReadLatestPage(string local)
+        {
+            var clock=System.Diagnostics.Stopwatch.StartNew();
+            int status=0;
+            try
+            {
+                var request=(HttpWebRequest)WebRequest.Create(Page);
+                request.UserAgent="ClearBar";
+                request.AllowAutoRedirect=false;
+                request.Timeout=request.ReadWriteTimeout=4500;
+                using(var response=(HttpWebResponse)request.GetResponse())
+                {
+                    status=(int)response.StatusCode;
+                    if(status!=302 && status!=303) throw new InvalidDataException();
+                    var result=FromLatestPage(response.Headers[HttpResponseHeader.Location],local);
+                    Diagnostics.Trace(Step.Latest,clock.ElapsedMilliseconds,status);
+                    return result;
+                }
+            }
+            catch(Exception error){Diagnostics.Trace(Step.Latest,clock.ElapsedMilliseconds,status,error);throw;}
+        }
+        internal static byte[] ReadHistory(string url,int limit)
+        {
+            string ignored;
+            return Diagnostics.Measure(url.StartsWith("https://api.github.com/",StringComparison.Ordinal)?Step.History:Step.Archive,
+                ()=>Download(url,limit,null,out ignored),200);
+        }
+
         /// <summary>按 channels 位读取公告和正式版，与 local 版本及 oldId 比较。follow 允许新公告联查，etag 供后台条件请求。返回分通道结果。</summary>
         internal static Updates Fetch(string local,int channels,bool follow,string oldId,string etag)
         {
@@ -119,10 +171,10 @@ namespace ClearBar
             {
                 try
                 {
-                    string received;
-                    var data=Download(Bulletin,4096,etag,out received);
-                    if(data!=null){result.ReadNotice(data);}
-                    else{result.NoticeRead=true;}
+                    string received=null;
+                    var data=Diagnostics.Measure(Step.Notice,()=>Download(Bulletin,4096,etag,out received),200);
+                    if(data!=null){Diagnostics.Measure(Step.Bulletin,delegate{result.ReadNotice(data);return true;});}
+                    else{result.NoticeRead=result.NoticeUnchanged=true;}
                     result.NoticeETag=received;
                 }
                 catch(Exception error)
@@ -137,17 +189,26 @@ namespace ClearBar
                 try
                 {
                     string unused;
-                    var release=Decode(Download(Endpoint,Limit,null,out unused),local);
+                    var bytes=Diagnostics.Measure(Step.Release,()=>Download(Endpoint,Limit,null,out unused),200);
+                    var release=Diagnostics.Measure(Step.Version,()=>Decode(bytes,local));
                     result.Tag=release.Tag;
                     result.Notes=release.Notes;
                     result.NewVersion=release.NewVersion;
                     result.Assets=release.Assets;
                     result.ReleaseRead=true;
+                    if(result.NewVersion && Upgrade.SupportsUpdate)
+                    {
+                        // 标签和说明可读，安装包可能还没发布或缺乏有效校验信息。
+                        try {Diagnostics.Measure(Step.Select,()=>Upgrade.Select(result,local));}
+                        catch(InvalidDataException){result.Assets=null;result.WebOnly=true;}
+                    }
                 }
                 catch(Exception error)
                 {
                     result.FailedChannel="Update";
                     TaskbarGuard.Log("release read",error);
+                    try { result.Merge(ReadLatestPage(local));result.FailedChannel=result.NoticeRead || (channels&2)==0?null:"Notice"; }
+                    catch(Exception failure){TaskbarGuard.Log("release page",failure);}
                 }
             }
             return result;
@@ -159,7 +220,7 @@ namespace ClearBar
             ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
             var request=(HttpWebRequest)WebRequest.Create(url);
             request.UserAgent="ClearBar";
-            request.Accept=url==Endpoint?"application/vnd.github+json":"text/plain";
+            request.Accept=url.StartsWith("https://api.github.com/",StringComparison.Ordinal)?"application/vnd.github+json":"text/plain";
             request.AllowAutoRedirect=false;
             request.Timeout=request.ReadWriteTimeout=url==Endpoint?8000:5500;
             request.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
@@ -178,7 +239,9 @@ namespace ClearBar
                         received=etag;
                         return null;
                     }
-                    if(response.StatusCode!=HttpStatusCode.OK || response.ContentLength>limit){throw new InvalidDataException();}
+                    if(response.StatusCode!=HttpStatusCode.OK)
+                        throw new WebException("HTTP",null,WebExceptionStatus.ProtocolError,response);
+                    if(response.ContentLength>limit){throw new InvalidDataException();}
                     using(var stream=response.GetResponseStream())
                     using(var output=new MemoryStream())
                     {
@@ -214,6 +277,7 @@ namespace ClearBar
                 Notes=other.Notes;
                 Assets=other.Assets;
                 NewVersion=other.NewVersion;
+                WebOnly=other.WebOnly;
                 ReleaseRead=true;
             }
             if(other.NoticeRead)
@@ -221,6 +285,7 @@ namespace ClearBar
                 Notice=other.Notice;
                 Id=other.Id;
                 NoticeETag=other.NoticeETag;
+                NoticeUnchanged=other.NoticeUnchanged;
                 NoticeRead=true;
             }
             ReleaseRequested|=other.ReleaseRequested;
