@@ -1,3 +1,4 @@
+// 2026/12/24 11:52:13  Xy9peng  节日自动切换，本年手动选择独立保存，隐藏窗口暂停动画。
 // 2026/12/24 10:12:12  Xy9peng  同一面板的控制台导航、调色与分类反馈。
 using System;
 using System.Diagnostics;
@@ -15,6 +16,7 @@ namespace ClearBar
 
         readonly Sequence sequence=new Sequence();
         Window show;
+        int season;
         NightArt sky,landscape;
         System.Windows.Threading.DispatcherTimer sceneClock;
         readonly Stopwatch sceneTime=new Stopwatch();
@@ -44,11 +46,12 @@ namespace ClearBar
             IsVisibleChanged+=delegate
             {
                 sequence.Reset();
-                if(sky!=null){sky.Running=landscape.Running=IsVisible;}
+                UpdateAnimation();
             };
+            StateChanged+=delegate{UpdateAnimation();};
             PreviewKeyDown+=delegate(object sender,System.Windows.Input.KeyEventArgs e)
             {
-                if(page!=0 || e.IsRepeat || quitting){return;}
+                if(page!=0 || !face.IsEnabled || e.IsRepeat || quitting){return;}
                 var key=e.Key;
                 if((System.Windows.Input.Keyboard.Modifiers&~System.Windows.Input.ModifierKeys.Shift)!=0)
                 {
@@ -63,7 +66,34 @@ namespace ClearBar
                 AnimateKey(key);
                 if(signal==1){SetTheme(1,true);}
             };
-            SetTheme(Engine.Theme,false);
+            season=Engine.Season(DateTime.Today);
+            RenderTheme(Engine.DisplayTheme(season));
+        }
+
+        /// <summary>仅在面板可见且未最小化时运行背景，在其他页面停止缩略图动画，无参数及返回值。</summary>
+        void UpdateAnimation()
+        {
+            // 仅主界面铺设节日背景，控制台、更新与反馈使用透明面板，避免雪景穿过正文。
+            bool home=page==0;
+            bool visible=home && IsVisible && WindowState!=WindowState.Minimized && !quitting;
+            background.Visibility=home?Visibility.Visible:Visibility.Collapsed;
+            var panel=(Grid)Content;
+            bool night=home && sky!=null;
+            ((TextBlock)panel.FindName("Brand")).Foreground=!night?new SolidColorBrush(Color.FromRgb(21,42,66)):Brushes.White;
+            ((TextBlock)panel.FindName("EnglishBrand")).Foreground=!night?new SolidColorBrush(Color.FromRgb(81,104,125)):Brushes.LightCyan;
+            ((Button)panel.FindName("ClosePanel")).Background=new SolidColorBrush(Color.FromArgb(!night?(byte)38:(byte)220,198,219,244));
+            ((Button)panel.FindName("Quit")).Foreground=!night?new SolidColorBrush(Color.FromRgb(163,55,68)):Brushes.MistyRose;
+            if(sky!=null){sky.Running=visible;}
+            if(landscape!=null){landscape.Running=visible;}
+        }
+
+        /// <summary>在系统日期跨入或离开圣诞节时切换默认背景。不播放彩蛋，也不覆盖平日偏好。</summary>
+        void CheckSeason()
+        {
+            int current=Engine.Season(DateTime.Today);
+            if(current==season){return;}
+            season=current;
+            RenderTheme(Engine.DisplayTheme(season));
         }
 
         /// <summary>为首次序列匹配的按键 key 执行单次轻量变换，替换未完成的同类动画，不改变窗口边界。</summary>
@@ -104,33 +134,40 @@ namespace ClearBar
         /// <summary>切换 theme 对应的背景，unlock 表示刚完成彩蛋。保存解锁位，只有完整圣诞序列会启动桌面动画。</summary>
         void SetTheme(int theme,bool unlock)
         {
-            var panel=(Grid)Content;
             if(unlock){Engine.Unlocked|=theme;}
-            bool save=unlock || theme!=Engine.Theme;
-            Engine.Theme=theme;
-            ((FrameworkElement)panel.FindName("Themes")).Visibility=Engine.Unlocked!=0?Visibility.Visible:Visibility.Collapsed;
+            if(season==0){Engine.Theme=theme;}
+            else{Engine.SeasonChoice=season*10+theme;}
+            RenderTheme(theme);
+            Try(SaveChanges);
+            if(unlock && theme==2){Try(Christmas);}
+        }
+
+        /// <summary>设置显示主题 theme，更新开关和预览画布。无返回值，不改写配置。</summary>
+        void RenderTheme(int theme)
+        {
+            var panel=(Grid)Content;
+            ((FrameworkElement)panel.FindName("Themes")).Visibility=Engine.Unlocked!=0 || season!=0?Visibility.Visible:Visibility.Collapsed;
             ((FrameworkElement)panel.FindName("StarsRow")).Visibility=(Engine.Unlocked&1)!=0?Visibility.Visible:Visibility.Collapsed;
-            ((FrameworkElement)panel.FindName("HolidayRow")).Visibility=(Engine.Unlocked&2)!=0?Visibility.Visible:Visibility.Collapsed;
+            ((FrameworkElement)panel.FindName("HolidayRow")).Visibility=(Engine.Unlocked&2)!=0 || season!=0?Visibility.Visible:Visibility.Collapsed;
             ((CheckBox)panel.FindName("Stars")).IsChecked=theme==1;
             ((CheckBox)panel.FindName("Holiday")).IsChecked=theme==2;
             StopScenes();
             background.Children.Clear();
             var preview=(Grid)panel.FindName("NightPreview");
             preview.Children.Clear();
-            ((TextBlock)panel.FindName("Brand")).Foreground=theme==0?new SolidColorBrush(Color.FromRgb(21,42,66)):Brushes.White;
-            ((TextBlock)panel.FindName("EnglishBrand")).Foreground=theme==0?new SolidColorBrush(Color.FromRgb(81,104,125)):Brushes.LightCyan;
-            ((Button)panel.FindName("ClosePanel")).Background=new SolidColorBrush(Color.FromArgb(theme==0?(byte)38:(byte)220,198,219,244));
-            ((Button)panel.FindName("Quit")).Foreground=theme==0?new SolidColorBrush(Color.FromRgb(163,55,68)):Brushes.MistyRose;
+            ((FrameworkElement)panel.FindName("OriginalScene")).Visibility=theme==2?Visibility.Hidden:Visibility.Visible;
+            ((FrameworkElement)panel.FindName("PreviewFrame")).Height=theme==2?204:142;
             if(theme!=0)
             {
                 sky=new NightArt(theme,false,false);
-                landscape=new NightArt(theme,false,true);
                 background.Children.Add(sky);
-                preview.Children.Add(landscape);
-                sky.Running=landscape.Running=IsVisible;
+                if(theme==1)
+                {
+                    landscape=new NightArt(theme,false,true);
+                    preview.Children.Add(landscape);
+                }
             }
-            if(save){Try(SaveChanges);}
-            if(unlock && theme==2){Try(Christmas);}
+            UpdateAnimation();
         }
 
         /// <summary>在主屏创建不激活、鼠标穿透的透明夜景。无参数和返回值，不修改显示器亮度或桌面。</summary>
@@ -191,7 +228,8 @@ namespace ClearBar
             if(sceneClock!=null){sceneClock.Stop();sceneClock=null;}
             sceneTime.Stop();
             if(show!=null){show.Close();show=null;}
-            if(sky!=null){sky.Running=landscape.Running=false;sky=landscape=null;}
+            if(sky!=null){sky.Running=false;sky=null;}
+            if(landscape!=null){landscape.Running=false;landscape=null;}
         }
 
         bool syncMedia,sending;
@@ -202,9 +240,9 @@ namespace ClearBar
         /// <summary>绑定 panel 内部页面、颜色、分段和反馈命令，初始化不写偏好，无返回值。</summary>
         void SetupPages(Grid panel)
         {
-            pages=new FrameworkElement[4];
+            pages=new FrameworkElement[5];
             int n=0;
-            foreach(string name in new[]{"HomePage","ConsolePage","AboutPage","FeedbackPage"})
+            foreach(string name in new[]{"HomePage","ConsolePage","AboutPage","FeedbackPage","NewsPage"})
             {
                 pages[n++]=(FrameworkElement)panel.FindName(name);
             }
@@ -249,6 +287,7 @@ namespace ClearBar
         {
             page=next;
             sequence.Reset();
+            UpdateAnimation();
             for(int i=0;i<pages.Length;i++)
             {
                 pages[i].Visibility=i==page?Visibility.Visible:Visibility.Collapsed;

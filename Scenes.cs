@@ -1,3 +1,4 @@
+// 2026/12/24 11:52:13  Xy9peng  绘制 60 帧冬夜雪景，缓存静态图形，保留原有彩蛋动画。
 // 2026/12/24 10:14:10  Xy9peng  窗口内按键序列、星空与圣诞夜矢量场景。
 using System;
 using System.Collections.Generic;
@@ -69,8 +70,19 @@ namespace ClearBar
         {
             set
             {
-                if(value && !desktop){clock.Start();timer.Start();}
-                else{timer.Stop();clock.Stop();}
+                if(desktop || value==clock.IsRunning){return;}
+                if(value)
+                {
+                    clock.Start();
+                    if(holiday && !preview){CompositionTarget.Rendering+=Frame;}
+                    else{timer.Start();}
+                }
+                else
+                {
+                    CompositionTarget.Rendering-=Frame;
+                    timer.Stop();
+                    clock.Stop();
+                }
             }
         }
 
@@ -194,6 +206,132 @@ namespace ClearBar
             Shape(dc,0xFFE68A,"M12,1 L17,8 26,9 20,15 21,22 12,18 3,22 5,14 -2,9 8,8Z");
         }
 
+        /// <summary>在 dc 上绘制雪人、围巾和圣诞帽，局部原点在脚下。无返回值。</summary>
+        static void Snowman(DrawingContext dc)
+        {
+            Shape(dc,0x643C35,"M-16,-26 L-36,-41 M-31,-37 L-32,-45 M16,-26 L33,-42 M27,-36 L36,-37",3);
+            Dot(dc,0xBEDBF6,0,-21,23);
+            Dot(dc,0xF8FCFF,-3,-24,20);
+            Shape(dc,0xB12443,"M-15,-44 Q0,-38 16,-43 L15,-35 Q-3,-30 -16,-37Z M9,-39 L17,-38 22,-17 14,-15Z");
+            Shape(dc,0xFFCB66,"M15,-21 L20,-22",2);
+            Dot(dc,0xD1E7FF,0,-55,18);
+            Dot(dc,0xFEFEFF,-2,-57,16);
+            Dot(dc,0x15213D,-10,-57,2.1);
+            Dot(dc,0x15213D,3,-57,2.1);
+            Dot(dc,0xFFADB0,10,-51,3);
+            Shape(dc,0xF78532,"M-4,-55 L-22,-51 -4,-50Z");
+            Shape(dc,0x334264,"M-7,-46 Q-2,-42 5,-48",1.6);
+            Shape(dc,0xDF2346,"M-17,-68 Q-9,-102 12,-91 Q26,-88 30,-73 L17,-81 16,-65Z");
+            Shape(dc,0xFF6171,"M-14,-69 Q-7,-94 9,-89 L-1,-67Z");
+            Shape(dc,0xFFFFFF,"M-17,-67 Q-2,-73 17,-65",8);
+            Dot(dc,0xFFFDF7,29,-74,6);
+            Dot(dc,0x284365,-3,-25,2.6);
+            Dot(dc,0x284365,-3,-13,2.6);
+        }
+
+        /// <summary>按 w、h 将静态冬夜、雪地、树和雪人缓存为冻结图层，返回图层供逐帧复用。</summary>
+        static DrawingGroup WinterStill(double w,double h)
+        {
+            var scene=new DrawingGroup();
+            using(var dc=scene.Open())
+            {
+                var dark=new LinearGradientBrush(Color.FromRgb(2,4,10),Color.FromRgb(11,25,53),90);
+                dc.DrawRectangle(dark,null,new Rect(0,0,w,h));
+                var glow=new RadialGradientBrush(Color.FromArgb(170,29,76,127),Colors.Transparent);
+                dc.DrawEllipse(glow,null,new Point(231,189),286,144);
+                Shape(dc,0x3B577E,"M0,188 Q53,171 124,200 T304,196 Q392,168 464,182 V256 H0Z");
+                Shape(dc,0xADC9E4,"M0,203 Q50,186 140,205 T356,196 Q407,190 464,205 V248 H0Z");
+                Shape(dc,0xF1F9FF,"M0,198 C70,182 159,218 234,209 S350,192 464,203 V229 H0Z");
+                Shape(dc,0x162D4B,"M0,229 H464 V268 H0Z");
+                dc.DrawEllipse(Ink(0xBAD2EA),null,new Point(195,217),72,5.5);
+                dc.DrawEllipse(Ink(0xBAD2EA),null,new Point(308,218),29,4);
+                dc.PushTransform(new TranslateTransform(192,218));
+                dc.PushTransform(new ScaleTransform(.82,.74));
+                Tree(dc,0);
+                dc.Pop();dc.Pop();
+                dc.PushTransform(new TranslateTransform(309,217));
+                Snowman(dc);
+                dc.Pop();
+                var halo=new RadialGradientBrush(Color.FromArgb(140,255,193,56),Colors.Transparent);
+                dc.DrawEllipse(halo,null,new Point(192,54),25,25);
+                // 树下礼盒，所有图形手绘，不加载外部纹理。
+                dc.DrawRoundedRectangle(Ink(0xE24050),null,new Rect(127,198,29,19),3,3);
+                dc.DrawRectangle(Ink(0xFFDD79),null,new Rect(138,198,5,19));
+                dc.DrawRectangle(Ink(0xFAC259),null,new Rect(125,198,33,4));
+                dc.DrawRoundedRectangle(Ink(0x029F9A),null,new Rect(152,204,19,16),2,2);
+                dc.DrawRectangle(Ink(0xB3FFF8),null,new Rect(159,204,4,16));
+                dc.DrawRectangle(Ink(0xC4F5FF),null,new Rect(152,207,19,3));
+            }
+            scene.Freeze();
+            return scene;
+        }
+
+        // 六组星光和雪层各自只改变透明度或位移，让 WPF 保留树、积雪与小雪人的图元。
+        readonly DrawingGroup[] stars=new DrawingGroup[6];
+        readonly TranslateTransform[] snowfall=new TranslateTransform[6];
+        long lastFrame=-1;
+
+        /// <summary>按 WPF 的合成时间 args 限制每秒最多 60 次位置更新。sender 为系统合成器，暂停时解除绑定。</summary>
+        void Frame(object sender,EventArgs args)
+        {
+            long frame=(long)Math.Round(((RenderingEventArgs)args).RenderingTime.TotalSeconds*60);
+            if(frame==lastFrame){return;}
+            lastFrame=frame;
+            Time=clock.Elapsed.TotalSeconds;
+            if(stars[0]==null){return;}
+            for(int i=0;i<stars.Length;i++)
+            {
+                stars[i].Opacity=.60+.39*Math.Sin(Time*(1.1+i*.18)+i*9);
+                snowfall[i].X=12*Math.Sin(Time*.85+i);
+                snowfall[i].Y=236*((Time*(.063+.022*i))%1);
+            }
+        }
+
+        /// <summary>向 dc 绘制宽 w、高 h 的静态冬夜，分层保存星光和循环雪花。仅在初次显示、布局尺寸变化时构造。</summary>
+        void Winter(DrawingContext dc,double w,double h)
+        {
+            dc.DrawDrawing(WinterStill(w,h));
+            dc.PushClip(new RectangleGeometry(new Rect(0,0,w,229)));
+            for(int layer=0;layer<stars.Length;layer++)
+            {
+                stars[layer]=new DrawingGroup();
+                using(var light=stars[layer].Open())
+                {
+                    for(int i=layer;i<66;i+=stars.Length)
+                    {
+                        double x=w*((.15+i*.61803399)%1),y=184*((.21+i*i*.019328)%1);
+                        if((x>145 && x<240 && y>68) || (x<193 && y<50) || (x>310 && y<50)){continue;}
+                        Dot(light,i%5==0?0xFFE5A6u:0xE2F5FFu,x,y,i%8==0?1.5:.85);
+                        if(i%8==0)
+                        {
+                            light.DrawRectangle(Brushes.White,null,new Rect(x-.4,y-3.5,.8,7));
+                            light.DrawRectangle(Brushes.White,null,new Rect(x-3.5,y-.4,7,.8));
+                        }
+                    }
+                }
+                dc.DrawDrawing(stars[layer]);
+                snowfall[layer]=new TranslateTransform();
+                dc.PushTransform(snowfall[layer]);
+                // 上下两个周期拼接，使图层回绕时没有断帧。
+                for(int i=layer;i<62;i+=snowfall.Length)
+                {
+                    double x=(w+32)*((i*.6180339+.24)%1)-16;
+                    for(int row=-1;row<=0;row++)
+                    {
+                        double y=236*((i*.73642)%1+row);
+                        if(i%9==0)
+                        {
+                            dc.DrawRectangle(Brushes.White,null,new Rect(x-.45,y-3.2,.9,6.4));
+                            dc.DrawRectangle(Brushes.White,null,new Rect(x-3.2,y-.45,6.4,.9));
+                        }
+                        Dot(dc,0xECF8FF,x,y,.65+i%5*.29);
+                    }
+                }
+                dc.Pop();
+            }
+            dc.Pop();
+        }
+
         /// <summary>将进度 p 平滑限制在零至一，返回无突变的缓入缓出系数。</summary>
         static double Ease(double p)
         {
@@ -206,6 +344,11 @@ namespace ClearBar
         {
             double w=ActualWidth,h=ActualHeight,t=Time;
             if(w<=0 || h<=0){return;}
+            if(holiday && !desktop && !preview)
+            {
+                Winter(dc,w,h);
+                return;
+            }
             double u=Math.Min(w/1440,h/840);
             if(desktop){dc.PushOpacity(.88*Ease(t/.65)*Ease((Length-t)/.8));}
             var night=new LinearGradientBrush(Color.FromRgb(10,21,60),holiday?Color.FromRgb(19,99,120):Color.FromRgb(64,58,132),90);

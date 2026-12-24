@@ -1,0 +1,398 @@
+// 2026/12/24 11:58:33  Xy9peng  用户主动更新，固定仓库附件、校验、原位替换、失败恢复及定向清理。
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.Net;
+using System.Runtime.Serialization;
+using System.Security.Cryptography;
+using System.Threading;
+using Microsoft.Win32;
+using Forms=System.Windows.Forms;
+
+namespace ClearBar
+{
+    [DataContract]
+    internal sealed class ReleaseFile
+    {
+        [DataMember(Name="name")] internal string Name {get;set;}
+        [DataMember(Name="digest")] internal string Digest {get;set;}
+        [DataMember(Name="size")] internal long Size {get;set;}
+        [DataMember(Name="state")] internal string State {get;set;}
+        [DataMember(Name="browser_download_url")] internal string Url {get;set;}
+    }
+
+    // 不接收外部命令行传入的安装路径、URL 或校验值。仅接受已选的 GitHub 正式版。
+    internal sealed class Upgrade : IDisposable
+    {
+        const string Key=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\{BD54A542-56A1-4A5E-AFA1-C192FF39A684}_is1";
+        const string Link="https://github.com/Xy9peng/ClearBar/releases/download/";
+        const long MaxSize=32L*1024*1024;
+        static readonly string Program=Forms.Application.ExecutablePath;
+        static readonly string DirectoryName=Path.GetDirectoryName(Program);
+        static readonly string Cache=Path.Combine(Path.GetDirectoryName(Engine.Regions),"Updates");
+        readonly string folder,setup,version;
+        readonly bool portable,wasInstalled;
+        FileStream verified;
+
+        /// <summary>记录 version、portable 及 installed 对应的升级选择，分配本次专用目录名；下载前不写文件。</summary>
+        Upgrade(string version,bool portable,bool installed)
+        {
+            this.version=version;
+            this.portable=portable;
+            wasInstalled=installed;
+            folder=Path.Combine(Cache,"ClearBar-"+Guid.NewGuid().ToString("N"));
+            setup=Path.Combine(folder,"ClearBar-Setup.exe");
+        }
+
+        internal static bool SupportsUpdate
+        {
+            get
+            {
+#if MSIX
+                return false;
+#else
+                return true;
+#endif
+            }
+        }
+
+        /// <summary>只读当前用户的安装登记，未安装返回空字符串；注册项损坏时拒绝推断路径。</summary>
+        static string RegisteredFolder()
+        {
+            using(var key=Registry.CurrentUser.OpenSubKey(Key))
+            {
+                if(key==null){return "";}
+                string value=key.GetValue("InstallLocation") as string;
+                if(string.IsNullOrEmpty(value) || !Path.IsPathRooted(value)){throw new InvalidDataException();}
+                return Path.GetFullPath(value).TrimEnd('\\');
+            }
+        }
+
+        internal static bool Installed
+        {
+            get
+            {
+                try{return string.Equals(RegisteredFolder(),DirectoryName,StringComparison.OrdinalIgnoreCase);}
+                catch(Exception){return false;}
+            }
+        }
+
+        /// <summary>按本机版本 local 筛选 release 唯一的同版本 x64 安装包。缺少 GitHub SHA-256、跨仓库、非升级或超限时抛出异常。</summary>
+        internal static ReleaseFile Select(Updates release,string local)
+        {
+            if(!release.NewVersion || release.Assets==null || Updates.ParseVersion(release.Tag)<=Updates.ParseVersion(local))
+            {
+                throw new InvalidDataException();
+            }
+            string name="ClearBar-"+release.Tag.TrimStart('v')+"-win-x64-Setup.exe";
+            ReleaseFile selected=null;
+            foreach(var item in release.Assets)
+            {
+                if(item==null || item.Name!=name){continue;}
+                if(selected!=null || item.State!="uploaded" || item.Url!=Link+release.Tag+"/"+name ||
+                    item.Size<=0 || item.Size>MaxSize || item.Digest==null ||
+                    !System.Text.RegularExpressions.Regex.IsMatch(item.Digest,@"\Asha256:[a-fA-F0-9]{64}\z"))
+                {
+                    throw new InvalidDataException();
+                }
+                selected=item;
+            }
+            if(selected==null){throw new InvalidDataException();}
+            return selected;
+        }
+
+        /// <summary>校验 GitHub 下载重定向 uri 的协议、主机和端口，拒绝账号字段。无副作用。</summary>
+        internal static bool TrustedAsset(Uri uri)
+        {
+            return uri!=null && uri.IsAbsoluteUri && uri.Scheme=="https" && uri.IsDefaultPort && uri.UserInfo.Length==0 &&
+                (uri.Host=="release-assets.githubusercontent.com" || uri.Host=="objects.githubusercontent.com" ||
+                uri.Host=="github-releases.githubusercontent.com");
+        }
+
+        /// <summary>计算流 file 的完整 SHA-256，返回大写十六进制并将游标复位，调用方保持文件锁。</summary>
+        internal static string Hash(Stream file)
+        {
+            file.Position=0;
+            using(var sha=SHA256.Create())
+            {
+                string value=BitConverter.ToString(sha.ComputeHash(file)).Replace("-","");
+                file.Position=0;
+                return value;
+            }
+        }
+
+        /// <summary>验证 package 与目标 version、元数据 item 完全一致。成功返回只读锁，失败释放锁并抛出异常。</summary>
+        internal static FileStream Verify(string package,ReleaseFile item,string version)
+        {
+            var handle=File.Open(package,FileMode.Open,FileAccess.Read,FileShare.Read);
+            try
+            {
+                if(handle.Length!=item.Size || !string.Equals("sha256:"+Hash(handle),item.Digest,StringComparison.OrdinalIgnoreCase) ||
+                    (FileVersionInfo.GetVersionInfo(package).ProductVersion??"").Trim()!=version)
+                {
+                    throw new InvalidDataException();
+                }
+                return handle;
+            }
+            catch
+            {
+                handle.Dispose();
+                throw;
+            }
+        }
+
+        /// <summary>下载已选 item 到本次临时位置，progress 接收百分比，stop 取消工作。最多跟随三次受信重定向，失败不运行安装器。</summary>
+        void Download(ReleaseFile item,IProgress<int> progress,CancellationToken stop)
+        {
+            var uri=new Uri(item.Url);
+            var watch=Stopwatch.StartNew();
+            for(int redirects=0;redirects<=3;redirects++)
+            {
+                stop.ThrowIfCancellationRequested();
+                var request=(HttpWebRequest)WebRequest.Create(uri);
+                request.UserAgent="ClearBar";
+                request.Timeout=request.ReadWriteTimeout=20000;
+                request.AllowAutoRedirect=false;
+                using(stop.Register(request.Abort))
+                using(var response=(HttpWebResponse)request.GetResponse())
+                {
+                    int code=(int)response.StatusCode;
+                    if(code==301 || code==302 || code==303 || code==307 || code==308)
+                    {
+                        if(!Uri.TryCreate(response.Headers["Location"],UriKind.Absolute,out uri) || !TrustedAsset(uri))
+                        {
+                            throw new InvalidDataException();
+                        }
+                        continue;
+                    }
+                    if(code!=200 || (response.ContentLength>=0 && response.ContentLength!=item.Size)){throw new InvalidDataException();}
+                    using(var source=response.GetResponseStream())
+                    using(var output=new FileStream(setup,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                    {
+                        var block=new byte[65536];
+                        int read,last=-1;
+                        while((read=source.Read(block,0,block.Length))>0)
+                        {
+                            stop.ThrowIfCancellationRequested();
+                            if(output.Length+read>item.Size || watch.Elapsed.TotalMinutes>3){throw new InvalidDataException();}
+                            output.Write(block,0,read);
+                            int percent=(int)(output.Length*100/item.Size);
+                            if(percent!=last){progress.Report(percent);last=percent;}
+                        }
+                    }
+                    return;
+                }
+            }
+            throw new InvalidDataException();
+        }
+
+        /// <summary>用户确认后为 release 准备安装，portable 表示保持便携，progress 报进度，stop 支持取消；返回持有安装包只读锁的事务。</summary>
+        internal static Upgrade Prepare(Updates release,bool portable,IProgress<int> progress,CancellationToken stop)
+        {
+            var file=Select(release,Forms.Application.ProductVersion);
+            string registered=RegisteredFolder();
+            bool installed=string.Equals(registered,DirectoryName,StringComparison.OrdinalIgnoreCase);
+            if(!SupportsUpdate || !string.Equals(Path.GetFileName(Program),"ClearBar.exe",StringComparison.OrdinalIgnoreCase) ||
+                Program.StartsWith(@"\\") || DirectoryName.Contains("{") || DirectoryName.Length<4 ||
+                (portable && installed) || (!portable && !installed && registered.Length>0))
+            {
+                throw new InvalidOperationException();
+            }
+            var upgrade=new Upgrade(release.Tag.TrimStart('v'),portable,installed);
+            try
+            {
+                Directory.CreateDirectory(upgrade.folder);
+                if(Linked(Cache) || Linked(upgrade.folder) || Linked(DirectoryName)){throw new IOException();}
+                upgrade.Download(file,progress,stop);
+                upgrade.verified=Verify(upgrade.setup,file,upgrade.version);
+                return upgrade;
+            }
+            catch
+            {
+                upgrade.Dispose();
+                throw;
+            }
+        }
+
+        /// <summary>判断 path 是否是重解析点，清理或覆盖前跳过软链接和联接。</summary>
+        static bool Linked(string path)
+        {
+            return (File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0;
+        }
+
+        /// <summary>确认 path 仍是澄栏主程序且版本为 expected，缺失或不匹配返回假。无写操作。</summary>
+        static bool Product(string path,string expected)
+        {
+            if(!File.Exists(path) || Linked(path)){return false;}
+            var meta=FileVersionInfo.GetVersionInfo(path);
+            return meta.ProductName=="ClearBar" && meta.CompanyName=="Xy9peng" && meta.ProductVersion==expected;
+        }
+
+        /// <summary>主窗口和单实例信号释放后启动已核验的安装器。原文件在同目录暂存，失败尝试回滚；成功重启后返回真。</summary>
+        internal bool Apply()
+        {
+            string rollback=null;
+            bool moved=false,changed=false,confirmed=false;
+            FileStream installedFile=null;
+            try
+            {
+                if(verified==null || !Product(Program,Forms.Application.ProductVersion) || Installed!=wasInstalled)
+                {
+                    throw new InvalidOperationException();
+                }
+                string mode=portable?"portable":wasInstalled?"installed":"convert";
+                string options="/SILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS "+
+                    "/ClearBarMode="+mode+" /DIR=\""+DirectoryName+"\"";
+                using(var original=File.OpenRead(Program)){rollback=Program+".update-"+Hash(original)+".old";}
+                File.Move(Program,rollback);
+                moved=true;
+                using(var child=Process.Start(new ProcessStartInfo(setup,options){UseShellExecute=false,WorkingDirectory=folder}))
+                {
+                    child.WaitForExit();
+                    if(child.ExitCode!=0 || Installed==portable)
+                    {
+                        throw new InvalidDataException();
+                    }
+                }
+                // Win32 可能按运行中的旧程序路径缓存版本信息。持有新文件的只读锁，使用本次专用副本核对真实版本。
+                installedFile=File.Open(Program,FileMode.Open,FileAccess.Read,FileShare.Read);
+                if(installedFile.Length>MaxSize || Linked(Program)){throw new InvalidDataException();}
+                string check=Path.Combine(folder,"ClearBar.product");
+                using(var copy=new FileStream(check,FileMode.CreateNew,FileAccess.Write,FileShare.None))
+                {
+                    installedFile.CopyTo(copy);
+                }
+                try{changed=Product(check,version);}
+                finally{File.Delete(check);}
+                if(!changed){throw new InvalidDataException();}
+                confirmed=true;
+            }
+            catch(Exception error)
+            {
+                TaskbarGuard.Log("update install",error);
+                try
+                {
+                    if(moved && !File.Exists(Program)){File.Move(rollback,Program);}
+                    // 失败后仅重新启动与本次暂存摘要一致的旧程序，避免运行安装意外留下的文件。
+                    if(File.Exists(Program) && !Linked(Program) && !changed)
+                    {
+                        using(var read=File.OpenRead(Program))
+                        {
+                            confirmed=moved?rollback==Program+".update-"+Hash(read)+".old":Product(Program,Forms.Application.ProductVersion);
+                        }
+                    }
+                }
+                catch(Exception fault){TaskbarGuard.Log("update restore",fault);}
+            }
+            try
+            {
+                if(!confirmed){return false;}
+                using(var child=Process.Start(new ProcessStartInfo(Program,changed?"":"--update-failed")
+                    {UseShellExecute=false,WorkingDirectory=DirectoryName}))
+                {
+                    return child!=null && !child.WaitForExit(1800);
+                }
+            }
+            catch(Exception fault)
+            {
+                TaskbarGuard.Log("update relaunch",fault);
+                return false;
+            }
+            finally{if(installedFile!=null){installedFile.Dispose();}}
+        }
+
+        /// <summary>结束本次事务，释放锁后只删除本次安装文件和空目录；文件占用时保留，不递归。</summary>
+        public void Dispose()
+        {
+            if(verified!=null){verified.Dispose();verified=null;}
+            try
+            {
+                if(Directory.Exists(folder) && !Linked(Cache) && !Linked(folder))
+                {
+                    if(File.Exists(setup) && !Linked(setup)){File.Delete(setup);}
+                    Directory.Delete(folder,false);
+                }
+            }
+            catch(Exception error){TaskbarGuard.Log("update cleanup",error);}
+        }
+
+        /// <summary>清理 dir 里的已验证旧组件。current 保留当前摘要，name 为唯一允许删除的组件名，忽略链接、被占用项和非空目录。</summary>
+        internal static void CleanComponents(string dir,string current,string name)
+        {
+            if(!Directory.Exists(dir) || Linked(dir)){return;}
+            foreach(string sub in Directory.GetDirectories(dir))
+            {
+                try
+                {
+                    string id=Path.GetFileName(sub);
+                    if(id==current || id.Length!=64 || Linked(sub)){continue;}
+                    string file=Path.Combine(sub,name);
+                    if(!File.Exists(file) || Linked(file) || new FileInfo(file).Length>MaxSize){continue;}
+                    using(var read=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.None))
+                    {
+                        if(Hash(read)!=id){continue;}
+                    }
+                    File.Delete(file);
+                    if(Directory.GetFileSystemEntries(sub).Length==0){Directory.Delete(sub,false);}
+                }
+                catch(IOException){}
+                catch(UnauthorizedAccessException){}
+            }
+        }
+
+        /// <summary>启动稳定后，仅移除本程序创建且摘要匹配的旧版文件及已卸载的 XAML 缓存。无参数及返回值，不读媒体目录。</summary>
+        internal static void CleanOldFiles()
+        {
+            try
+            {
+                if(Linked(DirectoryName)){return;}
+                foreach(string path in Directory.GetFiles(DirectoryName,"ClearBar.exe.update-*.old"))
+                {
+                    try
+                    {
+                        if(Linked(path) || new FileInfo(path).Length>MaxSize){continue;}
+                        string older=FileVersionInfo.GetVersionInfo(path).ProductVersion;
+                        if(older==null || !Product(path,older) || Updates.ParseVersion(older)>=Updates.ParseVersion(Forms.Application.ProductVersion)){continue;}
+                        using(var old=File.OpenRead(path))
+                        {
+                            if(path!=Program+".update-"+Hash(old)+".old"){continue;}
+                        }
+                        File.Delete(path);
+                    }
+                    catch(IOException){}
+                    catch(UnauthorizedAccessException){}
+                    catch(InvalidDataException){}
+                }
+                string root=Path.GetDirectoryName(Engine.Regions);
+                if(!Directory.Exists(root) || Linked(root)){return;}
+                // 若曾在下载过程中断电，只回收专用目录中超过一天的安装包和校验副本。
+                if(Directory.Exists(Cache) && !Linked(Cache))
+                {
+                    foreach(string dir in Directory.GetDirectories(Cache,"ClearBar-*"))
+                    {
+                        try
+                        {
+                            Guid id;
+                            string name=Path.GetFileName(dir);
+                            if(name.Length!=41 || !Guid.TryParseExact(name.Substring(9),"N",out id) || Linked(dir) ||
+                                Directory.GetLastWriteTimeUtc(dir)>DateTime.UtcNow.AddDays(-1)){continue;}
+                            foreach(string known in new[]{"ClearBar-Setup.exe","ClearBar.product"})
+                            {
+                                string file=Path.Combine(dir,known);
+                                if(File.Exists(file) && !Linked(file) && new FileInfo(file).Length<=MaxSize){File.Delete(file);}
+                            }
+                            if(Directory.GetFileSystemEntries(dir).Length==0){Directory.Delete(dir,false);}
+                        }
+                        catch(IOException){}
+                        catch(UnauthorizedAccessException){}
+                    }
+                }
+                using(var library=typeof(Upgrade).Assembly.GetManifestResourceStream("ClearBar.Xaml.dll"))
+                {
+                    if(library!=null){CleanComponents(Path.Combine(root,"Xaml"),Hash(library),"ClearBar.Xaml.dll");}
+                }
+            }
+            catch(Exception error){TaskbarGuard.Log("old version cleanup",error);}
+        }
+    }
+}

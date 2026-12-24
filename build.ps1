@@ -1,3 +1,4 @@
+# 2026/12/24 11:52:13  Xy9peng  在同一程序和回归测试中编译版本校验及安装逻辑。
 # 2026/12/24 10:08:00  Xy9peng  桌面版编入控制台和本地主题，可选注入公开反馈端点，源码不保存部署信息。
 # 2026/12/23 17:57:18  Xy9peng  压缩内嵌界面词表并编译媒体和通知模块。
 # 2026/12/23 12:50:48  Xy9peng  独立编译整条前景和异常退出保护。
@@ -42,7 +43,7 @@ try {
         [IO.File]::WriteAllText("$PSScriptRoot\bin\Feedback.url",$env:CLEARBAR_FEEDBACK_URL)
         $endpoint=@('/resource:bin\Feedback.url,Feedback.url')
     }
-    $shared=@('Scenes.cs','Feedback.cs','NativeTaskbar.cs','LoginStartup.cs','Probe.cs','Recovery.cs','Engine.cs','Segments.cs','GapMaterial.cs',
+    $shared=@('Upgrade.cs','Scenes.cs','Feedback.cs','NativeTaskbar.cs','LoginStartup.cs','Probe.cs','Recovery.cs','Engine.cs','Segments.cs','GapMaterial.cs',
         'TaskbarLayer.cs','TaskbarGuard.cs','Locale.cs','Motion.cs','Updates.cs','/resource:bin\Languages.gz,Languages.gz',
         '/resource:Panel.xaml,Panel.xaml','/reference:PresentationCore.dll,PresentationFramework.dll,System.Xaml.dll')
     & $csc /nologo /codepage:65001 /utf8output $flavor /lib:$wpf $desktop @composition @renderer /target:winexe /platform:x64 /optimize+ /out:bin\ClearBar.exe /win32icon:ClearBar.ico /win32manifest:app.manifest App.cs Console.cs @endpoint @shared

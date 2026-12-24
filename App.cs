@@ -1,3 +1,4 @@
+// 2026/12/24 11:52:13  Xy9peng  分开调度版本与公告检查，在毛玻璃面板内选择手动下载或验证后更新。
 // 2026/12/24 10:08:00  Xy9peng  整合六种外观、可选分段磨砂、主题和同窗控制台，复用现有恢复流程。
 // 2026/12/24 09:21:44  Xy9peng  退出时只清理一次，登录设置失败后回读实际状态并在原位置提示。
 // 2026/12/23 17:57:18  Xy9peng  运行时同步语言、媒体布局、托盘和恢复提示。
@@ -34,8 +35,8 @@ using Forms=System.Windows.Forms;
 
 [assembly: AssemblyTitle("澄栏 ClearBar")]
 [assembly: AssemblyProduct("ClearBar")]
-[assembly: AssemblyVersion("1.0.5.0")]
-[assembly: AssemblyInformationalVersion("1.0.20261224.05")]
+[assembly: AssemblyVersion("1.0.6.0")]
+[assembly: AssemblyInformationalVersion("1.0.20261224.06")]
 [assembly: AssemblyCompany("Xy9peng")]
 
 namespace ClearBar {
@@ -295,7 +296,11 @@ namespace ClearBar {
             timer.Interval=TimeSpan.FromSeconds(1);
             timer.Tick+=delegate{
                 if(signal.WaitOne(0))Reveal();
-                if((Engine.Notifications || Engine.Notices) && !checking && --nextCheck<=0){CheckNews(false);}
+                CheckSeason();
+                if(!checking && !downloading && schedule.Due(launch.ElapsedMilliseconds,Engine.Notifications,Engine.Notices)!=0)
+                {
+                    CheckNews(false);
+                }
                 if(!desktopWait.IsEnabled && --untilCheck<=0)
                 {
                     Try(Check);
@@ -399,13 +404,29 @@ namespace ClearBar {
 
         Button news;
         Updates latest;
-        int nextCheck=30,newsGeneration;
+        readonly NewsSchedule schedule=new NewsSchedule();
+        string noticeETag;
+        int newsGeneration;
         bool checking;
 
         /// <summary>连接 panel 上的通知开关和检查按钮，托盘通知仅在用户点击时显示详情。无返回值。</summary>
         void SetupNews(Grid panel)
         {
             news=(Button)panel.FindName("News");
+            ((Button)panel.FindName("Official")).Click+=delegate{OpenReleases();};
+            ((Button)panel.FindName("OpenManual")).Click+=delegate{ShowWarning(false);OpenReleases();};
+            ((Button)panel.FindName("DismissUpgrade")).Click+=delegate{ShowWarning(false);};
+            ((Button)panel.FindName("Install")).Click+=delegate{BeginUpgrade(!Upgrade.Installed);};
+            ((Button)panel.FindName("Convert")).Click+=delegate{BeginUpgrade(false);};
+            var frequency=(ComboBox)panel.FindName("Frequency");
+            frequency.SelectedIndex=Array.IndexOf(Engine.Intervals,Engine.ReleaseMinutes);
+            frequency.SelectionChanged+=delegate
+            {
+                if(frequency.SelectedIndex<0){return;}
+                Engine.ReleaseMinutes=Engine.Intervals[frequency.SelectedIndex];
+                schedule.Start(launch.ElapsedMilliseconds,1,Engine.ReleaseMinutes);
+                DelaySave();
+            };
             var alerts=(CheckBox)panel.FindName("Alerts");
             alerts.IsChecked=Engine.Notifications;
             var notices=(CheckBox)panel.FindName("NoticeAlerts");
@@ -419,7 +440,8 @@ namespace ClearBar {
                     SaveChanges();
                     newsGeneration++;
                     latest=null;
-                    nextCheck=30;
+                    noticeETag=null;
+                    schedule.NoticeAt=launch.ElapsedMilliseconds+2000;
                     RefreshNews();
                 }
                 catch(Exception ex)
@@ -437,7 +459,7 @@ namespace ClearBar {
                 {
                     SaveChanges();
                     newsGeneration++;
-                    nextCheck=2;
+                    schedule.ReleaseAt=launch.ElapsedMilliseconds+2000;
                     latest=null;
                     RefreshNews();
                 }
@@ -462,7 +484,7 @@ namespace ClearBar {
             };
             tray.BalloonTipClicked+=delegate
             {
-                if(!quitting && (Engine.Notifications || Engine.Notices) && latest!=null)
+                if(!quitting && !downloading && (Engine.Notifications || Engine.Notices) && latest!=null)
                 {
                     Reveal();
                     ShowNews();
@@ -482,41 +504,134 @@ namespace ClearBar {
             news.Content=Locale.Text(key);
         }
 
-        /// <summary>显示纯文本摘要。只有用户确认后才在默认浏览器中打开固定仓库发布页。无参数及返回值。</summary>
+        Updates displayed;
+        Upgrade pending;
+        bool downloading,restoredForUpdate,quitAfterDownload;
+        CancellationTokenSource cancelDownload;
+
+        /// <summary>打开固定仓库发布页，失败时显示可复制的网址。不接收远端链接或命令。</summary>
+        internal static void OpenReleases()
+        {
+            try{Process.Start(new ProcessStartInfo(Updates.Page){UseShellExecute=true});}
+            catch(Exception){MessageBox.Show(Updates.Page,"ClearBar");}
+        }
+
+        /// <summary>在主面板原有毛玻璃内展示最新结果及安装选择，不自动启动下载。</summary>
         void ShowNews()
         {
-            // 单独收到公告时只展示正文。只有版本通道返回了结果，才展示发布页入口。
-            bool bulletin=latest.Id.Length>0 && !latest.NewVersion;
-            string summary=latest.Id.Length>0?(bulletin?"":Locale.Text("Notice")+"\n")+latest.Notice+"\n\n":"";
-            if(latest.FailedChannel!=null)
+            if(downloading){return;}
+            displayed=latest;
+            var panel=(Grid)Content;
+            bool bulletin=displayed.Id.Length>0 && !displayed.NewVersion;
+            string summary=displayed.Id.Length>0?(bulletin?"":Locale.Text("Notice")+"\n")+displayed.Notice:"";
+            if(!displayed.ReleaseRead && !displayed.NoticeRead){summary=Locale.Text("Offline");}
+            else if(displayed.FailedChannel!=null)
             {
-                summary+=Locale.Text(latest.FailedChannel)+" · "+Locale.Text("ChannelUnavailable")+"\n\n";
+                summary+=(summary.Length>0?"\n\n":"")+Locale.Text(displayed.FailedChannel)+" · "+Locale.Text("ChannelUnavailable");
             }
-            bool release=latest.ReleaseRead && !bulletin;
-            var view=new Window
+            ((TextBlock)panel.FindName("NewsHeading")).Text=bulletin?Locale.Text("Notice"):displayed.NewVersion?
+                Locale.Text("Update"):displayed.ReleaseRead?Locale.Text("Current"):Locale.Text("Check");
+            ((TextBlock)panel.FindName("NewsVersion")).Text="ClearBar   "+Forms.Application.ProductVersion+
+                (displayed.NewVersion?"   →   "+displayed.Tag:"");
+            ((TextBlock)panel.FindName("NewsSummary")).Text=summary;
+            ((Border)panel.FindName("NewsBody")).Visibility=summary.Length==0?Visibility.Collapsed:Visibility.Visible;
+            var info=(TextBlock)panel.FindName("InstallInfo");
+            var install=(Button)panel.FindName("Install");
+            var convert=(Button)panel.FindName("Convert");
+            var open=(Button)panel.FindName("Official");
+            bool available=displayed.NewVersion && Upgrade.SupportsUpdate;
+            bool portable=available && !Upgrade.Installed;
+            info.Text=available?Locale.Text("InstallInfo"):"";
+            info.Visibility=install.Visibility=available?Visibility.Visible:Visibility.Collapsed;
+            info.Foreground=new SolidColorBrush(Color.FromRgb(53,89,119));
+            install.Content=Locale.Text(portable?"KeepPortable":"Install");
+            convert.Visibility=portable?Visibility.Visible:Visibility.Collapsed;
+            open.Visibility=bulletin?Visibility.Collapsed:Visibility.Visible;
+            ((ProgressBar)panel.FindName("InstallProgress")).Visibility=Visibility.Collapsed;
+            Navigate(4);
+        }
+
+        /// <summary>按 visible 显示或收起毛玻璃更新失败提示，隔离底层按钮焦点，不自动打开浏览器。</summary>
+        void ShowWarning(bool visible)
+        {
+            var panel=(Grid)Content;
+            ((FrameworkElement)panel.FindName("Interface")).IsEnabled=!visible;
+            ((Grid)panel.FindName("UpdateWarning")).Visibility=visible?Visibility.Visible:Visibility.Collapsed;
+            if(visible)
             {
-                Owner=this,Title="ClearBar",Icon=Icon,ShowInTaskbar=false,WindowStartupLocation=WindowStartupLocation.CenterOwner,
-                ResizeMode=ResizeMode.NoResize,SizeToContent=SizeToContent.WidthAndHeight,
-                Background=new SolidColorBrush(Color.FromRgb(240,246,255)),
-                Content=new
-                {
-                    Heading=bulletin?Locale.Text("Notice"):latest.NewVersion?Locale.Text("Update")+" · "+latest.Tag:
-                        latest.ReleaseRead?Locale.Text("Current"):Locale.Text("Check"),
-                    Summary=(summary+(release?Updates.Page:"")).Trim(),
-                    ReleaseButton=release?Visibility.Visible:Visibility.Collapsed
-                },
-                ContentTemplate=(DataTemplate)((Grid)Content).FindResource("NewsCard")
-            };
-            view.AddHandler(Button.ClickEvent,new RoutedEventHandler(delegate(object sender,RoutedEventArgs args)
+                if(!IsVisible || WindowState==WindowState.Minimized){Reveal();}
+                ((Button)panel.FindName("DismissUpgrade")).Focus();
+            }
+            else{navigate.Focus();}
+        }
+
+        /// <summary>窗口已经销毁且无法重启时才使用系统提示，用户确认后打开 GitHub。无参数和返回值。</summary>
+        static void OfferManualDownload()
+        {
+            if(MessageBox.Show(Locale.Text("UpgradeFail")+"\n\n"+Locale.Text("ManualDownload")+"?",
+                "ClearBar",MessageBoxButton.YesNo,MessageBoxImage.Warning)==MessageBoxResult.Yes)
             {
-                var button=args.OriginalSource as Button;
-                if(button!=null && object.Equals(button.Tag,"Release"))
+                OpenReleases();
+            }
+        }
+
+        /// <summary>用户选择更新后按 portable 确定保留便携模式或执行安装。异步下载并验证成功后才退出。</summary>
+        async void BeginUpgrade(bool portable)
+        {
+            if(downloading || quitting || displayed==null || !displayed.NewVersion){return;}
+#if !MSIX
+            if(changingLogin){return;}
+#endif
+            var panel=(Grid)Content;
+            var progress=(ProgressBar)panel.FindName("InstallProgress");
+            var info=(TextBlock)panel.FindName("InstallInfo");
+            var update=displayed;
+            var source=new CancellationTokenSource();
+            cancelDownload=source;
+            downloading=true;
+            navigate.IsEnabled=false;
+            ((Button)panel.FindName("Install")).IsEnabled=false;
+            ((Button)panel.FindName("Convert")).IsEnabled=false;
+            ((Button)panel.FindName("Official")).IsEnabled=false;
+            progress.Visibility=Visibility.Visible;
+            progress.Value=0;
+            info.Text=Locale.Text("Download")+"…";
+            var report=new Progress<int>(delegate(int value)
+            {
+                if(cancelDownload==source && !quitting)
                 {
-                    view.Close();
-                    Try(delegate{Process.Start(new ProcessStartInfo(Updates.Page){UseShellExecute=true});});
+                    progress.Value=value;
+                    info.Text=Locale.Text("Download")+"   "+value+"%";
                 }
-            }));
-            view.ShowDialog();
+            });
+            try
+            {
+                var package=await Task.Run(()=>Upgrade.Prepare(update,portable,report,source.Token));
+                if(quitting || source.IsCancellationRequested){package.Dispose();}
+                else{pending=package;}
+            }
+            catch(Exception error)
+            {
+                if(!quitting && !source.IsCancellationRequested)
+                {
+                    TaskbarGuard.Log("update verification",error);
+                    info.Text=Locale.Text("UpgradeFail");
+                    info.Foreground=Brushes.Firebrick;
+                    ShowWarning(true);
+                }
+            }
+            finally
+            {
+                cancelDownload=null;
+                source.Dispose();
+                downloading=false;
+                progress.Visibility=Visibility.Collapsed;
+                navigate.IsEnabled=true;
+                ((Button)panel.FindName("Install")).IsEnabled=true;
+                ((Button)panel.FindName("Convert")).IsEnabled=true;
+                ((Button)panel.FindName("Official")).IsEnabled=true;
+            }
+            if((pending!=null || quitAfterDownload) && !quitting){Quit();}
         }
 
         /// <summary>后台检查最新版本和公告。manual 为真时直接显示结果，否则只提示未读内容。无返回值。</summary>
@@ -524,21 +639,46 @@ namespace ClearBar {
         {
             if(checking || quitting || (!manual && !Engine.Notifications && !Engine.Notices)){return;}
             int generationAtStart=newsGeneration;
-            nextCheck=6*60*60;
+            int channels=manual?3:schedule.Due(launch.ElapsedMilliseconds,Engine.Notifications,Engine.Notices);
+            if(channels==0){return;}
+            schedule.Start(launch.ElapsedMilliseconds,channels,Engine.ReleaseMinutes);
             checking=true;
             RefreshNews();
             try
             {
                 string version=Forms.Application.ProductVersion;
-                bool releases=manual || Engine.Notifications,notices=manual || Engine.Notices;
-                var result=await Task.Run(()=>Updates.Fetch(version,releases,notices));
-                if(quitting || generationAtStart!=newsGeneration){return;}
-                string[] seen=System.IO.File.Exists(Engine.NoticeState)?
+                var seen=System.IO.File.Exists(Engine.NoticeState)?
                     System.IO.File.ReadAllLines(Engine.NoticeState):new string[0];
                 string oldTag=seen.Length>0?seen[0]:"",oldId=seen.Length>1?seen[1]:"";
-                if(!manual && !result.Unseen(oldTag,oldId)){return;}
+                bool follow=Engine.Notifications;
+                string etag=manual?null:noticeETag;
+                var result=await Task.Run(()=>Updates.Fetch(version,channels,follow,oldId,etag));
+                if(quitting || generationAtStart!=newsGeneration){return;}
+                if(result.ReleaseRequested && (channels&1)==0)
+                {
+                    schedule.Start(launch.ElapsedMilliseconds,1,Engine.ReleaseMinutes);
+                }
+                if(!manual && !result.Unseen(oldTag,oldId))
+                {
+                    if(result.NoticeRead){noticeETag=result.NoticeETag;}
+                    return;
+                }
                 if(!manual && result.Id==oldId){result.Id=result.Notice="";}
-                if(!manual && result.Tag==oldTag){result.NewVersion=false;}
+                // 两个通道可能先后送达。未查看的版本或公告保留到用户点开，避免被另一个通道覆盖。
+                if(!manual && latest!=null)
+                {
+                    if(!result.ReleaseRead && latest.NewVersion)
+                    {
+                        result.NewVersion=true;
+                        result.Tag=latest.Tag;
+                        result.Assets=latest.Assets;
+                    }
+                    if(!result.NoticeRead && latest.Id.Length>0)
+                    {
+                        result.Notice=latest.Notice;
+                        result.Id=latest.Id;
+                    }
+                }
                 latest=result;
                 if(manual)
                 {
@@ -555,13 +695,19 @@ namespace ClearBar {
                 {
                     Engine.WriteSettings(Engine.NoticeState,new[]{result.ReleaseRead?result.Tag:oldTag,result.Id.Length>0?result.Id:oldId});
                 }
+                if(result.NoticeRead){noticeETag=result.NoticeETag;}
             }
             catch(Exception error)
             {
                 if(!quitting && generationAtStart==newsGeneration)
                 {
                     TaskbarGuard.Log("release check",error);
-                    if(manual){MessageBox.Show(this,Locale.Text("Offline"),"ClearBar");}
+                    if(manual)
+                    {
+                        latest=new Updates();
+                        ShowNews();
+                        latest=null;
+                    }
                 }
             }
             finally
@@ -1265,6 +1411,13 @@ namespace ClearBar {
         void Quit()
         {
             if(quitting) return;
+            // 等下载工作释放文件锁、删除临时包后再结束进程，避免把半包留在磁盘上。
+            if(downloading)
+            {
+                quitAfterDownload=true;
+                cancelDownload.Cancel();
+                return;
+            }
 #if !MSIX
             if(changingLogin){quitAfterLogin=true;return;}
 #endif
@@ -1289,6 +1442,7 @@ namespace ClearBar {
             }
             exitStarted=true;
             StopScenes();
+            if(cancelDownload!=null){cancelDownload.Cancel();}
             newsGeneration++;
             guard.BeginExit();
             TaskbarGuard.Log(ending?"session ending":"user exit");
@@ -1311,6 +1465,7 @@ namespace ClearBar {
                 if(recovery.Restore()+failed==0 && restored && released)
                 {
                     guard.CloseMonitor();
+                    restoredForUpdate=!ending;
                     break;
                 }
                 if(ending)
@@ -1373,6 +1528,11 @@ namespace ClearBar {
                     app=new App(show,initialStyle,atLogin,clock);
                     app.guard.Restarted=restarting;
                     application.MainWindow=app;
+                    if(args.Length==1 && args[0]=="--update-failed")
+                    {
+                        app.Dispatcher.BeginInvoke(new Action(delegate{app.ShowWarning(true);}));
+                    }
+                    Task.Delay(4200).ContinueWith(delegate(Task elapsed){Upgrade.CleanOldFiles();},TaskScheduler.Default);
                     application.SessionEnding+=delegate{app.ending=true;app.quitting=true;};
                     if(restarting || atLogin)
                     {
@@ -1389,6 +1549,19 @@ namespace ClearBar {
                         Environment.ExitCode=TaskbarGuard.CrashExit;
                     }
                     app.icon.Dispose();
+                    if(app.pending!=null)
+                    {
+                        using(app.pending)
+                        {
+                            if(app.restoredForUpdate)
+                            {
+                                // 程序已关闭、托盘已恢复。释放单实例信号，让安装器和新版本正常启动。
+                                show.Dispose();
+                                if(!app.pending.Apply()){OfferManualDownload();}
+                            }
+                            else if(!app.ending){OfferManualDownload();}
+                        }
+                    }
                 }
                 catch(Exception error)
                 {

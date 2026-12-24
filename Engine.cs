@@ -1,3 +1,4 @@
+// 2026/12/24 11:52:13  Xy9peng  按分钟保存版本检查频率，兼容旧配置。
 // 2026/12/24 10:08:00  Xy9peng  增量保存图片布局、磨砂着色、分段、公告与已解锁主题，不迁移旧版自启。
 // 2026/12/23 17:57:18  Xy9peng  保留前四行配置，扩展语言、媒体位置、大小及通知选择。
 // 2026/12/23 16:27:55  Xy9peng  偏好第四行记录异常重启开关，兼容旧版配置。
@@ -26,7 +27,22 @@ namespace ClearBar
         internal const uint DefaultTint=0x21354D;
         internal static uint Tint=DefaultTint;
         internal static bool SplitGlass,Notices;
-        internal static int Theme,Unlocked;
+        internal static readonly int[] Intervals={10,30,120,360,1440};
+        internal static int ReleaseMinutes=360;
+        internal static int Theme,Unlocked,SeasonChoice;
+
+        /// <summary>从本地日期 today 决定节日年份。非 12 月 24 至 26 日返回零，无副作用。</summary>
+        internal static int Season(DateTime today)
+        {
+            return today.Month==12 && today.Day>=24 && today.Day<=26?today.Year:0;
+        }
+
+        /// <summary>按 year 选择显示主题，零表示平日。节日临时选择不会覆盖之前的主题。</summary>
+        internal static int DisplayTheme(int year)
+        {
+            if(year==0){return Theme;}
+            return SeasonChoice/10==year && SeasonChoice%10<=2?SeasonChoice%10:2;
+        }
         internal static bool PictureSelected;
         internal static string CurrentPath { get {return PictureSelected?PicturePath:MediaPath;} }
         internal static int CurrentScale { get {return PictureSelected?PictureScale:Scale;} }
@@ -71,9 +87,13 @@ namespace ClearBar
             }
             SplitGlass=lines.Length>14 && lines[14]=="1";
             Notices=lines.Length<=15?Notifications:lines[15]=="1";
+            int minutes;
+            ReleaseMinutes=lines.Length>18 && int.TryParse(lines[18],out minutes) && Array.IndexOf(Intervals,minutes)>=0?minutes:360;
             Unlocked=Percent(lines,16,0,0)&3;
             Theme=Percent(lines,17,0,0);
             if(Theme>2 || (Unlocked&Theme)==0){Theme=0;}
+            SeasonChoice=0;
+            if(lines.Length>19){int.TryParse(lines[19],out SeasonChoice);}
             PictureSelected=false;
             PanelTransparency=55;
             BarTransparency=60;
@@ -109,7 +129,7 @@ namespace ClearBar
             return new[]{PanelTransparency.ToString(),BarTransparency.ToString(),i.ToString(),restartOnCrash?"1":"0",
                 Locale.Codes[Locale.Index],MediaPath,Position.ToString(),Scale.ToString(),Notifications?"1":"0",
                 NativePreferred?"1":"0",PicturePath,PicturePosition.ToString(),PictureScale.ToString(),Tint.ToString("X6"),
-                SplitGlass?"1":"0",Notices?"1":"0",Unlocked.ToString(),Theme.ToString()};
+                SplitGlass?"1":"0",Notices?"1":"0",Unlocked.ToString(),Theme.ToString(),ReleaseMinutes.ToString(),SeasonChoice.ToString()};
         }
 
         /// <summary>在澄栏目录内原子写入 path 的各行 lines。写入失败清理本次临时文件，无返回值。</summary>

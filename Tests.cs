@@ -1,3 +1,4 @@
+// 2026/12/24 11:52:13  Xy9peng  核对版本检查时钟、节日偏好、安装包限制和 .06 程序版本。
 // 2026/12/24 10:08:00  Xy9peng  验证六模式布局、偏好兼容和可选收件服务。
 // 2026/12/24 09:24:02  Xy9peng  回归保护进程重复释放、登录任务注册失败和多语言提示布局。
 // 2026/12/23 17:57:18  Xy9peng  核对程序资源、语言、动画边界和发布通知。
@@ -613,6 +614,8 @@ class Tests
         {
             if(!Locale.Rows.ContainsKey(key.Groups[1].Value)){throw new InvalidDataException(key.Value);}
         }
+        Assert(!template.Contains("CBPerMinute") && template.Contains("CBNoticeToggle") && NewsSchedule.NoticeSeconds==60,
+            "announcement switch hides cadence without changing polling");
         for(int index=0;index<Locale.Codes.Length;index++)
         {
             Locale.Index=index;
@@ -674,6 +677,28 @@ class Tests
                     panel.DesiredSize.Height<=820;
             }
             Assert(fits,"login message layout "+Locale.Codes[index]+" height="+panel.DesiredSize.Height);
+            var frequency=(System.Windows.Controls.ComboBox)panel.FindName("Frequency");
+            fits=frequency.Items.Count==Engine.Intervals.Length;
+            string[] periods={"Every10","Every30","Every2","Every6","Every24"};
+            for(int n=0;n<periods.Length;n++)
+            {
+                var item=(System.Windows.Controls.ComboBoxItem)frequency.Items[n];
+                fits&=Convert.ToString(item.Content)==Locale.Text(periods[n]);
+            }
+            ((FrameworkElement)panel.FindName("ConsolePage")).Visibility=Visibility.Collapsed;
+            ((FrameworkElement)panel.FindName("NewsPage")).Visibility=Visibility.Visible;
+            ((System.Windows.Controls.TextBlock)panel.FindName("NewsHeading")).Text=Locale.Text("Update");
+            ((System.Windows.Controls.TextBlock)panel.FindName("NewsVersion")).Text="ClearBar   1.0.20261224.05   →   1.0.20261224.06";
+            ((System.Windows.Controls.TextBlock)panel.FindName("NewsSummary")).Text=new string('测',800);
+            ((System.Windows.Controls.TextBlock)panel.FindName("InstallInfo")).Text=Locale.Text("InstallInfo");
+            ((System.Windows.Controls.Button)panel.FindName("Install")).Content=Locale.Text("KeepPortable");
+            panel.Measure(new Size(464,double.PositiveInfinity));
+            panel.Arrange(new Rect(panel.DesiredSize));
+            panel.UpdateLayout();
+            var last=(FrameworkElement)panel.FindName("Official");
+            Assert(fits && panel.DesiredSize.Height<=820 && last.ActualHeight>0 &&
+                last.TranslatePoint(new Point(0,last.ActualHeight),panel).Y<panel.DesiredSize.Height,
+                "check intervals and portable update layout "+Locale.Codes[index]+" height="+panel.DesiredSize.Height);
         }
         Assert(Locale.Detect("zh-MO")==2 && Locale.Detect("zh-Hant")==1 && Locale.Detect("fr-FR")==4,"locale fallback");
     }
@@ -847,13 +872,101 @@ class Tests
         }
     }
 
+    /// <summary>用模拟时钟、旧设置和内存公告核对频率与节日边界。仅修改测试进程中的偏好，无参数或返回值。</summary>
+    static void CheckCalendar()
+    {
+        Engine.Decode(new string[0]);
+        var clock=new NewsSchedule();
+        Assert(Engine.ReleaseMinutes==360 && clock.Due(29999,true,true)==0 && clock.Due(30000,true,true)==3,
+            "default interval and delayed first check");
+        foreach(int minutes in new[]{10,30,120,360,1440})
+        {
+            Engine.ReleaseMinutes=minutes;
+            var settings=Engine.Encode(0,true);
+            Engine.Decode(settings);
+            clock.Start(30000,3,Engine.ReleaseMinutes);
+            long next=30000+60000L*minutes;
+            Assert(Engine.ReleaseMinutes==minutes && clock.Due(89999,true,true)==0 &&
+                clock.Due(90000,true,true)==2 && clock.Due(next-1,true,false)==0 &&
+                clock.Due(next,true,false)==1 && clock.Due(next,false,false)==0,"schedule minutes "+minutes);
+        }
+        var prior=Engine.Encode(0,true);
+        prior[18]="1";
+        Engine.Decode(prior);
+        Assert(Engine.ReleaseMinutes==360,"unsupported interval fallback");
+        Array.Resize(ref prior,18);
+        Engine.Decode(prior);
+        Assert(Engine.ReleaseMinutes==360 && Engine.SeasonChoice==0,".05 settings compatible");
+        var notice=new Updates();
+        notice.ReadNotice(new byte[]{65});
+        Assert(notice.FollowNotice(true,"") && !notice.FollowNotice(false,"") &&
+            !notice.FollowNotice(true,notice.Id),"only newly received announcements trigger enabled release checks");
+        notice.ReadNotice(new byte[0]);
+        Assert(!notice.FollowNotice(true,"old"),"withdrawn bulletin does not request a release");
+        clock.Start(95000,1,30);
+        Assert(clock.NoticeAt==90000 && clock.ReleaseAt==1895000,"follow up leaves announcement schedule intact");
+        Assert(Engine.Season(new DateTime(2026,12,23,23,59,59))==0 && Engine.Season(new DateTime(2026,12,24))==2026 &&
+            Engine.Season(new DateTime(2026,12,26,23,59,59))==2026 && Engine.Season(new DateTime(2026,12,27))==0 &&
+            Engine.Season(new DateTime(2027,1,25))==0,"Christmas starts on Dec 24 and ends before Dec 27 local time");
+        Engine.Theme=Engine.Unlocked=1;
+        Assert(Engine.DisplayTheme(2026)==2 && Engine.DisplayTheme(0)==1,"automatic Christmas preserves ordinary theme");
+        Engine.SeasonChoice=20260;
+        Engine.Decode(Engine.Encode(0,true));
+        Assert(Engine.DisplayTheme(2026)==0 && Engine.DisplayTheme(2027)==2 && Engine.DisplayTheme(0)==1 &&
+            Engine.Unlocked==1,"holiday override expires next year without unlocking hidden theme");
+        Engine.Decode(new string[0]);
+    }
+
+    /// <summary>用候选程序 path 的本地样本校验附件选择、完整性与版本约束。无网络访问，不执行或修改安装包。</summary>
+    static void CheckUpgrade(string path)
+    {
+        const string next="1.0.20261224.06",before="1.0.20261224.05";
+        string name="ClearBar-"+next+"-win-x64-Setup.exe";
+        string url="https://github.com/Xy9peng/ClearBar/releases/download/"+next+"/"+name;
+        var file=new ReleaseFile{Name=name,State="uploaded",Url=url,Size=new FileInfo(path).Length};
+        using(var stream=File.OpenRead(path)){file.Digest="sha256:"+Upgrade.Hash(stream);}
+        var release=new Updates{Tag=next,NewVersion=true,Assets=new[]{file}};
+        Assert(Upgrade.Select(release,before)==file,"exact-version setup selected");
+        using(var handle=Upgrade.Verify(path,file,next))
+        {
+            Assert(handle.CanRead && !handle.CanWrite,"verified package held read-only");
+        }
+        Assert(Upgrade.TrustedAsset(new Uri("https://release-assets.githubusercontent.com/example")) &&
+            !Upgrade.TrustedAsset(new Uri("http://release-assets.githubusercontent.com/test")) &&
+            !Upgrade.TrustedAsset(new Uri("https://release-assets.githubusercontent.com.invalid/test")) &&
+            !Upgrade.TrustedAsset(new Uri("https://example.com@objects.githubusercontent.com/test")),"fixed HTTPS redirect hosts");
+        bool rejected=false;
+        try{using(Upgrade.Verify(path,file,before)){}}
+        catch(InvalidDataException){rejected=true;}
+        Assert(rejected,"mismatched file product version rejected");
+        file.Digest="sha256:"+new string('0',64);
+        rejected=false;
+        try{using(Upgrade.Verify(path,file,next)){}}
+        catch(InvalidDataException){rejected=true;}
+        Assert(rejected,"mismatched digest rejected");
+        foreach(string risk in new[]{"same","duplicated","redirect","oversize","missing digest","bad tag","draft"})
+        {
+            file.Digest="sha256:"+new string('0',64);
+            file.Url=risk=="redirect"?"https://example.com/"+name:url;
+            file.Size=risk=="oversize"?33554433:1000;
+            if(risk=="missing digest"){file.Digest=null;}
+            release.Assets=risk=="duplicated"?new[]{file,file}:new[]{file};
+            release.Tag=risk=="bad tag"?next+"/test":next;
+            release.NewVersion=risk!="draft";
+            rejected=false;
+            try{Upgrade.Select(release,risk=="same"?next:before);}
+            catch(InvalidDataException){rejected=true;}
+            Assert(rejected,"update declined "+risk);
+        }
+    }
+
     static void CheckNative()
     {
         Engine.Decode(new[]{"98","76","1","0","de-DE","saved.gif","25","55","0"});
         Assert(!Engine.NativePreferred,"legacy profile stays on compositor");
         Engine.NativePreferred=true;
         var settings=Engine.Encode(1,false);
-        Assert(settings.Length==18 && Engine.Decode(settings)==1 && Engine.NativePreferred && !Engine.RestartOnCrash &&
+        Assert(settings.Length==20 && Engine.Decode(settings)==1 && Engine.NativePreferred && !Engine.RestartOnCrash &&
             Engine.MediaPath=="saved.gif" && Engine.BarTransparency==76 && !Engine.Notifications,"renderer preference round trip");
         settings[9]="true";
         Engine.Decode(settings);
@@ -898,7 +1011,23 @@ class Tests
             Assert(stream.ReadByte()=='M' && stream.ReadByte()=='Z',"native resource materialized");
         }
         using(var stream=NativeTransport.OpenComponent(dir)) Assert(path==stream.Name,"reuse verified image");
+        string cache=Path.Combine(dir,"Xaml"),current=Path.GetFileName(Path.GetDirectoryName(path));
+        Upgrade.CleanComponents(cache,current,"ClearBar.Xaml.dll");
+        Assert(File.Exists(path),"cleanup keeps current renderer");
+        // 模拟旧版组件被占用、可清理及被本地替换三种情况。
+        using(var live=File.OpenRead(path))
+        {
+            Upgrade.CleanComponents(cache,"other","ClearBar.Xaml.dll");
+            Assert(File.Exists(path),"cleanup keeps in-use renderer");
+        }
+        string unrelated=Path.Combine(Path.GetDirectoryName(path),"photo.png");
+        File.WriteAllBytes(unrelated,new byte[]{70});
+        Upgrade.CleanComponents(cache,"other","ClearBar.Xaml.dll");
+        Assert(!File.Exists(path) && File.Exists(unrelated),"cleanup only removes verified unused renderer");
+        File.Delete(unrelated);
         File.WriteAllBytes(path,new byte[]{1,2,3});
+        Upgrade.CleanComponents(cache,"other","ClearBar.Xaml.dll");
+        Assert(File.Exists(path),"cleanup keeps unknown files");
         bool rejected=false;
         try {using(var stream=NativeTransport.OpenComponent(dir)){}}
         catch(InvalidDataException){rejected=true;}
@@ -1153,6 +1282,7 @@ class Tests
         Assert(!TaskbarGuard.ShouldRestart(TaskbarGuard.CrashExit,true,TimeSpan.FromSeconds(299),false),"crash loop blocked");
         Assert(TaskbarGuard.ShouldRestart(TaskbarGuard.CrashExit,true,TimeSpan.FromMinutes(5),false),"stable instance can recover again");
         CheckNewOptions();
+        CheckCalendar();
         CheckExpansion();
         CheckRepeatedClose();
         CheckLogin();
@@ -1186,9 +1316,10 @@ class Tests
 #else
         Assert((resources.Length==2 || (resources.Length==3 && Array.IndexOf(resources,"Feedback.url")>=0)) && !NativeTransport.Included,"no native component in composite-only builds");
 #endif
+        CheckUpgrade(path);
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.0.5.0","candidate version");
-        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261224.05","release product version");
+        Assert(app.GetName().Version.ToString()=="1.0.6.0","candidate version");
+        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261224.06","release product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||

@@ -1,3 +1,4 @@
+; 2026/12/24 11:58:33  Xy9peng  便携更新不创建卸载项和快捷方式，不改动所在目录的许可证文件。
 ; 2026/12/23 18:18:21  Xy9peng  安装向导复用编译器提供的本地语言，程序内可独立切换十二种界面。
 ; 2026/12/23 15:00:08  Xy9peng  澄栏首发安装包，仅安装到当前用户，沿用主程序版本和图标。
 #define Program "bin\ClearBar.exe"
@@ -30,6 +31,8 @@ OutputDir=bin
 OutputBaseFilename=ClearBar-{#ReleaseVersion}-win-x64-Setup
 CloseApplications=no
 RestartApplications=no
+Uninstallable=not PortableUpdate
+CreateUninstallRegKey=not PortableUpdate
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
@@ -53,15 +56,29 @@ pl.StopClearBar=Zamknij ClearBar w zasobniku systemowym i spróbuj ponownie.
 
 [Files]
 Source: "{#Program}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "LICENSE"; DestDir: "{app}"; Flags: ignoreversion; Check: not KeepFolderLicense
+Source: "LICENSE"; DestDir: "{app}"; DestName: "ClearBar.LICENSE.txt"; Flags: ignoreversion; Check: KeepFolderLicense
 
 [Icons]
-Name: "{userprograms}\澄栏 ClearBar"; Filename: "{app}\ClearBar.exe"
+Name: "{userprograms}\澄栏 ClearBar"; Filename: "{app}\ClearBar.exe"; Check: not PortableUpdate
 
 [Run]
 Filename: "{app}\ClearBar.exe"; Description: "{cm:LaunchProgram,ClearBar}"; Flags: nowait postinstall skipifsilent
 
 [Code]
+// 只供原位便携更新使用，返回是否免注册安装。无参数及副作用。
+function PortableUpdate: Boolean;
+begin
+    Result := ExpandConstant('{param:ClearBarMode|}') = 'portable';
+end;
+
+// 便携程序可能与其他内容共用目录。使用专属许可文件名，转安装版后继续沿用。无参数及副作用。
+function KeepFolderLicense: Boolean;
+begin
+    Result := PortableUpdate or (ExpandConstant('{param:ClearBarMode|}') = 'convert') or
+        FileExists(ExpandConstant('{app}\ClearBar.LICENSE.txt'));
+end;
+
 // 只读打开主程序的单实例事件。Access 是访问权限，Inherit 为继承标志，Name 为事件名。返回需关闭的句柄，失败为零。
 function OpenEvent(Access: Cardinal; Inherit: Boolean; Name: String): THandle;
     external 'OpenEventW@kernel32.dll stdcall';
