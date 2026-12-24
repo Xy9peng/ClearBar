@@ -1,3 +1,4 @@
+<!-- 2026/12/24 15:21:18  Xy9peng  ClearBar .07 · vi-VN · 界面预览、配色与反馈诊断。 -->
 <!-- 2026/12/24 13:13:01  Xy9peng  ClearBar · Tiếng Việt · README -->
 <div align="center">
 
@@ -33,16 +34,21 @@
 
 <br>
 
-<img src="vi-VN/panel.png" width="46%" alt="Bảng chính · Acrylic">　<img src="vi-VN/console.png" width="41%" alt="Điều khiển · Tiếng Việt">
+<img src="vi-VN/panel.png" width="47%" alt="Bảng chính · Acrylic">　<img src="vi-VN/console.png" width="44%" alt="Điều khiển · Tiếng Việt">
+
+[**Xem trước giao diện · 1.0.20261224.07**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261224.07)<br>
+Bật Kính lỏng trong mục Điều khiển để ánh sáng trên viền thẻ di chuyển theo con trỏ.
 
 </div>
 
 ## ✨ Tính năng
 
 - **Trong suốt và kính mờ** · Tùy chế độ, ClearBar dùng XAML gốc hoặc kết hợp hình ảnh theo thời gian thực. Khi bạn thoát ứng dụng, thanh tác vụ trở về giao diện ban đầu.
+- **Màu thanh tác vụ** · Chọn màu chữ theo hệ thống, đen hoặc trắng. Bạn có thể chọn nền trong suốt hoặc Acrylic riêng cho ảnh và ảnh động.
 - **Nhiều màn hình** · Nội dung vừa với thanh tác vụ trên từng màn hình. Tỷ lệ và vị trí ngang của ảnh và hoạt ảnh được lưu riêng.
 - **12 ngôn ngữ** · Mở **Điều khiển** và chọn ngôn ngữ trong danh sách bên trái nút **Kiểm tra cập nhật**. Bạn cũng có thể chỉnh độ trong suốt của bảng, bật khởi động khi đăng nhập và tự khởi động lại sau sự cố.
 - **Cập nhật và thông báo** · Bật hoặc tắt riêng từng loại thông báo. Cài bản cập nhật trong ứng dụng hoặc tải thủ công từ GitHub.
+- **Phản hồi** · Vào **Điều khiển → Phản hồi** để xem trước dữ liệu chẩn đoán đính kèm. Khi tắt ghi nhật ký, ứng dụng chỉ đính kèm thông tin về trạng thái hiện tại.
 
 <a name="download"></a>
 
@@ -66,7 +72,7 @@ Mỗi đoạn ghi lại 4 giây trên thanh tác vụ của màn hình chính �
 
 ![Video thanh tác vụ · Acrylic](../../docs/media/acrylic.png)
 
-**Tối** · Nền xanh đậm giúp các biểu tượng sáng và đồng hồ dễ nhìn hơn.
+**Tối** · Dùng ống nhỏ giọt để lấy màu trên màn hình hoặc nhập mã màu HEX. Đoạn ghi hình dùng nền xanh đậm.
 
 ![Video thanh tác vụ · Tối](../../docs/media/dark.png)
 

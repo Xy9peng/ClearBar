@@ -1,3 +1,4 @@
+<!-- 2026/12/24 15:21:18  Xy9peng  ClearBar .07 · de-DE · 界面预览、配色与反馈诊断。 -->
 <!-- 2026/12/24 13:13:01  Xy9peng  ClearBar · Deutsch · README -->
 <div align="center">
 
@@ -33,16 +34,21 @@
 
 <br>
 
-<img src="de-DE/panel.png" width="46%" alt="Hauptfenster · Acryl">　<img src="de-DE/console.png" width="41%" alt="Einstellungen · Deutsch">
+<img src="de-DE/panel.png" width="47%" alt="Hauptfenster · Acryl">　<img src="de-DE/console.png" width="44%" alt="Einstellungen · Deutsch">
+
+[**Vorschau · 1.0.20261224.07**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261224.07)<br>
+Aktiviere „Flüssigglas“ in den Einstellungen. Die Lichtreflexe an den Kartenrändern folgen dem Mauszeiger.
 
 </div>
 
 ## ✨ Funktionen
 
 - **Transparenz und Unschärfe** · Je nach Modus verwendet ClearBar natives XAML oder Echtzeitkomposition. Beim Beenden stellt ClearBar das ursprüngliche Aussehen der Taskleiste wieder her.
+- **Farben der Taskleiste** · Wähle die Systemfarbe, Schwarz oder Weiß für den Text. Für Bilder und Animationen kannst du den Hintergrund jeweils auf Transparent oder Acryl stellen.
 - **Mehrere Bildschirme** · Die Darstellung passt sich an die Taskleiste jedes Bildschirms an. Skalierung und horizontale Position werden für Bilder und Animationen getrennt gespeichert.
 - **12 Sprachen** · Öffne **Einstellungen** und wähle im Menü links von **Updates suchen** deine Sprache. Hier kannst du auch die Fenstertransparenz, den Start bei der Anmeldung und den Neustart nach einem Absturz einstellen.
 - **Updates und Mitteilungen** · Beide Benachrichtigungen lassen sich einzeln ein- und ausschalten. Installiere Updates direkt in der App oder lade sie von GitHub herunter.
+- **Feedback** · Unter **Einstellungen → Feedback** siehst du die beigefügten Diagnosedaten vor dem Senden. Bei ausgeschalteter Protokollierung wird nur der aktuelle Zustand angehängt.
 
 <a name="download"></a>
 
@@ -66,7 +72,7 @@ Die Aufnahmen zeigen die Taskleiste des Hauptbildschirms für jeweils 4 Sekunden
 
 ![Aufnahmen der Taskleiste · Acryl](../../docs/media/acrylic.png)
 
-**Dunkel** · Der dunkelblaue Hintergrund hebt helle Symbole und die Uhr hervor.
+**Dunkel** · Wähle mit der Pipette eine Farbe auf dem Bildschirm oder gib einen Hexwert ein. Die Aufnahme zeigt Dunkelblau.
 
 ![Aufnahmen der Taskleiste · Dunkel](../../docs/media/dark.png)
 

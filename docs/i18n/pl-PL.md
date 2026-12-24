@@ -1,3 +1,4 @@
+<!-- 2026/12/24 15:21:18  Xy9peng  ClearBar .07 · pl-PL · 界面预览、配色与反馈诊断。 -->
 <!-- 2026/12/24 13:13:01  Xy9peng  ClearBar · Polski · README -->
 <div align="center">
 
@@ -33,16 +34,21 @@
 
 <br>
 
-<img src="pl-PL/panel.png" width="46%" alt="Panel główny · Akryl">　<img src="pl-PL/console.png" width="41%" alt="Ustawienia · Polski">
+<img src="pl-PL/panel.png" width="47%" alt="Panel główny · Akryl">　<img src="pl-PL/console.png" width="44%" alt="Ustawienia · Polski">
+
+[**Podgląd interfejsu · 1.0.20261224.07**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261224.07)<br>
+Włącz opcję „Płynne szkło” w ustawieniach. Refleksy na krawędziach kart będą podążać za wskaźnikiem.
 
 </div>
 
 ## ✨ Funkcje
 
 - **Przezroczystość i rozmycie** · Zależnie od trybu ClearBar korzysta z natywnego XAML lub kompozycji w czasie rzeczywistym. Zamknięcie programu przywraca pierwotny wygląd paska zadań.
+- **Kolory paska zadań** · Wybierz systemowy, czarny lub biały kolor tekstu. Dla obrazów i animacji możesz osobno ustawić przezroczyste lub akrylowe tło.
 - **Wiele monitorów** · Zawartość dopasowuje się do paska zadań na każdym ekranie. Skala i położenie w poziomie są zapisywane osobno dla obrazów i animacji.
 - **12 języków** · Otwórz **Ustawienia** i wybierz język z listy po lewej stronie przycisku **Sprawdź aktualizacje**. Możesz tu też ustawić przezroczystość panelu, uruchamianie po zalogowaniu i ponowne uruchamianie po awarii.
 - **Aktualizacje i ogłoszenia** · Powiadomienia można włączać niezależnie. Nową wersję zainstalujesz w aplikacji lub pobierzesz z GitHuba.
+- **Opinie** · W sekcji **Ustawienia → Opinie** sprawdzisz dołączone dane diagnostyczne przed wysłaniem. Po wyłączeniu dziennika dołączany jest tylko opis bieżącego stanu.
 
 <a name="download"></a>
 
@@ -66,7 +72,7 @@ Każde nagranie pokazuje pasek zadań głównego monitora przez 4 sekundy przy 6
 
 ![Nagrania paska zadań · Akryl](../../docs/media/acrylic.png)
 
-**Ciemny** · Granatowe tło poprawia widoczność jasnych ikon i zegara.
+**Ciemny** · Pobierz kolor z ekranu pipetą lub wpisz kod szesnastkowy. Na nagraniu widać granatowe tło.
 
 ![Nagrania paska zadań · Ciemny](../../docs/media/dark.png)
 

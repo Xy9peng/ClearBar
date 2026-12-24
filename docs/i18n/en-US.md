@@ -1,3 +1,4 @@
+<!-- 2026/12/24 15:21:18  Xy9peng  ClearBar .07 · en-US · 界面预览、配色与反馈诊断。 -->
 <!-- 2026/12/24 13:13:01  Xy9peng  ClearBar · English (US) · README -->
 <div align="center">
 
@@ -33,16 +34,21 @@
 
 <br>
 
-<img src="en-US/panel.png" width="46%" alt="Main panel · Acrylic">　<img src="en-US/console.png" width="41%" alt="Console · English (US)">
+<img src="en-US/panel.png" width="47%" alt="Main panel · Acrylic">　<img src="en-US/console.png" width="44%" alt="Console · English (US)">
+
+[**Interface preview · 1.0.20261224.07**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261224.07)<br>
+Enable Liquid Glass in Console to see highlights follow your pointer along the edges of each card.
 
 </div>
 
 ## ✨ Features
 
 - **Transparency and blur** · ClearBar uses native XAML or real-time compositing, depending on the mode. Exit ClearBar to restore the Windows taskbar.
+- **Taskbar colors** · Use system, black or white text. Choose a clear or acrylic background separately for images and animations.
 - **Multiple displays** · Content fits the taskbar on each monitor. ClearBar remembers the scale and horizontal position of images and animations separately.
 - **12 interface languages** · Open **Console** and use the menu to the left of **Check for updates**. You can also adjust panel transparency, launch at sign-in, and restart after a crash.
 - **Updates and announcements** · Turn each notification on or off independently. Install new versions in the app or download them from GitHub.
+- **Feedback** · Preview the diagnostics attached to each report under **Console → Feedback**. With logging off, only the current snapshot is attached.
 
 <a name="download"></a>
 
@@ -66,7 +72,7 @@ Each clip shows four seconds of the primary monitor’s taskbar at 60 fps. The f
 
 ![Taskbar recordings · Acrylic](../../docs/media/acrylic.png)
 
-**Dark** · A dark blue background makes light icons and the clock easier to read.
+**Dark** · Pick a color from the screen or enter a hex value. The recording shows deep blue.
 
 ![Taskbar recordings · Dark](../../docs/media/dark.png)
 
