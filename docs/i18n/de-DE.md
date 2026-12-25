@@ -1,3 +1,4 @@
+<!-- 2026/12/25 12:13:22  Xy9peng  同步 .11 首页信息和升级提示。 -->
 <!-- 2026/12/25 10:30:00  Xy9peng  同步 .10 安装统计与卸载说明。 -->
 <!-- 2026/12/24 15:21:18  Xy9peng  ClearBar .07 · de-DE · 界面预览、配色与反馈诊断。 -->
 <!-- 2026/12/24 13:13:01  Xy9peng  ClearBar · Deutsch · README -->
@@ -48,7 +49,7 @@ Aktiviere „Flüssigglas“ in den Einstellungen. Die Lichtreflexe an den Karte
 - **Farben der Taskleiste** · Wähle die Systemfarbe, Schwarz oder Weiß für den Text. Für Bilder und Animationen kannst du den Hintergrund jeweils auf Transparent oder Acryl stellen.
 - **Mehrere Bildschirme** · Die Darstellung passt sich an die Taskleiste jedes Bildschirms an. Skalierung und horizontale Position werden für Bilder und Animationen getrennt gespeichert.
 - **12 Sprachen** · Öffne **Einstellungen** und wähle im Menü links von **Updates suchen** deine Sprache. Hier kannst du auch die Fenstertransparenz, den Start bei der Anmeldung und den Neustart nach einem Absturz einstellen.
-- **Updates und Mitteilungen** · Beide Benachrichtigungen lassen sich einzeln ein- und ausschalten. Installiere Updates direkt in der App oder lade sie von GitHub herunter.
+- **Updates und Mitteilungen** · Beide Benachrichtigungen lassen sich einzeln ein- und ausschalten. Installiere Updates direkt in der App oder lade sie von GitHub herunter. Bei genügend Platz zeigt die Startseite Mitteilungen und Versionsstatus. Nach dem Update startet nur ClearBar neu.
 - **Feedback** · Unter **Einstellungen → Feedback** siehst du die beigefügten Diagnosedaten vor dem Senden. Bei ausgeschalteter Protokollierung wird nur der aktuelle Zustand angehängt.
 
 - **Datenschutz und Deinstallation** · Die freiwillige Zählung sendet nur eine Zufalls-ID. Die Deinstallation auf der Feedbackseite erfordert zwei Bestätigungen. Eigene Medien bleiben erhalten.

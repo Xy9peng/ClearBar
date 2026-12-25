@@ -1,3 +1,4 @@
+// 2026/12/25 11:45:31  Xy9peng  独立保存公告联查请求。主路异常时限制备用查询频率，避免缓存延迟漏掉同批发布。
 // 2026/12/24 14:09:53  Xy9peng  提取 GitHub 发布正文，公告仅来自独立文件，限制响应时长和展示字数。
 // 2026/12/24 11:52:13  Xy9peng  公告每分钟条件查询，版本检测独立计时，新公告优先联查。
 // 2026/12/24 10:08:00  Xy9peng  独立读取公告正文和发布版本，单一通道故障不影响另一通道。
@@ -14,30 +15,72 @@ namespace ClearBar
     /// <summary>按单调毫秒安排两种检查。通知到达时可提前单独推进版本时钟。</summary>
     internal sealed class NewsSchedule
     {
-        internal long ReleaseAt=30000,NoticeAt=30000;
-        int failures;
+        internal long ReleaseAt=5000,NoticeAt=5000;
+        long followAt=long.MaxValue,confirmAt=long.MaxValue,backupAt;
+        int failures,noticeFailures;
+
+        /// <summary>收到新正文时记录单调时刻 now。并发检查结束后仍会补查，重复请求合并。</summary>
+        internal void Follow(long now)
+        {
+            followAt=now;
+        }
+
+        /// <summary>关闭版本提醒时撤销尚未开始的联查和缓存复查，无返回值。</summary>
+        internal void CancelFollow()
+        {
+            followAt=confirmAt=long.MaxValue;
+        }
+
+        /// <summary>按单调时刻 now 判断能否备用查询。仅主路失败才消耗额度。</summary>
+        internal bool AllowBackup(long now)
+        {
+            return now>=backupAt;
+        }
+
+        /// <summary>处理公告结果。now 为完成时刻，success 表示已确认内容，backup 表示已尝试备用源。首次失败提前重试。</summary>
+        internal void NoticeResult(long now,bool success,bool backup)
+        {
+            if(backup){backupAt=now+300000;}
+            if(success){noticeFailures=0;}
+            else if(++noticeFailures==1){NoticeAt=Math.Min(NoticeAt,now+12000);}
+        }
         internal const int NoticeSeconds=60;
 
         /// <summary>用 now 毫秒、release 和 notice 开关计算到期项，不修改计时器，最低位为更新，其次为公告。</summary>
         internal int Due(long now,bool release,bool notice)
         {
-            return (release && now>=ReleaseAt?1:0)|(notice && now>=NoticeAt?2:0);
+            return (release && (now>=ReleaseAt || now>=followAt || now>=confirmAt)?1:0)|(notice && now>=NoticeAt?2:0);
         }
 
         /// <summary>从 now 毫秒起重排本轮实际检查的 channels，minutes 是所选版本间隔。无返回值。</summary>
         internal void Start(long now,int channels,int minutes)
         {
-            if((channels&1)!=0){ReleaseAt=now+60000L*minutes;}
+            if((channels&1)!=0)
+            {
+                ReleaseAt=now+60000L*minutes;
+            }
             if((channels&2)!=0){NoticeAt=now+1000L*NoticeSeconds;}
         }
 
-        // 正式版和备用发布页均失败后限次提前检查，避免一次瞬时断网要等几个小时。
-        internal void ReleaseResult(long now,bool success)
+        /// <summary>仅在真正开始请求时消费联查。now 为启动时刻，minutes 为常规周期。返回是否为联查。</summary>
+        internal bool BeginRelease(long now,int minutes)
         {
+            Start(now,1,minutes);
+            if(now>=confirmAt){confirmAt=long.MaxValue;}
+            if(now<followAt){return false;}
+            followAt=long.MaxValue;
+            confirmAt=now+90000;
+            return true;
+        }
+
+        // 正式版和备用发布页均失败后限次提前检查，避免一次瞬时断网要等几个小时。
+        internal void ReleaseResult(long now,bool success,bool ready=false)
+        {
+            if(ready){confirmAt=long.MaxValue;}
             if(success){failures=0;return;}
-            failures++;
-            if(failures<=2) ReleaseAt=Math.Min(ReleaseAt,now+(failures==1?60000L:300000L));
-            else failures=0;
+            failures=Math.Min(failures+1,3);
+            long retry=failures==1?60000L:failures==2?300000L:900000L;
+            ReleaseAt=Math.Min(ReleaseAt,now+retry);
         }
     }
 
@@ -48,6 +91,41 @@ namespace ClearBar
         internal const string Page="https://github.com/Xy9peng/ClearBar/releases/latest";
         const string Endpoint="https://api.github.com/repos/Xy9peng/ClearBar/releases/latest";
         const int Limit=256*1024;
+        const string Backup="https://api.github.com/repos/Xy9peng/ClearBar/contents/NOTICE.txt?ref=main";
+
+        /// <summary>按 UTC 分钟给公告地址 url 分组。返回同一分钟共用的地址，保留条件请求。</summary>
+        internal static string MinuteUrl(string url,DateTime utc)
+        {
+            return url+"?minute="+utc.ToString("yyyyMMddHHmm",System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>主路使用缓存标记 etag，backup 允许失败后读取同一仓库的原始内容。read 供网络和回归测试使用，失败不改已读状态。</summary>
+        internal void FetchNotice(string etag,bool backup,Func<string,int,string,Tuple<byte[],string>> read)
+        {
+            try
+            {
+                var response=read(MinuteUrl(Bulletin,DateTime.UtcNow),4096,etag);
+                if(response.Item1!=null)
+                {
+                    Diagnostics.Measure(Step.Bulletin,delegate{ReadNotice(response.Item1);return true;});
+                }
+                else if(!string.IsNullOrEmpty(etag))
+                {
+                    NoticeRead=NoticeUnchanged=true;
+                }
+                else{throw new InvalidDataException();}
+                NoticeETag=response.Item2;
+            }
+            catch(Exception error)
+            {
+                if(!backup || (!(error is WebException) && !(error is IOException) &&
+                    !(error is InvalidDataException) && !(error is System.Text.DecoderFallbackException))){throw;}
+                BackupTried=true;
+                var raw=read(Backup,4096,null);
+                ReadNotice(raw.Item1);
+                NoticeETag=null;
+            }
+        }
 
         [DataMember(Name="tag_name",IsRequired=true)] internal string Tag {get;set;}
         [DataMember(Name="body")] string body {get;set;}
@@ -55,7 +133,7 @@ namespace ClearBar
         [DataMember(Name="prerelease",IsRequired=true)] bool preview {get;set;}
         internal string Notice="",Id="",Notes="";
         internal bool NewVersion,ReleaseRead,NoticeRead,NoticeUnchanged;
-        internal bool WebOnly;
+        internal bool WebOnly,BackupTried;
         internal string ReleaseHeading
         {
             get { return !ReleaseRead?"Check":NewVersion?"Update":"Current"; }
@@ -164,18 +242,20 @@ namespace ClearBar
         }
 
         /// <summary>按 channels 位读取公告和正式版，与 local 版本及 oldId 比较。follow 允许新公告联查，etag 供后台条件请求。返回分通道结果。</summary>
-        internal static Updates Fetch(string local,int channels,bool follow,string oldId,string etag)
+        internal static Updates Fetch(string local,int channels,bool follow,string oldId,string etag,bool backup=true)
         {
             var result=new Updates{Tag=""};
             if((channels&2)!=0)
             {
                 try
                 {
-                    string received=null;
-                    var data=Diagnostics.Measure(Step.Notice,()=>Download(Bulletin,4096,etag,out received),200);
-                    if(data!=null){Diagnostics.Measure(Step.Bulletin,delegate{result.ReadNotice(data);return true;});}
-                    else{result.NoticeRead=result.NoticeUnchanged=true;}
-                    result.NoticeETag=received;
+                    result.FetchNotice(etag,backup,delegate(string url,int limit,string tag)
+                    {
+                        string received=null;
+                        var data=Diagnostics.Measure(url==Backup?Step.NoticeBackup:Step.Notice,
+                            ()=>Download(url,limit,tag,out received),200);
+                        return Tuple.Create(data,received);
+                    });
                 }
                 catch(Exception error)
                 {
@@ -189,7 +269,7 @@ namespace ClearBar
                 try
                 {
                     string unused;
-                    var bytes=Diagnostics.Measure(Step.Release,()=>Download(Endpoint,Limit,null,out unused),200);
+                    var bytes=Diagnostics.Measure(Step.Release,()=>Download(MinuteUrl(Endpoint,DateTime.UtcNow),Limit,null,out unused),200);
                     var release=Diagnostics.Measure(Step.Version,()=>Decode(bytes,local));
                     result.Tag=release.Tag;
                     result.Notes=release.Notes;
@@ -220,12 +300,13 @@ namespace ClearBar
             ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
             var request=(HttpWebRequest)WebRequest.Create(url);
             request.UserAgent="ClearBar";
-            request.Accept=url.StartsWith("https://api.github.com/",StringComparison.Ordinal)?"application/vnd.github+json":"text/plain";
+            request.Accept=url==Backup?"application/vnd.github.raw+json":url.StartsWith("https://api.github.com/",StringComparison.Ordinal)?"application/vnd.github+json":"text/plain";
             request.AllowAutoRedirect=false;
-            request.Timeout=request.ReadWriteTimeout=url==Endpoint?8000:5500;
+            request.Timeout=request.ReadWriteTimeout=limit==Limit?12000:8000;
             request.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
             received=null;
-            if(url==Bulletin && !string.IsNullOrEmpty(etag))
+            bool notice=url.StartsWith(Bulletin+"?",StringComparison.Ordinal) || url==Backup;
+            if(url!=Backup && notice && !string.IsNullOrEmpty(etag))
             {
                 request.Headers[HttpRequestHeader.IfNoneMatch]=etag;
             }
@@ -241,7 +322,12 @@ namespace ClearBar
                     }
                     if(response.StatusCode!=HttpStatusCode.OK)
                         throw new WebException("HTTP",null,WebExceptionStatus.ProtocolError,response);
-                    if(response.ContentLength>limit){throw new InvalidDataException();}
+                    if(response.ContentLength>limit || (notice && response.ContentType!=null &&
+                        (response.ContentType.StartsWith("text/html",StringComparison.OrdinalIgnoreCase) ||
+                        response.ContentType.StartsWith("application/json",StringComparison.OrdinalIgnoreCase))))
+                    {
+                        throw new InvalidDataException();
+                    }
                     using(var stream=response.GetResponseStream())
                     using(var output=new MemoryStream())
                     {
@@ -252,6 +338,7 @@ namespace ClearBar
                             if(output.Length+count>limit){throw new InvalidDataException();}
                             output.Write(buffer,0,count);
                         }
+                        if(response.ContentLength>=0 && output.Length!=response.ContentLength){throw new EndOfStreamException();}
                         received=response.Headers[HttpResponseHeader.ETag];
                         return output.ToArray();
                     }

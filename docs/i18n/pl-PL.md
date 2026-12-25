@@ -1,3 +1,4 @@
+<!-- 2026/12/25 12:13:22  Xy9peng  同步 .11 首页信息和升级提示。 -->
 <!-- 2026/12/25 10:30:00  Xy9peng  同步 .10 安装统计与卸载说明。 -->
 <!-- 2026/12/24 15:21:18  Xy9peng  ClearBar .07 · pl-PL · 界面预览、配色与反馈诊断。 -->
 <!-- 2026/12/24 13:13:01  Xy9peng  ClearBar · Polski · README -->
@@ -48,7 +49,7 @@ Włącz opcję „Płynne szkło” w ustawieniach. Refleksy na krawędziach kar
 - **Kolory paska zadań** · Wybierz systemowy, czarny lub biały kolor tekstu. Dla obrazów i animacji możesz osobno ustawić przezroczyste lub akrylowe tło.
 - **Wiele monitorów** · Zawartość dopasowuje się do paska zadań na każdym ekranie. Skala i położenie w poziomie są zapisywane osobno dla obrazów i animacji.
 - **12 języków** · Otwórz **Ustawienia** i wybierz język z listy po lewej stronie przycisku **Sprawdź aktualizacje**. Możesz tu też ustawić przezroczystość panelu, uruchamianie po zalogowaniu i ponowne uruchamianie po awarii.
-- **Aktualizacje i ogłoszenia** · Powiadomienia można włączać niezależnie. Nową wersję zainstalujesz w aplikacji lub pobierzesz z GitHuba.
+- **Aktualizacje i ogłoszenia** · Powiadomienia można włączać niezależnie. Nową wersję zainstalujesz w aplikacji lub pobierzesz z GitHuba. Gdy jest dość miejsca, ekran główny pokazuje ogłoszenie i stan wersji. Po aktualizacji ponownie otwiera się tylko ClearBar.
 - **Opinie** · W sekcji **Ustawienia → Opinie** sprawdzisz dołączone dane diagnostyczne przed wysłaniem. Po wyłączeniu dziennika dołączany jest tylko opis bieżącego stanu.
 
 - **Prywatność i usuwanie** · Dobrowolne zliczanie instalacji wysyła tylko losowy kod. Deinstalacja na dole strony opinii wymaga dwóch potwierdzeń. Pliki użytkownika pozostają na dysku.

@@ -1,3 +1,4 @@
+// 2026/12/25 12:00:21  Xy9peng  验证 .11 的公告恢复、升级重试、提交取消和固定尺寸。
 // 2026/12/25 10:22:11  Xy9peng  同步 .10 发行断言及本地卸载、统计测试。
 // 2026/12/25 09:43:43  Xy9peng  测试程序放入 obj，临时文件随测试程序创建，保留独立目录验包能力。
 // 2026/12/24 14:09:53  Xy9peng  覆盖 .07 反馈、独立说明、材质与日志隐私边界。
@@ -863,14 +864,37 @@ class Tests
             Assert(fits && panel.DesiredSize.Height<=820 && last.ActualHeight>0 &&
                 last.TranslatePoint(new Point(0,last.ActualHeight),panel).Y<panel.DesiredSize.Height,
                 "check intervals and portable update layout "+Locale.Codes[index]+" height="+panel.DesiredSize.Height);
+            var retry=(FrameworkElement)panel.FindName("RetryRelease");
+            var foot=(FrameworkElement)panel.FindName("Navigate");
+            double footerTop=foot.TranslatePoint(new Point(),panel).Y;
+            Assert(retry.TranslatePoint(new Point(0,retry.ActualHeight),panel).Y<=footerTop &&
+                Locale.Text("Install").Contains(index>=4?"ClearBar":index==0?"澄栏":"澄欄"),
+                "retry clear of footer and explicit app name "+Locale.Codes[index]);
             ((FrameworkElement)panel.FindName("NewsPage")).Visibility=Visibility.Collapsed;
-            foreach(string name in new[]{"NoticesPage","FeedbackPage"})
+            foreach(string name in new[]{"NoticesPage","FeedbackPage","AboutPage","LogPage"})
             {
                 var view=(FrameworkElement)panel.FindName(name);
                 view.Visibility=Visibility.Visible;
                 panel.Measure(new Size(464,double.PositiveInfinity));
                 panel.Arrange(new Rect(panel.DesiredSize));
                 panel.UpdateLayout();
+                Assert(panel.DesiredSize.Width==464 && panel.DesiredSize.Height==716 &&
+                    foot.TranslatePoint(new Point(),panel).Y==footerTop,"stable footer "+name+" "+Locale.Codes[index]);
+                if(name=="FeedbackPage")
+                {
+                    var scroller=(System.Windows.Controls.ScrollViewer)panel.FindName("FeedbackScroll");
+                    var send=(FrameworkElement)panel.FindName("Submit");
+                    var details=(System.Windows.Controls.TextBox)panel.FindName("Details");
+                    var pos=send.TranslatePoint(new Point(),panel);
+                    double width=details.ActualWidth;
+                    details.Text=new string('A',1900);
+                    scroller.ScrollToEnd();
+                    panel.UpdateLayout();
+                    Assert(scroller.VerticalOffset>0 && pos==send.TranslatePoint(new Point(),panel) &&
+                        pos.Y+send.ActualHeight<=footerTop && width==details.ActualWidth,
+                        "feedback scroll retains width and action bar "+Locale.Codes[index]);
+                }
+                if(name=="AboutPage" || name=="LogPage"){view.Visibility=Visibility.Collapsed;continue;}
                 var control=(System.Windows.Controls.Button)panel.FindName(name=="FeedbackPage"?"Attach":"RefreshNotice");
                 Assert(panel.DesiredSize.Height<=820 && control.ActualHeight>0 && control.ActualWidth>0 &&
                     (string)control.Content==Locale.Text(name=="FeedbackPage"?"Attach":"Refresh"),name+" "+Locale.Codes[index]);
@@ -1153,7 +1177,7 @@ class Tests
     {
         Engine.Decode(new string[0]);
         var clock=new NewsSchedule();
-        Assert(Engine.ReleaseMinutes==360 && clock.Due(29999,true,true)==0 && clock.Due(30000,true,true)==3,
+        Assert(Engine.ReleaseMinutes==360 && clock.Due(4999,true,true)==0 && clock.Due(5000,true,true)==3,
             "default interval and delayed first check");
         foreach(int minutes in new[]{10,30,120,360,1440})
         {
@@ -1191,6 +1215,80 @@ class Tests
         Assert(Engine.DisplayTheme(2026)==0 && Engine.DisplayTheme(2027)==2 && Engine.DisplayTheme(0)==1 &&
             Engine.Unlocked==1,"holiday override expires next year without unlocking hidden theme");
         Engine.Decode(new string[0]);
+    }
+
+    /// <summary>用模拟时钟、内存请求和合成日志验证超时与并发。只写测试结果，不访问网络或启动安装器。</summary>
+    static void CheckDelivery()
+    {
+        var clock=new NewsSchedule();
+        clock.BeginRelease(5000,360);
+        clock.Follow(5100);
+        clock.ReleaseResult(5800,true);
+        Assert(clock.Due(5800,true,false)==1 && clock.BeginRelease(5801,360),"notice during a pending release query queues a follow-up");
+        clock.ReleaseResult(6000,true);
+        Assert(clock.Due(95800,true,false)==0 && clock.Due(95801,true,false)==1,"one follow-up after stale release cache");
+        Assert(!clock.BeginRelease(95801,360) && clock.Due(195801,true,false)==0,"cache retry does not loop");
+        clock.Follow(195805);
+        clock.Follow(195806);
+        Assert(clock.BeginRelease(195807,360),"coalesced alerts still check without a 30 second exclusion");
+        clock.ReleaseResult(195810,true,true);
+        Assert(clock.Due(295807,true,false)==0,"ready installer cancels stale cache check");
+        clock.Follow(296000);
+        clock.CancelFollow();
+        Assert(clock.Due(296001,true,false)==0,"turning off alerts cancels queued follow-up");
+        clock.Start(10000,2,10);
+        clock.NoticeResult(15500,false,true);
+        Assert(clock.NoticeAt==27500 && !clock.AllowBackup(315499) && clock.AllowBackup(315500),"fast first retry with independent API cooldown");
+        clock.Start(27500,2,10);
+        clock.NoticeResult(30000,false,false);
+        Assert(clock.NoticeAt==87500,"persistent failure respects normal polling");
+        var news=new Updates();
+        int calls=0;
+        news.FetchNotice("old",true,delegate(string url,int limit,string tag)
+        {
+            calls++;
+            if(calls==1){throw new System.Net.WebException("timeout",System.Net.WebExceptionStatus.Timeout);}
+            Assert(url=="https://api.github.com/repos/Xy9peng/ClearBar/contents/NOTICE.txt?ref=main" &&
+                tag==null && limit==4096,"fallback only reads the original public notice");
+            return Tuple.Create(System.Text.Encoding.UTF8.GetBytes("notice"),"api");
+        });
+        Assert(calls==2 && news.NoticeRead && news.Notice=="notice" && news.NoticeETag==null && news.BackupTried,"notice recovered without mixing validators");
+        news=new Updates();
+        news.FetchNotice("unchanged",true,(url,limit,tag)=>Tuple.Create((byte[])null,tag));
+        Assert(news.NoticeUnchanged && !news.BackupTried,"304 does not requeue a notice");
+        Assert(!Upgrade.Temporary(new InvalidDataException()) && !Upgrade.Temporary(new UnauthorizedAccessException()) &&
+            !Upgrade.Temporary(new System.Net.WebException("TLS",System.Net.WebExceptionStatus.TrustFailure)),"no retry on trust, digest or access failure");
+        var token=System.Threading.CancellationToken.None;
+        int attempts=0,retries=0;
+        Upgrade.Transfer(delegate
+        {
+            if(++attempts==1){throw new System.Net.WebException("timeout",System.Net.WebExceptionStatus.Timeout);}
+        },attempt=>retries++,token);
+        Assert(attempts==2 && retries==1,"first network timeout then successful transfer");
+        attempts=retries=0;
+        try{Upgrade.Transfer(delegate{attempts++;throw new EndOfStreamException();},attempt=>retries++,token);}
+        catch(EndOfStreamException){}
+        Assert(attempts==3 && retries==2,"truncated package never retries without bound");
+        using(var cancel=new System.Threading.CancellationTokenSource())
+        {
+            attempts=0;
+            try{Upgrade.Transfer(delegate{attempts++;throw new EndOfStreamException();},attempt=>cancel.Cancel(),cancel.Token);}
+            catch(OperationCanceledException){}
+            Assert(attempts==1 && cancel.IsCancellationRequested,"cancel during download retry");
+        }
+        using(var stopped=new System.Threading.CancellationTokenSource())
+        {
+            stopped.Cancel();
+            Assert(!Feedback.SendOnce(t=>true,stopped,30000).GetAwaiter().GetResult(),"cancelled feedback is never sent");
+        }
+        using(var timeout=new System.Threading.CancellationTokenSource())
+        {
+            Assert(!Feedback.SendOnce(t=>{System.Threading.Thread.Sleep(120);return true;},timeout,15).GetAwaiter().GetResult() &&
+                timeout.IsCancellationRequested,"feedback deadline ignores late completion");
+        }
+        string log="Windows 11 synthetic";
+        string form=Feedback.Encode(0,"Bug","details","","1.0.20261225.11",log);
+        Assert(Feedback.IncludeFiles(form,new FeedbackFile[0],log).Contains("&contact=&version=1.0.20261225.11&count=0&diag="),"empty email plus previewed diagnostic attachment");
     }
 
     // 使用模拟时钟、内存状态和托盘回调。不会弹出通知、联网或访问本机设置。
@@ -1263,13 +1361,13 @@ class Tests
         var clock=new NewsSchedule();
         clock.Start(0,1,360);
         clock.ReleaseResult(500,false);
-        Assert(clock.ReleaseAt==60500 && clock.NoticeAt==30000,"release failure schedules independent short retry");
+        Assert(clock.ReleaseAt==60500 && clock.NoticeAt==5000,"release failure schedules independent short retry");
         clock.Start(60500,1,360);
         clock.ReleaseResult(61000,false);
         Assert(clock.ReleaseAt==361000,"second release failure schedules five-minute retry");
         clock.Start(361000,1,360);
         clock.ReleaseResult(362000,false);
-        Assert(clock.ReleaseAt==361000+360*60000L,"retry exhaustion respects regular interval");
+        Assert(clock.ReleaseAt==362000+900000L,"offline recovery does not wait the full six hours");
         clock.Start(400000,1,10);
         clock.ReleaseResult(402000,true);
         Assert(clock.ReleaseAt==1000000,"successful release preserves selected interval");
@@ -1280,7 +1378,7 @@ class Tests
     /// <summary>用候选程序 path 的本地样本校验附件选择、完整性与版本约束。无网络访问，不执行或修改安装包。</summary>
     static void CheckUpgrade(string path)
     {
-        const string next="1.0.20261225.10",before="1.0.20261224.09";
+        const string next="1.0.20261225.11",before="1.0.20261225.10";
         string name="ClearBar-"+next+"-win-x64-Setup.exe";
         string url="https://github.com/Xy9peng/ClearBar/releases/download/"+next+"/"+name;
         var file=new ReleaseFile{Name=name,State="uploaded",Url=url,Size=new FileInfo(path).Length};
@@ -1996,6 +2094,10 @@ class Tests
         CheckNewOptions();
         CheckCalendar();
         CheckNewsAlerts();
+        bool loggingBeforeDelivery=Engine.Logging;
+        Engine.Logging=false;
+        try{CheckDelivery();}
+        finally{Engine.Logging=loggingBeforeDelivery;}
         CheckExpansion();
         CheckRepeatedClose();
         CheckLogin();
@@ -2045,8 +2147,8 @@ class Tests
 #endif
         CheckUpgrade(path);
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.0.10.0","candidate version");
-        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261225.10","release product version");
+        Assert(app.GetName().Version.ToString()=="1.0.11.0","candidate version");
+        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261225.11","release product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||

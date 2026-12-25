@@ -1,3 +1,4 @@
+// 2026/12/25 12:00:58  Xy9peng  对限时下载中的网络中断做有界重试。权限、证书、摘要和安装失败不重试。
 // 2026/12/25 10:19:41  Xy9peng  校验本目录卸载器。区分正常清旧与已确认卸载，保留其他文件。
 // 2026/12/24 11:58:33  Xy9peng  用户主动更新，固定仓库附件、校验、原位替换、失败恢复及定向清理。
 using System;
@@ -196,6 +197,56 @@ namespace ClearBar
             }
         }
 
+        /// <summary>检查 error 是否为临时网络错误。拒绝访问、TLS 故障、格式和校验失败均返回假。</summary>
+        internal static bool Temporary(Exception error)
+        {
+            if(error is EndOfStreamException){return true;}
+            var web=error as WebException;
+            if(web==null){return false;}
+            switch(web.Status)
+            {
+                case WebExceptionStatus.ConnectFailure:
+                case WebExceptionStatus.Timeout:
+                case WebExceptionStatus.ConnectionClosed:
+                case WebExceptionStatus.NameResolutionFailure:
+                case WebExceptionStatus.KeepAliveFailure:
+                case WebExceptionStatus.ReceiveFailure:
+                case WebExceptionStatus.SendFailure:
+                    return true;
+                case WebExceptionStatus.ProtocolError:
+                    var response=web.Response as HttpWebResponse;
+                    if(response==null || response.Headers["Retry-After"]!=null){return false;}
+                    int code=(int)response.StatusCode;
+                    return code==408 || code==500 || code==502 || code==503 || code==504;
+                default:return false;
+            }
+        }
+
+        /// <summary>执行下载 fetch。重试前将序号交给 retry，stop 可中断等待。成功后不再重复，不在这里执行安装或校验。</summary>
+        internal static void Transfer(Action fetch,Action<int> retry,CancellationToken stop)
+        {
+            for(int attempt=0;;attempt++)
+            {
+                stop.ThrowIfCancellationRequested();
+                try
+                {
+                    fetch();
+                    stop.ThrowIfCancellationRequested();
+                    return;
+                }
+                catch(Exception error)
+                {
+                    var web=error as WebException;
+                    bool again=attempt<2 && Temporary(error);
+                    if(web!=null && web.Response!=null){web.Response.Close();}
+                    stop.ThrowIfCancellationRequested();
+                    if(!again){throw;}
+                    Diagnostics.Trace(Step.DownloadRetry,0,0,error);
+                    retry(attempt+1);
+                }
+            }
+        }
+
         /// <summary>下载已选 item 到本次临时位置，progress 接收百分比，stop 取消工作。最多跟随三次受信重定向，失败不运行安装器。</summary>
         void Download(ReleaseFile item,IProgress<int> progress,CancellationToken stop)
         {
@@ -206,7 +257,8 @@ namespace ClearBar
                 stop.ThrowIfCancellationRequested();
                 var request=(HttpWebRequest)WebRequest.Create(uri);
                 request.UserAgent="ClearBar";
-                request.Timeout=request.ReadWriteTimeout=20000;
+                request.Timeout=request.ReadWriteTimeout=30000;
+                request.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
                 request.AllowAutoRedirect=false;
                 using(stop.Register(request.Abort))
                 using(var response=(HttpWebResponse)request.GetResponse())
@@ -226,14 +278,21 @@ namespace ClearBar
                     {
                         var block=new byte[65536];
                         int read,last=-1;
-                        while((read=source.Read(block,0,block.Length))>0)
+                        while(true)
                         {
+                            try{read=source.Read(block,0,block.Length);}
+                            catch(IOException error)
+                            {
+                                throw new WebException("Interrupted",error,WebExceptionStatus.ReceiveFailure,null);
+                            }
+                            if(read==0){break;}
                             stop.ThrowIfCancellationRequested();
                             if(output.Length+read>item.Size || watch.Elapsed.TotalMinutes>3){throw new InvalidDataException();}
                             output.Write(block,0,read);
                             int percent=(int)(output.Length*100/item.Size);
                             if(percent!=last){progress.Report(percent);last=percent;}
                         }
+                        if(output.Length!=item.Size){throw new EndOfStreamException();}
                     }
                     return;
                 }
@@ -260,7 +319,29 @@ namespace ClearBar
             {
                 Directory.CreateDirectory(upgrade.folder);
                 if(Linked(Cache) || Linked(upgrade.folder) || Linked(DirectoryName)){throw new IOException();}
-                Diagnostics.Measure(Step.Package,delegate{upgrade.Download(file,progress,stop);return true;},200);
+                using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(stop))
+                {
+                    deadline.CancelAfter(180000);
+                    Transfer(delegate
+                    {
+                        Diagnostics.Measure(Step.Package,delegate
+                        {
+                            upgrade.Download(file,progress,deadline.Token);
+                            return true;
+                        },200);
+                    },delegate(int attempt)
+                    {
+                        progress.Report(-attempt);
+                        if(deadline.Token.WaitHandle.WaitOne(attempt==1?1200:4000)){deadline.Token.ThrowIfCancellationRequested();}
+                        if(Linked(Cache) || Linked(upgrade.folder)){throw new IOException();}
+                        if(File.Exists(upgrade.setup))
+                        {
+                            if(Linked(upgrade.setup)){throw new IOException();}
+                            File.Delete(upgrade.setup);
+                        }
+                    },deadline.Token);
+                }
+                stop.ThrowIfCancellationRequested();
                 upgrade.verified=Diagnostics.Measure(Step.Verify,()=>Verify(upgrade.setup,file,upgrade.version));
                 return upgrade;
             }

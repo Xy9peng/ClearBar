@@ -1,3 +1,4 @@
+// 2026/12/25 11:45:31  Xy9peng  记录公告备用请求、联查及下载重试阶段，不记录地址和正文。
 // 2026/12/24 14:09:53  Xy9peng  仅在本机记录有界的渲染事件，用户提交反馈时附上所见快照。
 using System;
 using System.Globalization;
@@ -12,7 +13,7 @@ namespace ClearBar
 {
     internal enum Step { Release, Version, Latest, Notice, Bulletin, History, Revisions, Archive, ArchiveText,
         State, Display, Select, Package, Verify, Attach, Upload, Receipt, Busy, Rejected, Delivery,
-        NewVersion, UpToDate, VersionAlert, NoticeAlert, VersionShown, NoticeShown, VersionRead, NoticeRead }
+        NewVersion, UpToDate, VersionAlert, NoticeAlert, VersionShown, NoticeShown, VersionRead, NoticeRead, NoticeBackup, FollowRelease, DownloadRetry }
     internal static class Diagnostics
     {
         internal const int MaxReport=960;

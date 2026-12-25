@@ -1,3 +1,4 @@
+// 2026/12/25 12:01:40  Xy9peng  提交时固定操作区，保留滚动和预览操作。允许取消等待，超时后保留草稿。
 // 2026/12/25 10:17:06  Xy9peng  两种选择等权展示，未决定不发送，反馈和卸载操作分开。
 // 2026/12/24 14:09:53  Xy9peng  绑定反馈日志、版面过渡和玻璃取色器。
 // 2026/12/24 11:52:13  Xy9peng  节日自动切换，本年手动选择独立保存，隐藏窗口暂停动画。
@@ -235,6 +236,7 @@ namespace ClearBar
         }
 
         bool syncMedia,sending;
+        System.Threading.CancellationTokenSource cancelFeedback;
         int diagnosticRoute;
         string report="",diagnosticFile="";
         CheckBox includeLog;
@@ -318,9 +320,10 @@ namespace ClearBar
                 return;
             }
             var offer=(Border)panel.FindName("CountOffer");
-            var preview=(Border)panel.FindName("PreviewFrame");
+            var settings=(FrameworkElement)panel.FindName("HomeScroll");
             offer.Visibility=Visibility.Visible;
-            preview.Visibility=Visibility.Collapsed;
+            settings.IsEnabled=false;
+            ((Border)panel.FindName("HomeNews")).IsEnabled=false;
             var join=(Button)panel.FindName("JoinCount");
             RoutedEventHandler choose=async delegate(object sender,RoutedEventArgs e)
             {
@@ -330,7 +333,8 @@ namespace ClearBar
                     return;
                 }
                 offer.Visibility=Visibility.Collapsed;
-                preview.Visibility=Visibility.Visible;
+                settings.IsEnabled=true;
+                ((Border)panel.FindName("HomeNews")).IsEnabled=true;
                 if(sender==join){await consent.SendPending();}
             };
             join.Click+=choose;
@@ -360,7 +364,11 @@ namespace ClearBar
 #else
             ((Button)panel.FindName("Uninstall")).Click+=delegate{RequestRemoval();};
 #endif
-            ((Button)panel.FindName("Submit")).Click+=delegate{SendFeedback(panel);};
+            ((Button)panel.FindName("Submit")).Click+=delegate
+            {
+                if(cancelFeedback!=null){cancelFeedback.Cancel();}
+                else{SendFeedback(panel);}
+            };
             SetupAttachments(panel);
             foreach(string field in new[]{"Subject","Details","Contact"})
             {
@@ -554,10 +562,10 @@ namespace ClearBar
             }
         }
 
-        /// <summary>从 panel 收集用户填写的表单。提交期间冻结表单，仅在确认送达时清空内容，无返回值。</summary>
+        /// <summary>从 panel 收集用户填写的表单。提交期间仍能滚动和预览，仅在确认送达且内容未变时清空草稿，无返回值。</summary>
         async void SendFeedback(Grid panel)
         {
-            if(sending || addingFile){return;}
+            if(sending || addingFile || downloading || quitting){return;}
             int type=0;
             for(int i=1;i<4;i++)
             {
@@ -587,18 +595,37 @@ namespace ClearBar
                 return;
             }
             bool attached=files.Length!=0 || detail.Length!=0;
+            var submit=(Button)panel.FindName("Submit");
+            var progress=(ProgressBar)panel.FindName("SendProgress");
+            var stop=new System.Threading.CancellationTokenSource();
+            cancelFeedback=stop;
             sending=true;
-            pages[3].IsEnabled=false;
-            state.Text="…";
+            // 只锁定附件增删。正文仍可选择和修改，提交成功也不覆盖新的输入。
+            ((Border)panel.FindName("DropArea")).IsEnabled=false;
+            progress.Visibility=Visibility.Visible;
+            submit.SetResourceReference(ContentControl.ContentProperty,"CBCancelSend");
+            state.SetResourceReference(TextBlock.TextProperty,"CBSending");
+            string originalTitle=title.Text,originalBody=body.Text,originalContact=contact.Text;
             bool ok=false;
-            try {ok=await Task.Run(()=>Feedback.Post(endpoint,Feedback.IncludeFiles(payload,files,detail),attached));}
+            try
+            {
+                ok=await Feedback.SendOnce(token=>Feedback.Post(endpoint,
+                    Feedback.IncludeFiles(payload,files,detail),attached,false,token),stop,attached?45000:28000);
+            }
             catch(Exception error){TaskbarGuard.Log("feedback transport",error);}
             finally
             {
                 sending=false;
-                pages[3].IsEnabled=true;
+                cancelFeedback=null;
+                stop.Cancel();
+                stop.Dispose();
+                progress.Visibility=Visibility.Collapsed;
+                ((Border)panel.FindName("DropArea")).IsEnabled=true;
+                submit.SetResourceReference(ContentControl.ContentProperty,"CBSubmit");
             }
-            if(ok)
+            if(quitting){return;}
+            if(ok && originalTitle==title.Text && originalBody==body.Text && originalContact==contact.Text &&
+                ((RadioButton)panel.FindName("Kind"+type)).IsChecked==true && detail==diagnosticFile)
             {
                 title.Clear();
                 body.Clear();

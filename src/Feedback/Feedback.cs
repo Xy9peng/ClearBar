@@ -1,3 +1,4 @@
+// 2026/12/25 12:01:40  Xy9peng  上传和回执共用取消信号。限制用户等待时间，不自动重发已提交的反馈。
 // 2026/12/25 10:16:42  Xy9peng  共用 Google HTTPS 通道，分离统计回执及反馈诊断。
 // 2026/12/24 14:09:53  Xy9peng  全部反馈使用同一份可预览诊断快照，经原服务正文传输。
 // 2026/12/24 10:12:12  Xy9peng  只传输用户明确提交的分类、表单和版本。
@@ -5,6 +6,8 @@ using System;
 using System.IO;
 using System.Net;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace ClearBar
 {
@@ -72,8 +75,36 @@ namespace ClearBar
             }
         }
 
+        /// <summary>在工作线程执行一次 send。stop 由界面取消，milliseconds 限制总等待时长。取消和超时均保留草稿。</summary>
+        internal static async Task<bool> SendOnce(Func<CancellationToken,bool> send,CancellationTokenSource stop,int milliseconds)
+        {
+            var token=stop.Token;
+            var work=Task.Run(delegate
+            {
+                try
+                {
+                    token.ThrowIfCancellationRequested();
+                    return send(token);
+                }
+                catch(Exception error)
+                {
+                    if(!token.IsCancellationRequested){TaskbarGuard.Log("feedback transport",error);}
+                    return false;
+                }
+            });
+            var elapsed=Task.Delay(milliseconds,token);
+            if(await Task.WhenAny(work,elapsed).ConfigureAwait(false)==work)
+            {
+                return await work.ConfigureAwait(false);
+            }
+            bool timeout=!token.IsCancellationRequested;
+            stop.Cancel();
+            if(timeout){Diagnostics.Trace(Step.Upload,milliseconds,0,new TimeoutException());}
+            return false;
+        }
+
         /// <summary>向部署地址 endpoint 一次性发送 payload。只对 Google 内容域发起无正文的结果查询，attached 指明有附件，count 选择独立安装回执并跳过反馈日志，返回是否确认。</summary>
-        internal static bool Post(string endpoint,string payload,bool attached=false,bool count=false)
+        internal static bool Post(string endpoint,string payload,bool attached=false,bool count=false,CancellationToken stop=default(CancellationToken))
         {
             var watch=System.Diagnostics.Stopwatch.StartNew();
             Step stage=Step.Upload;
@@ -83,45 +114,52 @@ namespace ClearBar
                 ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
                 var request=(HttpWebRequest)WebRequest.Create(endpoint);
                 request.Method="POST";
-                request.Timeout=request.ReadWriteTimeout=attached?60000:18000;
+                request.Timeout=request.ReadWriteTimeout=attached?30000:16000;
+                request.ServicePoint.Expect100Continue=false;
                 request.AllowAutoRedirect=false;
                 request.ContentType="application/x-www-form-urlencoded; charset=UTF-8";
                 byte[] data=Encoding.UTF8.GetBytes(payload);
                 request.ContentLength=data.Length;
-                using(var stream=request.GetRequestStream()){stream.Write(data,0,data.Length);}
-                using(var response=(HttpWebResponse)request.GetResponse())
+                stop.ThrowIfCancellationRequested();
+                using(stop.Register(request.Abort))
                 {
-                    status=(int)response.StatusCode;
-                    Uri result;
-                    if(((int)response.StatusCode!=302 && (int)response.StatusCode!=303) ||
-                        !Uri.TryCreate(response.Headers["Location"],UriKind.Absolute,out result) ||
-                        result.Scheme!="https" || result.Host!="script.googleusercontent.com" || !result.IsDefaultPort)
+                    using(var stream=request.GetRequestStream()){stream.Write(data,0,data.Length);}
+                    using(var response=(HttpWebResponse)request.GetResponse())
                     {
-                        throw new InvalidDataException();
-                    }
-                    if(!count){Diagnostics.Trace(stage,watch.ElapsedMilliseconds,status);}
-                    stage=Step.Receipt;
-                    watch.Restart();
-                    status=0;
-                    var read=(HttpWebRequest)WebRequest.Create(result);
-                    read.AllowAutoRedirect=false;
-                    read.Timeout=read.ReadWriteTimeout=12000;
-                    using(var reply=(HttpWebResponse)read.GetResponse())
-                    using(var reader=new StreamReader(reply.GetResponseStream()))
-                    {
-                        var token=new char[32];
-                        int length=reader.ReadBlock(token,0,token.Length);
-                        status=(int)reply.StatusCode;
-                        string outcome=new string(token,0,length).Trim();
-                        if(reply.StatusCode!=HttpStatusCode.OK || !(count?outcome=="ClearBar.Count.OK":Confirmed(outcome,attached)))
+                        status=(int)response.StatusCode;
+                        Uri result;
+                        if(((int)response.StatusCode!=302 && (int)response.StatusCode!=303) ||
+                            !Uri.TryCreate(response.Headers["Location"],UriKind.Absolute,out result) ||
+                            result.Scheme!="https" || result.Host!="script.googleusercontent.com" || !result.IsDefaultPort)
                         {
-                            if(outcome=="Busy") stage=Step.Busy;
-                            if(outcome=="Invalid") stage=Step.Rejected;
-                            if(outcome=="Failed") stage=Step.Delivery;
                             throw new InvalidDataException();
                         }
                         if(!count){Diagnostics.Trace(stage,watch.ElapsedMilliseconds,status);}
-                        return true;
+                        stage=Step.Receipt;
+                        watch.Restart();
+                        status=0;
+                        var read=(HttpWebRequest)WebRequest.Create(result);
+                        read.AllowAutoRedirect=false;
+                        read.Timeout=read.ReadWriteTimeout=12000;
+                        stop.ThrowIfCancellationRequested();
+                        using(stop.Register(read.Abort))
+                        using(var reply=(HttpWebResponse)read.GetResponse())
+                        using(var reader=new StreamReader(reply.GetResponseStream()))
+                        {
+                            var token=new char[32];
+                            int length=reader.ReadBlock(token,0,token.Length);
+                            status=(int)reply.StatusCode;
+                            string outcome=new string(token,0,length).Trim();
+                            if(reply.StatusCode!=HttpStatusCode.OK || !(count?outcome=="ClearBar.Count.OK":Confirmed(outcome,attached)))
+                            {
+                                if(outcome=="Busy") stage=Step.Busy;
+                                if(outcome=="Invalid") stage=Step.Rejected;
+                                if(outcome=="Failed") stage=Step.Delivery;
+                                throw new InvalidDataException();
+                            }
+                            if(!count){Diagnostics.Trace(stage,watch.ElapsedMilliseconds,status);}
+                            return true;
+                        }
                     }
                 }
             }

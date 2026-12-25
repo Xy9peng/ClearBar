@@ -1,3 +1,4 @@
+<!-- 2026/12/25 12:13:22  Xy9peng  同步 .11 首页信息和升级提示。 -->
 <!-- 2026/12/25 10:30:00  Xy9peng  同步 .10 安装统计与卸载说明。 -->
 <!-- 2026/12/24 15:21:18  Xy9peng  ClearBar .07 · vi-VN · 界面预览、配色与反馈诊断。 -->
 <!-- 2026/12/24 13:13:01  Xy9peng  ClearBar · Tiếng Việt · README -->
@@ -48,7 +49,7 @@ Bật Kính lỏng trong mục Điều khiển để ánh sáng trên viền th�
 - **Màu thanh tác vụ** · Chọn màu chữ theo hệ thống, đen hoặc trắng. Bạn có thể chọn nền trong suốt hoặc Acrylic riêng cho ảnh và ảnh động.
 - **Nhiều màn hình** · Nội dung vừa với thanh tác vụ trên từng màn hình. Tỷ lệ và vị trí ngang của ảnh và hoạt ảnh được lưu riêng.
 - **12 ngôn ngữ** · Mở **Điều khiển** và chọn ngôn ngữ trong danh sách bên trái nút **Kiểm tra cập nhật**. Bạn cũng có thể chỉnh độ trong suốt của bảng, bật khởi động khi đăng nhập và tự khởi động lại sau sự cố.
-- **Cập nhật và thông báo** · Bật hoặc tắt riêng từng loại thông báo. Cài bản cập nhật trong ứng dụng hoặc tải thủ công từ GitHub.
+- **Cập nhật và thông báo** · Bật hoặc tắt riêng từng loại thông báo. Cài bản cập nhật trong ứng dụng hoặc tải thủ công từ GitHub. Khi đủ chỗ, trang chủ hiển thị thông báo và trạng thái phiên bản. Sau khi cập nhật, chỉ ClearBar mở lại.
 - **Phản hồi** · Vào **Điều khiển → Phản hồi** để xem trước dữ liệu chẩn đoán đính kèm. Khi tắt ghi nhật ký, ứng dụng chỉ đính kèm thông tin về trạng thái hiện tại.
 
 - **Quyền riêng tư và gỡ cài đặt** · Nếu bạn đồng ý thống kê, ứng dụng chỉ gửi một mã ngẫu nhiên. Nút gỡ ở cuối trang phản hồi cần xác nhận hai lần. Tệp cá nhân được giữ lại.

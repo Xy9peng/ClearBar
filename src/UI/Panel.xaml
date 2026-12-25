@@ -1,3 +1,4 @@
+<!-- 2026/12/25 12:04:31  Xy9peng  固定导航、内容和提交区域，统一滚动与语言菜单，居中呈现自愿统计选择。 -->
 <!-- 2026/12/25 10:17:06  Xy9peng  在首页预览处征询自愿安装统计，在反馈末尾独立放置卸载入口。 -->
 <!-- 2026/12/24 14:09:53  Xy9peng  预览六种材质、玻璃边缘、独立更新说明与诊断预览。 -->
 <!-- 2026/12/24 12:17:20  Xy9peng  公告开关只显示来源与名称，检查间隔由后台管理。 -->
@@ -13,7 +14,7 @@
 <!-- 2026/12/23 10:16:45  Xy9peng  增加本机实景试色入口，区分系统状态。 -->
 <!-- 2026/12/23 09:24:08  Xy9peng  澄栏毛玻璃控制面板，随主程序嵌入。 -->
 <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-      Width="464" x:Name="Panel" TextElement.FontFamily="Microsoft YaHei UI" TextElement.Foreground="#152A42" TextElement.FontSize="14"
+      Width="464" Height="716" x:Name="Panel" TextElement.FontFamily="Microsoft YaHei UI" TextElement.Foreground="#152A42" TextElement.FontSize="14"
       TextOptions.TextFormattingMode="Display" UseLayoutRounding="True">
     <Grid.Resources>
         <DrawingImage x:Key="BrandIcon">
@@ -30,7 +31,83 @@
                 </DrawingGroup>
             </DrawingImage.Drawing>
         </DrawingImage>
+        <!-- 滚动轨道覆盖在预留的右侧留白内，滚动前后保持正文宽度。 -->
+        <Style x:Key="Slim" TargetType="ScrollViewer">
+            <Setter Property="HorizontalScrollBarVisibility" Value="Disabled"/>
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="Padding" Value="0,0,13,0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollViewer">
+                        <Grid Background="Transparent">
+                            <ScrollContentPresenter x:Name="PART_ScrollContentPresenter" Margin="{TemplateBinding Padding}"
+                                Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                CanContentScroll="{TemplateBinding CanContentScroll}"/>
+                            <ScrollBar x:Name="PART_VerticalScrollBar" Width="12" HorizontalAlignment="Right" Orientation="Vertical"
+                                Minimum="0" Maximum="{TemplateBinding ScrollableHeight}" ViewportSize="{TemplateBinding ViewportHeight}"
+                                Value="{Binding VerticalOffset,RelativeSource={RelativeSource TemplatedParent},Mode=OneWay}"
+                                Visibility="{TemplateBinding ComputedVerticalScrollBarVisibility}" Focusable="False" Background="Transparent">
+                                <ScrollBar.Template>
+                                    <ControlTemplate TargetType="ScrollBar">
+                                        <Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="Vertical">
+                                            <Track.DecreaseRepeatButton>
+                                                <RepeatButton Command="ScrollBar.PageUpCommand" Focusable="False">
+                                                    <RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template>
+                                                </RepeatButton>
+                                            </Track.DecreaseRepeatButton>
+                                            <Track.Thumb>
+                                                <Thumb Cursor="Hand">
+                                                    <Thumb.Template>
+                                                        <ControlTemplate TargetType="Thumb">
+                                                            <Border Background="Transparent">
+                                                                <Border x:Name="Knob" Width="4" CornerRadius="3" Background="#553C668E"/>
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Knob" Property="Background" Value="#AA2471BC"/></Trigger>
+                                                                <Trigger Property="IsDragging" Value="True"><Setter TargetName="Knob" Property="Background" Value="#087BEE"/></Trigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </Thumb.Template>
+                                                </Thumb>
+                                            </Track.Thumb>
+                                            <Track.IncreaseRepeatButton>
+                                                <RepeatButton Command="ScrollBar.PageDownCommand" Focusable="False">
+                                                    <RepeatButton.Template><ControlTemplate TargetType="RepeatButton"><Border Background="Transparent"/></ControlTemplate></RepeatButton.Template>
+                                                </RepeatButton>
+                                            </Track.IncreaseRepeatButton>
+                                        </Track>
+                                    </ControlTemplate>
+                                </ScrollBar.Template>
+                            </ScrollBar>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Choice" TargetType="ComboBoxItem">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="Option" CornerRadius="9" Padding="9,7" Background="Transparent" Margin="0,1">
+                            <DockPanel>
+                                <TextBlock x:Name="Check" Text="✓" DockPanel.Dock="Right" Margin="12,0,0,0" Foreground="#076CD1" Opacity="0"/>
+                                <ContentPresenter VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Option" Property="Background" Value="#1A007AFF"/>
+                                <Setter TargetName="Check" Property="Opacity" Value="1"/>
+                            </Trigger>
+                            <Trigger Property="IsHighlighted" Value="True"><Setter TargetName="Option" Property="Background" Value="#29007AFF"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style TargetType="ComboBox">
+            <Setter Property="ItemContainerStyle" Value="{StaticResource Choice}"/>
+            <Setter Property="MinHeight" Value="31"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
@@ -48,7 +125,7 @@
                             <ContentPresenter IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" Margin="10,0,23,0" VerticalAlignment="Center"/>
                             <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" PopupAnimation="Fade">
                                 <Border MinWidth="{Binding ActualWidth,RelativeSource={RelativeSource TemplatedParent}}" Background="#FAFDFF" CornerRadius="12" BorderThickness="1" BorderBrush="#ADC6DC" Padding="5">
-                                    <ScrollViewer MaxHeight="245" VerticalScrollBarVisibility="Auto"><ItemsPresenter/></ScrollViewer>
+                                    <ScrollViewer Style="{StaticResource Slim}" MaxHeight="252" MinWidth="145" CanContentScroll="False"><ItemsPresenter/></ScrollViewer>
                                 </Border>
                             </Popup>
                         </Grid>
@@ -68,9 +145,6 @@
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=Window}}" Value="liquid">
-                                <Setter TargetName="Face" Property="CornerRadius" Value="24"/>
-                            </DataTrigger>
                             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Face" Property="Opacity" Value="0.78"/></Trigger>
                             <Trigger Property="IsPressed" Value="True"><Setter TargetName="Face" Property="Opacity" Value="0.55"/></Trigger>
                         </ControlTemplate.Triggers>
@@ -93,7 +167,6 @@
                         </Grid>
                         <ControlTemplate.Triggers>
                             <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=Window}}" Value="liquid">
-                                <Setter TargetName="Pill" Property="CornerRadius" Value="21"/>
                                 <Setter TargetName="Pill" Property="Opacity" Value=".8"/>
                             </DataTrigger>
                             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Pill" Property="Background" Value="#70FFFFFF"/></Trigger>
@@ -231,7 +304,8 @@
         </Canvas>
     </Grid>
     <Grid x:Name="Night" IsHitTestVisible="False" ClipToBounds="True"/>
-    <StackPanel Margin="22,0,22,14" x:Name="Interface" RenderTransformOrigin="0.5,0.5">
+    <Grid Margin="22,0,22,14" x:Name="Interface" RenderTransformOrigin="0.5,0.5">
+        <Grid.RowDefinitions><RowDefinition Height="64"/><RowDefinition/><RowDefinition Height="56"/></Grid.RowDefinitions>
         <Grid Height="64" Background="Transparent" x:Name="Header">
             <Image Source="{StaticResource BrandIcon}" x:Name="Logo" Width="42" Height="42" HorizontalAlignment="Left"/>
             <StackPanel Margin="54,0,0,0" VerticalAlignment="Center" Orientation="Horizontal">
@@ -242,26 +316,25 @@
                 <Border Background="#AFFFFFFF" CornerRadius="14" Padding="10,5" x:Name="Badge" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal">
                         <Ellipse x:Name="Dot" Fill="#F29920" Width="8" Height="8" Margin="0,0,6,0"/>
-                        <TextBlock x:Name="Status" MaxWidth="144" TextTrimming="CharacterEllipsis" FontSize="12" Text="{DynamicResource CBLoading}"/>
+                        <TextBlock x:Name="Status" MaxWidth="115" TextTrimming="CharacterEllipsis" FontSize="12" Text="{DynamicResource CBLoading}"/>
                     </StackPanel>
                 </Border>
+                <Button x:Name="Inbox" Visibility="Collapsed" Width="30" Height="30" Margin="6,0,0,0" Background="#DCEFFF" Padding="0">
+                    <Grid>
+                        <Path Stroke="#095FA8" StrokeThickness="1.5" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                              Data="M3 12 Q5 10 5 7 A5 5 0 0 1 15 7 Q15 10 17 12 L17 13 H3 Z M8 16 Q10 18 12 16" Margin="0,1,2,0"/>
+                        <Ellipse Width="8" Height="8" Fill="#ED414E" Stroke="White" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-2,-2,0"/>
+                    </Grid>
+                </Button>
                 <Button x:Name="ClosePanel" Margin="10,0,0,0" Padding="0" Width="30" Height="30" Background="#1C3C536E" ToolTip="{DynamicResource CBTray}" AutomationProperties.Name="{DynamicResource CBTray}">
                     <Path Stroke="#43556A" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 1,1 L 11,11 M 11,1 L 1,11"/>
                 </Button>
             </StackPanel>
         </Grid>
-        <StackPanel x:Name="HomePage">
-        <Border x:Name="CountOffer" Visibility="Collapsed" CornerRadius="20" Padding="16,13" Background="#EDF6FBFF"
-                BorderThickness="1" BorderBrush="#EEFFFFFF">
-            <StackPanel>
-                <TextBlock Text="{DynamicResource CBCountTitle}" FontSize="15" FontWeight="DemiBold" TextWrapping="Wrap"/>
-                <TextBlock Text="{DynamicResource CBCountInfo}" FontSize="12" Foreground="#345574" TextWrapping="Wrap" Margin="0,5,0,10"/>
-                <UniformGrid Rows="1" Columns="2">
-                    <Button x:Name="SkipCount" Content="{DynamicResource CBSkipCount}" Background="#DFECF7" Foreground="#224968" FontSize="13" Margin="0,0,4,0"/>
-                    <Button x:Name="JoinCount" Content="{DynamicResource CBJoinCount}" Background="#DFECF7" Foreground="#224968" FontSize="13" Margin="4,0,0,0"/>
-                </UniformGrid>
-            </StackPanel>
-        </Border>
+        <Grid Grid.Row="1" ClipToBounds="True">
+        <Grid x:Name="HomePage">
+            <ScrollViewer x:Name="HomeScroll" VerticalAlignment="Top" Style="{StaticResource Slim}" Padding="0" VerticalContentAlignment="Top">
+                <StackPanel x:Name="HomeSettings">
         <!-- 矢量山湖预览，底部色层与真实任务栏使用同一组颜色。 -->
         <Border x:Name="PreviewFrame" Height="142" ClipToBounds="True" CornerRadius="20">
         <Canvas Width="420" Height="142" VerticalAlignment="Bottom">
@@ -312,8 +385,8 @@
             </Canvas>
         </Canvas>
         </Border>
-        <Border x:Name="ModeCard" Margin="0,10,0,10" CornerRadius="17" Background="#B1DFE9F4" Padding="3">
-            <UniformGrid Rows="2" Columns="3" Height="114" TextElement.FontSize="14">
+        <Border x:Name="ModeCard" Margin="0,14,0,14" CornerRadius="17" Background="#B1DFE9F4" Padding="3">
+            <UniformGrid Rows="2" Columns="3" Height="132" TextElement.FontSize="14">
                 <RadioButton x:Name="Style0" Content="{DynamicResource CBClear}" ToolTip="{DynamicResource CBClear}">
                     <RadioButton.Tag>
                         <Canvas Width="72" Height="20" Margin="0,0,0,3" IsHitTestVisible="False">
@@ -477,7 +550,7 @@
                 </StackPanel>
                 <Grid Height="39" x:Name="LettersRow">
                     <TextBlock Text="{DynamicResource CBLetters}" VerticalAlignment="Center" FontWeight="DemiBold" FontSize="13" MaxWidth="204" HorizontalAlignment="Left" TextWrapping="Wrap"/>
-                    <ComboBox x:Name="Letters" HorizontalAlignment="Right" Width="144" FontSize="13" Padding="8,4" ToolTip="{DynamicResource CBInkHint}">
+                    <ComboBox x:Name="Letters" VerticalAlignment="Center" HorizontalAlignment="Right" Width="144" FontSize="13" Padding="8,4" ToolTip="{DynamicResource CBInkHint}">
                         <ComboBoxItem Content="{DynamicResource CBFollowSystem}"/>
                         <ComboBoxItem Content="{DynamicResource CBWhite}"/>
                         <ComboBoxItem Content="{DynamicResource CBBlack}"/>
@@ -489,9 +562,64 @@
                 </Grid>
             </StackPanel>
         </Border>
-        </StackPanel>
-        <ScrollViewer x:Name="ConsolePage" Visibility="Collapsed" MaxHeight="680" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <Border x:Name="ConsoleCard" Background="#D6FFFFFF" BorderThickness="1" BorderBrush="#AAFFFFFF" CornerRadius="20" Margin="0,10,0,0" Padding="18,0,16,0">
+                </StackPanel>
+            </ScrollViewer>
+            <!-- 信息卡只占用调节项之后的可用空间。完整公告和安装操作都由用户点开。 -->
+            <Border x:Name="HomeNews" CornerRadius="20" Background="#D6FFFFFF" BorderBrush="#CEFFFFFF" BorderThickness="1"
+                    VerticalAlignment="Bottom" Padding="13,5" Visibility="Collapsed">
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <Button x:Name="HomeNotice" Padding="2,2" AutomationProperties.Name="{DynamicResource CBHistory}">
+                        <Grid Width="239">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                            <Border Width="32" Height="32" Background="#D6F4F0" CornerRadius="11" HorizontalAlignment="Left">
+                                <Path Stroke="#047C7B" StrokeThickness="1.6" StrokeLineJoin="Round" Data="M1 7 H6 L17 2 V18 L6 13 H1 Z M6 7 V13 M3 13 L5 19 H9 L7 13"
+                                      VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{DynamicResource CBNotice}" FontWeight="DemiBold" Foreground="#12465C" FontSize="13"/>
+                                    <Ellipse x:Name="HomeNoticeDot" Width="7" Height="7" Fill="#EC505C" Margin="6,0,0,0" Visibility="Collapsed"/>
+                                </StackPanel>
+                                <TextBlock x:Name="HomeSummary" FontSize="12" Margin="0,3,2,0" TextTrimming="CharacterEllipsis" MaxHeight="36" LineHeight="17" TextWrapping="Wrap" Foreground="#48627B"/>
+                            </StackPanel>
+                        </Grid>
+                    </Button>
+                    <Border Grid.Column="1" Width="1" Height="34" Margin="5,0,10,0" Background="#25386995"/>
+                    <Button x:Name="HomeRelease" Grid.Column="2" Padding="3,2" Width="127" AutomationProperties.Name="{DynamicResource CBCheck}">
+                        <StackPanel Width="121">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+                                <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE895;" FontSize="13" Foreground="#076AC5" VerticalAlignment="Center" Margin="0,0,5,0"/>
+                                <TextBlock x:Name="HomeReleaseState" MaxWidth="98" TextTrimming="CharacterEllipsis" Foreground="#0662B4" FontWeight="DemiBold" FontSize="12"/>
+                                <Ellipse x:Name="HomeReleaseDot" Width="6" Height="6" Fill="#EC505C" Margin="4,0,0,0" Visibility="Collapsed"/>
+                            </StackPanel>
+                            <TextBlock x:Name="HomeVersion" FontFamily="Segoe UI" FontSize="12" TextAlignment="Center" Foreground="#48627B" Margin="0,3,0,0"/>
+                        </StackPanel>
+                    </Button>
+                </Grid>
+            </Border>
+            <Border x:Name="CountOffer" Visibility="Collapsed" Background="#62203B57" CornerRadius="22"
+                    KeyboardNavigation.TabNavigation="Cycle" Panel.ZIndex="3">
+                <Border Margin="18" Background="#FCF9FCFF" BorderBrush="#FFFFFFFF" BorderThickness="1" CornerRadius="24"
+                        Padding="23,23,23,20" VerticalAlignment="Center" HorizontalAlignment="Center" Width="374">
+                    <Border.Effect><DropShadowEffect BlurRadius="24" ShadowDepth="6" Opacity=".18" Color="#183653"/></Border.Effect>
+                    <StackPanel>
+                        <Border Width="56" Height="56" CornerRadius="18" Background="#E0F2FF">
+                            <Path Stroke="#0077DD" StrokeThickness="2.4" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                Data="M14,0 L26,4 L26,13 Q26,22 14,28 Q2,22 2,13 L2,4 Z M8,13 L12,17 L20,9" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <TextBlock Text="{DynamicResource CBCountTitle}" FontWeight="Bold" FontSize="19" Margin="0,15,0,9" TextAlignment="Center" TextWrapping="Wrap"/>
+                        <TextBlock Text="{DynamicResource CBCountInfo}" TextWrapping="Wrap" TextAlignment="Center" FontSize="13" LineHeight="22" Foreground="#405C79"/>
+                        <UniformGrid Rows="1" Columns="2" Height="41" Margin="0,20,0,0">
+                            <Button x:Name="SkipCount" Content="{DynamicResource CBSkipCount}" Margin="0,0,5,0" Background="#E2EDFA" Foreground="#115797" FontWeight="DemiBold"/>
+                            <Button x:Name="JoinCount" Content="{DynamicResource CBJoinCount}" Margin="5,0,0,0" Background="#E2EDFA" Foreground="#115797" FontWeight="DemiBold"/>
+                        </UniformGrid>
+                    </StackPanel>
+                </Border>
+            </Border>
+        </Grid>
+        <ScrollViewer x:Name="ConsolePage" Style="{StaticResource Slim}" Padding="0" VerticalAlignment="Center" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <Border x:Name="ConsoleCard" Background="#D6FFFFFF" BorderThickness="1" BorderBrush="#AAFFFFFF" CornerRadius="20" Margin="0" Padding="18,0,18,0">
             <StackPanel>
                 <StackPanel Margin="0,12,0,2">
                 <DockPanel>
@@ -559,7 +687,7 @@
                 <Border Height="1" Background="#182B4966"/>
                 <Grid Height="43">
                     <TextBlock Margin="26,0,160,0" Text="{DynamicResource CBFrequency}" VerticalAlignment="Center"/>
-                    <ComboBox Width="151" x:Name="Frequency" HorizontalAlignment="Right" FontSize="13" AutomationProperties.Name="{DynamicResource CBFrequency}" IsEnabled="{Binding IsChecked, ElementName=Alerts}">
+                    <ComboBox Width="151" x:Name="Frequency" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="13" AutomationProperties.Name="{DynamicResource CBFrequency}" IsEnabled="{Binding IsChecked, ElementName=Alerts}">
                         <ComboBoxItem Content="{DynamicResource CBEvery10}"/>
                         <ComboBoxItem Content="{DynamicResource CBEvery30}"/>
                         <ComboBoxItem Content="{DynamicResource CBEvery2}"/>
@@ -575,11 +703,9 @@
                 </Grid>
                 <Border Height="1" Background="#182B4966"/>
                 <Grid Height="44">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xF2B7;" Foreground="#0379F0" FontSize="17" Margin="0,2,9,0"/>
-                        <ComboBox x:Name="Language" AutomationProperties.Name="{DynamicResource CBLanguage}" Width="151" FontSize="13" Padding="6,3" Cursor="Hand"/>
-                    </StackPanel>
-                    <TextBlock Text="{DynamicResource CBLanguage}" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="#48627B" FontSize="13"/>
+                    <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xF2B7;" Foreground="#0379F0" FontSize="17" VerticalAlignment="Center"/>
+                    <TextBlock Text="{DynamicResource CBLanguage}" Margin="26,0,162,0" VerticalAlignment="Center" FontSize="13"/>
+                    <ComboBox x:Name="Language" AutomationProperties.Name="{DynamicResource CBLanguage}" Width="151" FontSize="13" HorizontalAlignment="Right" VerticalAlignment="Center"/>
                 </Grid>
                 <Border Height="1" Background="#182B4966"/>
                 <UniformGrid Rows="1" Margin="0,10,0,0">
@@ -587,7 +713,7 @@
                         <Button x:Name="News" AutomationProperties.Name="{DynamicResource CBCheck}" ToolTip="{DynamicResource CBPrivacy}" Background="#16007AFF" Foreground="#005FAD" Padding="10,9" FontSize="13">
                             <Viewbox StretchDirection="DownOnly"><StackPanel Orientation="Horizontal">
                                 <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE895;" Margin="0,1,7,0"/>
-                                <TextBlock Text="{DynamicResource CBCheck}"/>
+                                <TextBlock x:Name="CheckLabel" Text="{DynamicResource CBCheck}"/>
                             </StackPanel></Viewbox>
                         </Button>
                         <Ellipse x:Name="ReleaseDot" Fill="#DF4649" Width="8" Height="8" Margin="0,4,6,0" HorizontalAlignment="Right" VerticalAlignment="Top" IsHitTestVisible="False" Visibility="Collapsed"/>
@@ -620,7 +746,7 @@
             </StackPanel>
         </Border>
         </ScrollViewer>
-        <Border x:Name="AboutPage" Visibility="Collapsed" CornerRadius="22" Background="#EFFFFFFF" Padding="23">
+        <Border x:Name="AboutPage" Visibility="Collapsed" VerticalAlignment="Center" CornerRadius="22" Background="#EFFFFFFF" Padding="23">
             <StackPanel>
                 <Image Source="{StaticResource BrandIcon}" x:Name="AboutLogo" Width="72" Height="72" Margin="0,10,0,12"/>
                 <TextBlock HorizontalAlignment="Center" Text="{DynamicResource CBAbout}" FontSize="21" FontWeight="Bold"/>
@@ -635,13 +761,31 @@
             </StackPanel>
         </Border>
         <Border x:Name="FeedbackPage" Visibility="Collapsed" CornerRadius="22" Background="#EFFFFFFF" Padding="21">
-            <ScrollViewer MaxHeight="638" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Grid>
+            <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+            <ScrollViewer x:Name="FeedbackScroll" Style="{StaticResource Slim}" Padding="0,0,19,0" Margin="0,0,-15,0">
             <StackPanel>
                 <StackPanel.Resources>
                     <Style TargetType="TextBox">
                         <Setter Property="Padding" Value="10,8"/>
                         <Setter Property="Background" Value="#F0F5FB"/>
                         <Setter Property="BorderBrush" Value="#C3D7EB"/>
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="TextBox">
+                                    <Border x:Name="Field" Background="{TemplateBinding Background}" CornerRadius="11"
+                                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
+                                        <ScrollViewer x:Name="PART_ContentHost" Style="{StaticResource Slim}" Padding="0" Focusable="False" Margin="2,0"/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsKeyboardFocused" Value="True">
+                                            <Setter TargetName="Field" Property="BorderBrush" Value="#1586ED"/>
+                                            <Setter TargetName="Field" Property="Background" Value="White"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
                         <Setter Property="FontSize" Value="13"/>
                     </Style>
                 </StackPanel.Resources>
@@ -692,18 +836,22 @@
                 </CheckBox>
                 <Button x:Name="ReviewLog" Content="{DynamicResource CBReview}" Margin="0,8,0,0" FontSize="13" Background="#17007AFF" Foreground="#0057AB"/>
                 <TextBlock Text="{DynamicResource CBFeedbackPrivacy}" TextWrapping="Wrap" Foreground="#48627B" FontSize="12" Margin="0,12,0,12"/>
-                <DockPanel>
-                    <Button DockPanel.Dock="Right" x:Name="Submit" Content="{DynamicResource CBSubmit}" Background="#087BEE" Foreground="White" Padding="18,8"/>
-                    <TextBlock x:Name="SendState" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12" Foreground="#285E76"/>
-                </DockPanel>
                 <Border BorderThickness="0,1,0,0" BorderBrush="#29617D97" Margin="0,20,0,0" Padding="0,14,0,0">
                     <Button x:Name="Uninstall" Content="{DynamicResource CBUninstall}" FontSize="13" Padding="12,9"
                             Background="#19E44451" Foreground="#A22534"/>
                 </Border>
             </StackPanel>
             </ScrollViewer>
+            <StackPanel Grid.Row="1" Margin="0,8,0,0">
+                <ProgressBar x:Name="SendProgress" Height="3" IsIndeterminate="True" Foreground="#007AFF" Background="#18007AFF" Visibility="Collapsed" Margin="0,0,0,6"/>
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" x:Name="Submit" Content="{DynamicResource CBSubmit}" Background="#087BEE" Foreground="White" Padding="18,8"/>
+                    <TextBlock x:Name="SendState" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12" Foreground="#285E76"/>
+                </DockPanel>
+            </StackPanel>
+            </Grid>
         </Border>
-        <Border x:Name="LogPage" Visibility="Collapsed" CornerRadius="22" Background="#EDFFFFFF" Padding="20">
+        <Border x:Name="LogPage" Visibility="Collapsed" VerticalAlignment="Center" CornerRadius="22" Background="#EDFFFFFF" Padding="20">
             <StackPanel>
                 <TextBlock Text="{DynamicResource CBReview}" FontWeight="DemiBold" FontSize="17" Margin="0,0,0,12"/>
                 <TextBox x:Name="Report" IsReadOnly="True" FontFamily="Consolas" FontSize="12" Height="322" VerticalScrollBarVisibility="Auto" TextWrapping="Wrap" Padding="8"/>
@@ -711,7 +859,7 @@
                 <Button x:Name="BackToFeedback" Content="{DynamicResource CBFeedback}" Background="#087BEE" Foreground="White"/>
             </StackPanel>
         </Border>
-        <Border x:Name="NewsPage" Visibility="Collapsed" CornerRadius="23" Background="#BFF8FBFF" BorderBrush="#FAFFFFFF" BorderThickness="1" Padding="21,21,21,18">
+        <Border x:Name="NewsPage" Visibility="Collapsed" VerticalAlignment="Center" CornerRadius="23" Background="#BFF8FBFF" BorderBrush="#FAFFFFFF" BorderThickness="1" Padding="21,21,21,18">
             <StackPanel>
                 <DockPanel LastChildFill="True">
                     <Border Background="#18007AFF" CornerRadius="15" Width="48" Height="48" Margin="0,0,13,0">
@@ -725,7 +873,7 @@
                 <Border CornerRadius="15" x:Name="ReleaseBody" Visibility="Collapsed" Background="#CBFFFFFF" Padding="13" Margin="0,12,0,0">
                     <StackPanel>
                         <TextBlock Text="{DynamicResource CBChanges}" FontWeight="DemiBold" Foreground="#0665B2" Margin="0,0,0,6"/>
-                        <ScrollViewer x:Name="NotesScroll" MaxHeight="184" VerticalScrollBarVisibility="Auto">
+                        <ScrollViewer x:Name="NotesScroll" Style="{StaticResource Slim}" MaxHeight="140" VerticalScrollBarVisibility="Auto">
                             <TextBlock x:Name="ReleaseNotes" TextWrapping="Wrap" LineHeight="20" FontSize="13"/>
                         </ScrollViewer>
                     </StackPanel>
@@ -743,27 +891,28 @@
                 <Button x:Name="RetryRelease" Content="{DynamicResource CBCheck}" FontSize="13" Padding="10,7" Margin="0,6,0,0" Foreground="#006AD6"/>
             </StackPanel>
         </Border>
-        <Border x:Name="NoticesPage" Visibility="Collapsed" CornerRadius="22" Background="#EAF3F9FF" BorderBrush="#F5FFFFFF" BorderThickness="1" Padding="20">
+        <Border x:Name="NoticesPage" Visibility="Collapsed" VerticalAlignment="Center" CornerRadius="22" Background="#EAF3F9FF" BorderBrush="#F5FFFFFF" BorderThickness="1" Padding="20">
             <StackPanel>
                 <DockPanel>
                     <Button x:Name="RefreshNotice" DockPanel.Dock="Right" Content="{DynamicResource CBRefresh}" Background="#16007AFF" FontSize="12" Foreground="#065BAF"/>
                     <TextBlock Text="{DynamicResource CBHistory}" FontSize="19" FontWeight="DemiBold" VerticalAlignment="Center" TextWrapping="Wrap"/>
                 </DockPanel>
                 <TextBlock x:Name="HistoryState" Margin="0,8,0,8" TextWrapping="Wrap" FontSize="12" Foreground="#476484"/>
-                <ScrollViewer x:Name="HistoryScroll" MaxHeight="440" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <ScrollViewer x:Name="HistoryScroll" Style="{StaticResource Slim}" MaxHeight="404" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel x:Name="Bulletins"/>
                 </ScrollViewer>
                 <Button x:Name="MoreHistory" Content="{DynamicResource CBOlder}" Margin="0,6,0,0" FontSize="13" Foreground="#006AD6" Background="#16007AFF"/>
             </StackPanel>
         </Border>
-        <Grid Margin="0,14,0,0" Height="42">
+        </Grid>
+        <Grid Grid.Row="2" Margin="0,14,0,0" Height="42">
             <StackPanel Orientation="Horizontal">
                 <Button x:Name="Navigate" FontWeight="DemiBold" Background="#DFFFFFFF" Padding="14,8" Foreground="#0B5AAB" Content="{DynamicResource CBConsole}"/>
                 <Button x:Name="Quit" Padding="9,7" FontSize="13" Content="{DynamicResource CBQuit}" Foreground="#A33744"/>
             </StackPanel>
             <Button x:Name="Hide" MaxWidth="175" HorizontalAlignment="Right" Background="#087BEE" Foreground="White" FontWeight="DemiBold" Padding="18,8" Content="{DynamicResource CBTray}"/>
         </Grid>
-    </StackPanel>
+    </Grid>
     <Grid x:Name="Palette" Visibility="Collapsed" Background="#58203652" FocusManager.IsFocusScope="True" KeyboardNavigation.TabNavigation="Cycle">
         <Border Width="370" CornerRadius="26" VerticalAlignment="Center" BorderThickness="1.5" BorderBrush="#F9FFFFFF" Padding="20">
             <Border.Background>

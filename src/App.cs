@@ -1,3 +1,4 @@
+// 2026/12/25 12:00:21  Xy9peng  澄栏 .11，公告和更新各自保留未读入口，并发检查后补查版本。
 // 2026/12/25 10:20:38  Xy9peng  澄栏 .10。卸载与更新互斥，待任务栏完全还原后再交给已验证的卸载器。
 // 2026/12/24 14:09:53  Xy9peng  接入独立更新说明、任务栏文字、媒体底色和反馈诊断。
 // 2026/12/24 11:52:13  Xy9peng  分开调度版本与公告检查，在毛玻璃面板内选择手动下载或验证后更新。
@@ -37,8 +38,8 @@ using Forms=System.Windows.Forms;
 
 [assembly: AssemblyTitle("澄栏 ClearBar")]
 [assembly: AssemblyProduct("ClearBar")]
-[assembly: AssemblyVersion("1.0.10.0")]
-[assembly: AssemblyInformationalVersion("1.0.20261225.10")]
+[assembly: AssemblyVersion("1.0.11.0")]
+[assembly: AssemblyInformationalVersion("1.0.20261225.11")]
 [assembly: AssemblyCompany("Xy9peng")]
 
 namespace ClearBar {
@@ -107,7 +108,7 @@ namespace ClearBar {
             WindowStartupLocation=WindowStartupLocation.CenterScreen;
             ResizeMode=ResizeMode.CanMinimize;
             WindowStyle=WindowStyle.None;
-            SizeToContent=SizeToContent.WidthAndHeight;
+            SizeToContent=SizeToContent.Manual;
             Background=Brushes.Transparent;
             WindowChrome.SetWindowChrome(this,new WindowChrome{GlassFrameThickness=new Thickness(-1),CaptionHeight=0,
                 ResizeBorderThickness=new Thickness(0),UseAeroCaptionButtons=false});
@@ -117,8 +118,10 @@ namespace ClearBar {
             using(var stream=typeof(App).Assembly.GetManifestResourceStream("Panel.xaml"))
                 panel=(Grid)XamlReader.Load(stream);
             Content=panel;
-            panel.MaxHeight=820;
-            double scale=Math.Min(1,(SystemParameters.WorkArea.Height-30)/820);
+            double scale=Math.Min(1,Math.Max(0.1,Math.Min((SystemParameters.WorkArea.Height-30)/panel.Height,
+                (SystemParameters.WorkArea.Width-20)/panel.Width)));
+            Width=Math.Ceiling(panel.Width*scale);
+            Height=Math.Ceiling(panel.Height*scale);
             if(scale<1) panel.LayoutTransform=new ScaleTransform(scale,scale);
             ((Grid)panel.FindName("Header")).MouseLeftButtonDown+=delegate(object s,System.Windows.Input.MouseButtonEventArgs e)
             {
@@ -268,6 +271,9 @@ namespace ClearBar {
                 menu.Items.Add(Locale.Text(Engine.Modes[j]),null,delegate{Try(delegate{Choose(ix);});});
             }
             menu.Items.Add(Locale.Text("Apply"),null,Reapply);
+            menu.Items.Add(new Forms.ToolStripSeparator());
+            menu.Items.Add(Locale.Text("Check"),null,delegate{if(!downloading){Reveal();CheckRelease(true);}});
+            menu.Items.Add(Locale.Text("History"),null,delegate{if(!downloading){Reveal();OpenNotices();}});
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add(Locale.Text("Quit"),null,delegate{Quit();});
             tray.Icon=icon;tray.Text="澄栏 ClearBar";tray.ContextMenuStrip=menu;
@@ -532,6 +538,7 @@ namespace ClearBar {
                 {
                     SaveChanges();
                     noticeGeneration++;
+                    if(!Engine.Notices){schedule.CancelFollow();}
                     alertsQueue.Notice.Armed=false;
                     noticeETag=null;
                     schedule.NoticeAt=launch.ElapsedMilliseconds+2000;
@@ -552,6 +559,7 @@ namespace ClearBar {
                 {
                     SaveChanges();
                     releaseGeneration++;
+                    schedule.CancelFollow();
                     alertsQueue.Release.Armed=false;
                     schedule.ReleaseAt=launch.ElapsedMilliseconds+2000;
                     RefreshNews();
@@ -564,13 +572,40 @@ namespace ClearBar {
                     MessageBox.Show(this,Locale.Text("Error"),"ClearBar");
                 }
             };
-            news.Click+=delegate
+            // 首页和控制台使用同一个版本入口，已读但尚未安装的版本仍可打开。
+            RoutedEventHandler showVersion=delegate
             {
-                if(alertsQueue.Release.Unread && lastRelease!=null && lastRelease.Tag==alertsQueue.Release.Id)
+                if(lastRelease!=null && lastRelease.NewVersion && lastRelease.Tag==alertsQueue.Release.Id && !lastRelease.WebOnly)
                     ShowNews(lastRelease,false);
                 else CheckRelease(true);
             };
+            news.Click+=showVersion;
+            ((Button)panel.FindName("HomeRelease")).Click+=showVersion;
+            ((Button)panel.FindName("HomeNotice")).Click+=delegate{OpenNotices();};
+            var home=(FrameworkElement)panel.FindName("HomePage");
+            var settings=(FrameworkElement)panel.FindName("HomeSettings");
+            var card=(Border)panel.FindName("HomeNews");
+            SizeChangedEventHandler arrange=delegate
+            {
+                double free=home.ActualHeight-settings.ActualHeight;
+                card.Visibility=free>=76?Visibility.Visible:Visibility.Collapsed;
+                card.Height=Math.Max(64,Math.Min(104,free-16));
+                ((TextBlock)panel.FindName("HomeSummary")).MaxHeight=card.Height>=85?36:18;
+            };
+            home.SizeChanged+=arrange;
+            settings.SizeChanged+=arrange;
             noticeButton.Click+=delegate{OpenNotices();};
+            ((Button)panel.FindName("Inbox")).Click+=delegate
+            {
+                if(downloading){return;}
+                if(Engine.Notifications && (alertsQueue.Release.Unread ||
+                    (!(Engine.Notices && alertsQueue.Notice.Unread) && lastRelease!=null && lastRelease.NewVersion)))
+                {
+                    if(lastRelease!=null && lastRelease.Tag==alertsQueue.Release.Id){ShowNews(lastRelease,false);}
+                    else{CheckRelease(true);}
+                }
+                else{OpenNotices();}
+            };
             IsVisibleChanged+=delegate{ReadVisibleNews();};
             StateChanged+=delegate{ReadVisibleNews();};
             tray.BalloonTipShown+=delegate{ConfirmAlert();};
@@ -598,6 +633,33 @@ namespace ClearBar {
             var panel=(Grid)Content;
             ((FrameworkElement)panel.FindName("ReleaseDot")).Visibility=Engine.Notifications && alertsQueue.Release.Unread?Visibility.Visible:Visibility.Collapsed;
             ((FrameworkElement)panel.FindName("NoticeDot")).Visibility=Engine.Notices && alertsQueue.Notice.Unread?Visibility.Visible:Visibility.Collapsed;
+            bool hasRelease=Engine.Notifications && alertsQueue.Release.Unread;
+            bool hasNotice=Engine.Notices && alertsQueue.Notice.Unread;
+            bool available=Engine.Notifications && lastRelease!=null && lastRelease.NewVersion;
+            ((TextBlock)panel.FindName("CheckLabel")).SetResourceReference(TextBlock.TextProperty,available?"CBUpdate":"CBCheck");
+            string summary=lastNotice!=null?lastNotice.Notice:"";
+            if(summary.Length==0 && history!=null)
+            {
+                var cached=history.Items.Find(x=>x.Id==alertsQueue.Notice.Id);
+                if(cached!=null){summary=cached.Text;}
+            }
+            var snippet=(TextBlock)panel.FindName("HomeSummary");
+            snippet.Text=summary.Length==0?Locale.Text(noticeFailed?"HistoryOffline":checkingNotice?"Checking":
+                lastNotice==null && noticeETag!=null?"NoNotice":"History"):
+                System.Text.RegularExpressions.Regex.Replace(summary,@"\s+"," ").Trim();
+            snippet.ToolTip=new TextBlock{Text=summary.Length>0?summary:snippet.Text,MaxWidth=320,TextWrapping=TextWrapping.Wrap};
+            ((TextBlock)panel.FindName("HomeReleaseState")).Text=Locale.Text(available?"Update":
+                checkingRelease?"Checking":lastRelease==null || !Engine.Notifications?"Check":"Current");
+            ((TextBlock)panel.FindName("HomeVersion")).Text=available?lastRelease.Tag:Forms.Application.ProductVersion;
+            ((FrameworkElement)panel.FindName("HomeNoticeDot")).Visibility=hasNotice?Visibility.Visible:Visibility.Collapsed;
+            ((FrameworkElement)panel.FindName("HomeReleaseDot")).Visibility=hasRelease?Visibility.Visible:Visibility.Collapsed;
+            var inbox=(Button)panel.FindName("Inbox");
+            inbox.Visibility=(hasRelease || hasNotice || available) && !downloading?Visibility.Visible:Visibility.Collapsed;
+            inbox.ToolTip=(hasRelease || (!hasNotice && available))?Locale.Text("Update"):Locale.Text("Notice");
+            System.Windows.Automation.AutomationProperties.SetName(inbox,(string)inbox.ToolTip);
+            var menu=tray.ContextMenuStrip.Items;
+            menu[menu.Count-4].Text=(hasRelease?"●  ":"")+Locale.Text(hasRelease || available?"Update":"Check");
+            menu[menu.Count-3].Text=(hasNotice?"●  ":"")+Locale.Text("History");
             ((Button)panel.FindName("RetryRelease")).IsEnabled=!checkingRelease && !downloading;
         }
         Updates displayed;
@@ -677,6 +739,7 @@ namespace ClearBar {
         /// <summary>用户选择更新后按 portable 确定保留便携模式或执行安装。异步下载并验证成功后才退出。</summary>
         async void BeginUpgrade(bool portable)
         {
+            if(sending){MessageBox.Show(this,Locale.Text("Sending"),"ClearBar");return;}
             if(downloading || quitting || displayed==null || !displayed.NewVersion || displayed.WebOnly){return;}
 #if !MSIX
             if(changingLogin){return;}
@@ -700,8 +763,8 @@ namespace ClearBar {
             {
                 if(cancelDownload==source && !quitting)
                 {
-                    progress.Value=value;
-                    info.Text=Locale.Text("Download")+"   "+value+"%";
+                    progress.Value=Math.Max(0,value);
+                    info.Text=value<0?Locale.Text("Retry")+"   "+(-value)+"/2":Locale.Text("Download")+"   "+value+"%";
                 }
             });
             try
@@ -814,7 +877,10 @@ namespace ClearBar {
             checkingRelease=true;
             lastReleaseCheck=launch.ElapsedMilliseconds;
             int generation=releaseGeneration;
-            schedule.Start(launch.ElapsedMilliseconds,1,Engine.ReleaseMinutes);
+            if(schedule.BeginRelease(lastReleaseCheck,Engine.ReleaseMinutes))
+            {
+                Diagnostics.Trace(Step.FollowRelease,0,0);
+            }
             RefreshNews();
             try
             {
@@ -822,7 +888,11 @@ namespace ClearBar {
                 var result=await Task.Run(()=>Updates.Fetch(version,1,false,"",null));
                 bool viewing=Reading(4);
                 if(quitting || (generation!=releaseGeneration && !viewing)) return;
-                schedule.ReleaseResult(launch.ElapsedMilliseconds,result.ReleaseRead);
+                bool complete=result.ReleaseRead && !(result.WebOnly && result.NewVersion && Upgrade.SupportsUpdate);
+                schedule.ReleaseResult(launch.ElapsedMilliseconds,complete,complete && result.NewVersion);
+                // 正式版提醒已经展示过但更新未完成时，保留同版本入口，避免每次公告重复弹窗。
+                if(result.ReleaseRead && lastRelease!=null && lastRelease.Tag==result.Tag &&
+                    lastRelease.Assets!=null && result.WebOnly){result=lastRelease;}
                 if(result.ReleaseRead)
                 {
                     lastRelease=result;
@@ -834,6 +904,7 @@ namespace ClearBar {
             }
             catch(Exception error)
             {
+                schedule.ReleaseResult(launch.ElapsedMilliseconds,false);
                 Diagnostics.Trace(Step.Display,0,0,error);
                 TaskbarGuard.Log("release check",error);
                 if(!quitting && page==4) ShowNews(new Updates(),false);
@@ -871,8 +942,10 @@ namespace ClearBar {
             RefreshNews();
             try
             {
-                var result=await Task.Run(()=>Updates.Fetch("",2,false,oldId,etag));
+                bool backup=schedule.AllowBackup(launch.ElapsedMilliseconds);
+                var result=await Task.Run(()=>Updates.Fetch("",2,false,oldId,etag,backup));
                 if(quitting || (generation!=noticeGeneration && page!=6)) return;
+                schedule.NoticeResult(launch.ElapsedMilliseconds,result.NoticeRead,result.BackupTried);
                 noticeFailed=!result.NoticeRead;
                 if(!result.NoticeRead) return;
                 noticeETag=result.NoticeETag;
@@ -886,8 +959,11 @@ namespace ClearBar {
                     history.Add(result,DateTime.UtcNow,true);
                     StoreHistory();
                 }
-                if(changed && !manual && Engine.Notifications && !checkingRelease &&
-                    launch.ElapsedMilliseconds-lastReleaseCheck>=30000) CheckRelease(false);
+                if(changed && Engine.Notifications && Engine.Notices)
+                {
+                    schedule.Follow(launch.ElapsedMilliseconds);
+                    if(!checkingRelease){CheckRelease(false);}
+                }
             }
             catch(Exception error){noticeFailed=true;Diagnostics.Trace(Step.Display,0,0,error);}
             finally
@@ -1705,6 +1781,7 @@ namespace ClearBar {
             exitStarted=true;
             StopScenes();
             if(cancelDownload!=null){cancelDownload.Cancel();}
+            if(cancelFeedback!=null){cancelFeedback.Cancel();}
             releaseGeneration++;
             noticeGeneration++;
             guard.BeginExit();
