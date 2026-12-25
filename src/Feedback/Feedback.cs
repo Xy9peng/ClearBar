@@ -1,3 +1,4 @@
+// 2026/12/25 10:16:42  Xy9peng  共用 Google HTTPS 通道，分离统计回执及反馈诊断。
 // 2026/12/24 14:09:53  Xy9peng  全部反馈使用同一份可预览诊断快照，经原服务正文传输。
 // 2026/12/24 10:12:12  Xy9peng  只传输用户明确提交的分类、表单和版本。
 using System;
@@ -57,10 +58,10 @@ namespace ClearBar
             return result.ToString();
         }
 
-        /// <summary>只使用构建时配置的 Google 部署地址，返回地址或空值。不接受配置文件指定收件人，无参数。</summary>
-        internal static string Endpoint()
+        /// <summary>只使用构建时配置的 Google 部署地址，count 指定统计通道，返回地址或空值，不接受外部路径。</summary>
+        internal static string Endpoint(bool count=false)
         {
-            using(var stream=typeof(Feedback).Assembly.GetManifestResourceStream("Feedback.url"))
+            using(var stream=typeof(Feedback).Assembly.GetManifestResourceStream(count?"Count.url":"Feedback.url"))
             {
                 if(stream==null){return null;}
                 using(var reader=new StreamReader(stream))
@@ -71,8 +72,8 @@ namespace ClearBar
             }
         }
 
-        /// <summary>向部署地址 endpoint 一次性发送 payload。只对 Google 内容域发起无正文的结果查询，返回收件服务确认。</summary>
-        internal static bool Post(string endpoint,string payload,bool attached=false)
+        /// <summary>向部署地址 endpoint 一次性发送 payload。只对 Google 内容域发起无正文的结果查询，attached 指明有附件，count 选择独立安装回执并跳过反馈日志，返回是否确认。</summary>
+        internal static bool Post(string endpoint,string payload,bool attached=false,bool count=false)
         {
             var watch=System.Diagnostics.Stopwatch.StartNew();
             Step stage=Step.Upload;
@@ -98,7 +99,7 @@ namespace ClearBar
                     {
                         throw new InvalidDataException();
                     }
-                    Diagnostics.Trace(stage,watch.ElapsedMilliseconds,status);
+                    if(!count){Diagnostics.Trace(stage,watch.ElapsedMilliseconds,status);}
                     stage=Step.Receipt;
                     watch.Restart();
                     status=0;
@@ -109,22 +110,22 @@ namespace ClearBar
                     using(var reader=new StreamReader(reply.GetResponseStream()))
                     {
                         var token=new char[32];
-                        int count=reader.ReadBlock(token,0,token.Length);
+                        int length=reader.ReadBlock(token,0,token.Length);
                         status=(int)reply.StatusCode;
-                        string outcome=new string(token,0,count).Trim();
-                        if(reply.StatusCode!=HttpStatusCode.OK || !Confirmed(outcome,attached))
+                        string outcome=new string(token,0,length).Trim();
+                        if(reply.StatusCode!=HttpStatusCode.OK || !(count?outcome=="ClearBar.Count.OK":Confirmed(outcome,attached)))
                         {
                             if(outcome=="Busy") stage=Step.Busy;
                             if(outcome=="Invalid") stage=Step.Rejected;
                             if(outcome=="Failed") stage=Step.Delivery;
                             throw new InvalidDataException();
                         }
-                        Diagnostics.Trace(stage,watch.ElapsedMilliseconds,status);
+                        if(!count){Diagnostics.Trace(stage,watch.ElapsedMilliseconds,status);}
                         return true;
                     }
                 }
             }
-            catch(Exception error){Diagnostics.Trace(stage,watch.ElapsedMilliseconds,status,error);throw;}
+            catch(Exception error){if(!count){Diagnostics.Trace(stage,watch.ElapsedMilliseconds,status,error);}throw;}
         }
 
         internal static bool Confirmed(string reply,bool attached)

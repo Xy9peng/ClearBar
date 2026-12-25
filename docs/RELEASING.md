@@ -1,3 +1,5 @@
+<!-- 2026/12/25 10:28:39  Xy9peng  将首页、统计配置和隐私检查加入发版前核对。 -->
+<!-- 2026/12/25 09:45:22  Xy9peng  更新版本文件与打包入口，说明云端构建产物的范围。 -->
 <!-- 2026/12/24 11:52:13  Xy9peng  补充一分钟公告检查、联查版本与应用内更新的发布核对步骤。 -->
 <!-- 2026/12/24 10:19:00  Xy9peng  将手机公告与正式版发布拆分。 -->
 # 澄栏 · 公告与推送
@@ -38,8 +40,8 @@
 
 ### 准备安装包
 
-1. 确认要发布的代码已合入 `main`。例如下一版可用 `1.0.20261224.06`，对应 Windows 数字构建号可用 `1.0.6.0`。同步 [App.cs](../App.cs) 的两个版本、[app.manifest](../app.manifest)、[Tests.cs](../Tests.cs) 的版本断言。核对 [README](../README.md) 的下载链接。客户端按四段数字比较，第三段必须是八位日期。
-2. 打开 [ClearBar Windows x64](https://github.com/Xy9peng/ClearBar/actions/workflows/build.yml)，点 **Run workflow**，选择 `main` 并运行。成功后打开对应运行记录，在 **Artifacts** 下载 `ClearBar-win-x64-unsigned` 并解压。该流程只构建和测试，不签名、不发布。请记录该次构建的提交号。
+1. 确认要发布的代码已合入 `main`。同步 [App.cs](../src/App.cs) 的程序集版本和展示版本、[app.manifest](../src/app.manifest) 的数字版本及 [Tests.cs](../tests/Tests.cs) 的版本断言。核对 [README](../README.md) 的下载链接。涉及功能、兼容性、数据收集或卸载行为的版本，同时更新主页、各语言简介和桌面版说明。保留公开下载量的统计口径，私密安装数不得写入仓库或发布说明。正式构建前确认两个独立的 Google 服务地址已配置，使用单独的自测编号验证去重，禁止将测试计入正式安装数。客户端按四段数字比较，第三段必须是八位日期。
+2. 打开 [ClearBar Windows x64](https://github.com/Xy9peng/ClearBar/actions/workflows/build.yml)，点 **Run workflow**，选择 `main` 并运行。成功后打开对应运行记录，在 **Artifacts** 下载 `ClearBar-win-x64-unsigned` 并解压。流程运行 [build.ps1](../build.ps1) 和 [安装脚本](../build/installer.iss)，仅上传主程序、版本号匹配的安装包与许可文件供核验，不签名、不发布。请记录该次构建的提交号。
 3. 在 Windows 11 上试装、运行、退出并检查任务栏恢复。对准备上传的**最终安装包**计算校验值。在只有一个安装包的目录中打开 PowerShell，运行以下命令。
 
 ```powershell

@@ -1,3 +1,4 @@
+<!-- 2026/12/25 10:30:00  Xy9peng  同步 .10 安装统计与卸载说明。 -->
 <!-- 2026/12/24 15:21:18  Xy9peng  ClearBar .07 · en-GB · 界面预览、配色与反馈诊断。 -->
 <!-- 2026/12/24 13:13:01  Xy9peng  ClearBar · English (UK) · README -->
 <div align="center">
@@ -49,6 +50,8 @@ Enable Liquid Glass in Console to see highlights follow your pointer along the e
 - **12 interface languages** · Open **Console** and use the menu to the left of **Check for updates**. You can also adjust panel transparency, launch at sign-in and restart after a crash.
 - **Updates and announcements** · Turn each notification on or off independently. Install new versions in the app or download them from GitHub.
 - **Feedback** · Preview the diagnostics attached to each report under **Console → Feedback**. With logging off, only the current snapshot is attached.
+
+- **Privacy and removal** · Installation counting is opt-in. Only a random ID is sent. Uninstall from the bottom of the feedback page. Two confirmations are required. Your media files are kept.
 
 <a name="download"></a>
 

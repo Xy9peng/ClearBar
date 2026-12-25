@@ -1,3 +1,4 @@
+// 2026/12/25 10:17:06  Xy9peng  两种选择等权展示，未决定不发送，反馈和卸载操作分开。
 // 2026/12/24 14:09:53  Xy9peng  绑定反馈日志、版面过渡和玻璃取色器。
 // 2026/12/24 11:52:13  Xy9peng  节日自动切换，本年手动选择独立保存，隐藏窗口暂停动画。
 // 2026/12/24 10:12:12  Xy9peng  同一面板的控制台导航、调色与分类反馈。
@@ -304,6 +305,38 @@ namespace ClearBar
             ((Button)panel.FindName("ReviewLog")).Click+=delegate{RefreshReport();Navigate(5);};
             ((Button)panel.FindName("BackToFeedback")).Click+=delegate{Navigate(3);};
         }
+        /// <summary>为主界面 panel 初始化安装统计选择。登录静默启动不弹窗，已同意的待发送记录随启动补发。</summary>
+        async void SetupParticipation(Grid panel)
+        {
+            string endpoint=Feedback.Endpoint(true);
+            if(endpoint==null){return;}
+            string file=System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Engine.Regions),"participation.txt");
+            var consent=new Participation(file,payload=>Feedback.Post(endpoint,payload,false,true));
+            if(!consent.NeedsChoice)
+            {
+                await consent.SendPending();
+                return;
+            }
+            var offer=(Border)panel.FindName("CountOffer");
+            var preview=(Border)panel.FindName("PreviewFrame");
+            offer.Visibility=Visibility.Visible;
+            preview.Visibility=Visibility.Collapsed;
+            var join=(Button)panel.FindName("JoinCount");
+            RoutedEventHandler choose=async delegate(object sender,RoutedEventArgs e)
+            {
+                if(!consent.Choose(sender==join))
+                {
+                    MessageBox.Show(this,Locale.Text("Error"),"ClearBar");
+                    return;
+                }
+                offer.Visibility=Visibility.Collapsed;
+                preview.Visibility=Visibility.Visible;
+                if(sender==join){await consent.SendPending();}
+            };
+            join.Click+=choose;
+            ((Button)panel.FindName("SkipCount")).Click+=choose;
+        }
+
         int page;
         FrameworkElement[] pages;
         Button navigate;
@@ -321,6 +354,12 @@ namespace ClearBar
             navigate.Click+=delegate{Navigate(page==1?0:1);};
             ((Button)panel.FindName("About")).Click+=delegate{Navigate(2);};
             ((Button)panel.FindName("Feedback")).Click+=delegate{Navigate(3);};
+            SetupParticipation(panel);
+#if MSIX
+            ((Button)panel.FindName("Uninstall")).Visibility=Visibility.Collapsed;
+#else
+            ((Button)panel.FindName("Uninstall")).Click+=delegate{RequestRemoval();};
+#endif
             ((Button)panel.FindName("Submit")).Click+=delegate{SendFeedback(panel);};
             SetupAttachments(panel);
             foreach(string field in new[]{"Subject","Details","Contact"})

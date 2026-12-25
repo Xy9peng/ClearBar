@@ -1,3 +1,4 @@
+// 2026/12/25 10:20:38  Xy9peng  卸载时分别核对并移除本路径拥有的登录项，含已禁用的快速任务。
 // 2026/12/24 14:09:53  Xy9peng  安装向导仅首次应用已选启动方式；保留升级前设置，不覆盖其他目录。
 // 2026/12/24 09:21:44  Xy9peng  使用任务定义中的当前用户身份，依据失败后回读的设置区分提示。
 #if !MSIX
@@ -25,7 +26,7 @@ namespace ClearBar
         internal bool Available { get; private set; }
         internal Exception QueryError { get; private set; }
         string run;
-        bool scheduled;
+        bool scheduled,removing;
         dynamic service,folder;
         string sid,taskName;
 
@@ -47,6 +48,14 @@ namespace ClearBar
             {
                 if(value==null) key.DeleteValue("ClearBar",false);
                 else key.SetValue("ClearBar",value,RegistryValueKind.String);
+            }
+            if(removing && value==null)
+            {
+                using(var key=Registry.CurrentUser.OpenSubKey(
+                    @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run",true))
+                {
+                    if(key!=null && ReadRun()==null){key.DeleteValue("ClearBar",false);}
+                }
             }
         }
 
@@ -114,7 +123,12 @@ namespace ClearBar
                 if(ex.HResult==unchecked((int)0x80070002)) return false;
                 throw;
             }
-            if(!task.Enabled || !Matches(task.Definition)) throw new InvalidDataException();
+            if(!Matches(task.Definition))
+            {
+                if(removing){return false;}
+                throw new InvalidDataException();
+            }
+            if(!task.Enabled && !removing){throw new InvalidDataException();}
             return true;
         }
 
@@ -129,6 +143,29 @@ namespace ClearBar
         {
             if(!ReadTask()) throw new InvalidOperationException();
             folder.DeleteTask(taskName,0);
+        }
+
+        /// <summary>卸载时仅移除本程序的 Run 值和已验证的任务。互不影响，返回两项是否均成功处理。</summary>
+        internal bool RemoveOwned()
+        {
+            bool ok=true;
+            try
+            {
+                string value=ReadRun();
+                if(string.Equals(value,Command,StringComparison.OrdinalIgnoreCase))
+                {
+                    WriteRun(value,null);
+                }
+            }
+            catch(Exception){ok=false;}
+            try
+            {
+                removing=true;
+                if(ReadTask()){DeleteTask();}
+            }
+            catch(Exception){ok=false;}
+            finally{removing=false;}
+            return ok;
         }
 
         internal void Read()

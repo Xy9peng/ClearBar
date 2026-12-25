@@ -1,3 +1,5 @@
+// 2026/12/25 10:22:11  Xy9peng  同步 .10 发行断言及本地卸载、统计测试。
+// 2026/12/25 09:43:43  Xy9peng  测试程序放入 obj，临时文件随测试程序创建，保留独立目录验包能力。
 // 2026/12/24 14:09:53  Xy9peng  覆盖 .07 反馈、独立说明、材质与日志隐私边界。
 // 2026/12/24 11:52:13  Xy9peng  核对版本检查时钟、节日偏好、安装包限制和 .06 程序版本。
 // 2026/12/24 10:08:00  Xy9peng  验证六模式布局、偏好兼容和可选收件服务。
@@ -201,7 +203,7 @@ class Tests
     /// <summary>在隐藏测试窗口上模拟分段中断、记录被占用和枚举恢复。仅写入独立临时文件，无参数和返回值。</summary>
     static void CheckRegionRecovery()
     {
-        string path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"bin","ClearBar-"+Guid.NewGuid().ToString("N")+".txt");
+        string path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"ClearBar-"+Guid.NewGuid().ToString("N")+".txt");
         try
         {
             using(var form=new System.Windows.Forms.Form())
@@ -785,6 +787,20 @@ class Tests
             var combo=(FrameworkElement)panel.FindName("Language");
             var news=(FrameworkElement)panel.FindName("News");
             var historyButton=(FrameworkElement)panel.FindName("NoticeButton");
+            var offer=(FrameworkElement)panel.FindName("CountOffer");
+            var preview=(FrameworkElement)panel.FindName("PreviewFrame");
+            offer.Visibility=Visibility.Visible;
+            preview.Visibility=Visibility.Collapsed;
+            panel.Measure(new Size(464,double.PositiveInfinity));
+            panel.Arrange(new Rect(panel.DesiredSize));
+            panel.UpdateLayout();
+            Assert(panel.DesiredSize.Height<=820 && offer.ActualHeight>80 &&
+                ((FrameworkElement)panel.FindName("SkipCount")).ActualHeight>20 &&
+                ((FrameworkElement)panel.FindName("JoinCount")).ActualHeight>20 &&
+                (string)((System.Windows.Controls.Button)panel.FindName("Uninstall")).Content==Locale.Text("Uninstall"),
+                "consent and removal "+Locale.Codes[index]+" height="+panel.DesiredSize.Height);
+            offer.Visibility=Visibility.Collapsed;
+            preview.Visibility=Visibility.Visible;
             ((FrameworkElement)panel.FindName("HomePage")).Visibility=Visibility.Collapsed;
             ((FrameworkElement)panel.FindName("ConsolePage")).Visibility=Visibility.Visible;
             ((FrameworkElement)panel.FindName("Themes")).Visibility=Visibility.Visible;
@@ -1264,7 +1280,7 @@ class Tests
     /// <summary>用候选程序 path 的本地样本校验附件选择、完整性与版本约束。无网络访问，不执行或修改安装包。</summary>
     static void CheckUpgrade(string path)
     {
-        const string next="1.0.20261224.09",before="1.0.20261224.08";
+        const string next="1.0.20261225.10",before="1.0.20261224.09";
         string name="ClearBar-"+next+"-win-x64-Setup.exe";
         string url="https://github.com/Xy9peng/ClearBar/releases/download/"+next+"/"+name;
         var file=new ReleaseFile{Name=name,State="uploaded",Url=url,Size=new FileInfo(path).Length};
@@ -1579,7 +1595,7 @@ class Tests
         Assert(native.Apply(client,0,0)==NativeResult.Fallback && native.Apply(client,0,0)==NativeResult.Fallback &&
             api.Connects==1 && !native.Active,"denied session falls back once");
 #if TASKBAR_XAML
-        string dir=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"obj","ClearBar-test-"+Guid.NewGuid().ToString("N"));
+        string dir=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"ClearBar-test-"+Guid.NewGuid().ToString("N"));
         string path;
         using(var stream=NativeTransport.OpenComponent(dir))
         {
@@ -1703,6 +1719,91 @@ class Tests
         {
             try { Change(mode,false); return false; }
             catch(InvalidOperationException) { return true; }
+        }
+    }
+
+    /// <summary>在新建临时目录测试选择、回执丢失、升级去重、卸载路径及清理边界。不联网，不读写真实自启。</summary>
+    static void CheckParticipationAndRemoval()
+    {
+        string root=Path.Combine(Path.GetTempPath(),"ClearBar-"+Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            string file=Path.Combine(root,"participation.txt");
+            var sent=new List<string>();
+            Func<string,bool> post=delegate(string value)
+            {
+                sent.Add(value);
+                return sent.Count==2;
+            };
+            var consent=new Participation(file,post);
+            consent.SendPending().GetAwaiter().GetResult();
+            Assert(consent.NeedsChoice && sent.Count==0 && !File.Exists(file),"waiting for consent stays offline");
+            Assert(consent.Choose(false) && !consent.Choose(true),"refusal persists");
+            new Participation(file,post).SendPending().GetAwaiter().GetResult();
+            Assert(sent.Count==0 && File.ReadAllText(file).Trim()=="off","no id or post when declined");
+            File.WriteAllText(file,"unexpected");
+            new Participation(file,post).SendPending().GetAwaiter().GetResult();
+            Assert(sent.Count==0,"malformed choice stays offline");
+            File.Delete(file);
+            Assert(consent.Choose(true),"explicit opt in");
+            consent.SendPending().GetAwaiter().GetResult();
+            consent.SendPending().GetAwaiter().GetResult();
+            Assert(sent.Count==1 && sent[0]=="install="+File.ReadAllText(file).Trim() &&
+                sent[0].Length==40,"only the pending random identifier is sent");
+            new Participation(file,post).SendPending().GetAwaiter().GetResult();
+            new Participation(file,post).SendPending().GetAwaiter().GetResult();
+            Assert(sent.Count==2 && sent[0]==sent[1] && File.ReadAllText(file).Trim()=="done","retry reuses ID and stops after confirmation");
+
+            string exe=Path.Combine(root,"unins000.exe");
+            File.WriteAllText(exe,"fake");
+            File.WriteAllText(Path.ChangeExtension(exe,"dat"),"fake");
+            Assert(Upgrade.ValidateUninstaller(root,"\""+exe+"\"")==exe,"valid registration in same folder");
+            foreach(string value in new[]{exe+" /silent",Path.Combine(root,"xxx.exe"),Path.Combine(root,"..","unins000.exe"),"unins000.exe",""})
+            {
+                bool rejected=false;
+                try{Upgrade.ValidateUninstaller(root,value);}
+                catch(InvalidDataException){rejected=true;}
+                Assert(rejected,"refuse untrusted removal command");
+            }
+            string media=Path.Combine(root,"my-photo.jpg");
+            File.WriteAllText(media,"keep");
+            foreach(string name in new[]{"appearance.txt","diagnostics.log","notifications.txt","recovery.log","segments.txt","foreground.txt","notice-history.txt"})
+            {
+                File.WriteAllText(Path.Combine(root,name),media);
+            }
+            string downloads=Path.Combine(root,"Updates","ClearBar-"+Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(downloads);
+            File.WriteAllText(Path.Combine(downloads,"ClearBar-Setup.exe"),"cached");
+            string legacy=Path.Combine(root,"2026.4-x64");
+            Directory.CreateDirectory(legacy);
+            File.WriteAllText(Path.Combine(legacy,"appearance.txt"),"old");
+            string id;
+            using(var bytes=new MemoryStream(new byte[]{1,2,3})){id=Upgrade.Hash(bytes);}
+            string dll=Path.Combine(root,"Xaml",id,"ClearBar.Xaml.dll");
+            Directory.CreateDirectory(Path.GetDirectoryName(dll));
+            File.WriteAllBytes(dll,new byte[]{1,2,3});
+            using(var locked=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.None))
+            {
+                Assert(!Upgrade.RemoveProfile(root) && File.Exists(file),"locked file reported");
+            }
+            Assert(Upgrade.RemoveProfile(root) && !File.Exists(file) && !Directory.Exists(downloads) &&
+                !Directory.Exists(legacy) && !File.Exists(dll),"all known data removed including the current component");
+            Assert(File.ReadAllText(media)=="keep" && Directory.GetFileSystemEntries(root).Length==3,"unrelated data and installer preserved");
+            File.Delete(media);
+            File.Delete(exe);
+            File.Delete(Path.ChangeExtension(exe,"dat"));
+            Assert(Upgrade.RemoveProfile(root) && !Directory.Exists(root) && Upgrade.RemoveProfile(root),"remove only empty folder, repeat safely");
+            var login=new FakeLogin{Run="another",Registered=true};
+            Assert(login.RemoveOwned() && !login.Registered && login.Run=="another","other startup value survives");
+            var owned=new FakeLogin{Run=LoginStartup.Command,Registered=true};
+            Assert(owned.RemoveOwned() && owned.Run==null && !owned.Registered,"remove owned run entry and task");
+            var denied=new FakeLogin{Unavailable=true,Run=LoginStartup.Command};
+            Assert(!denied.RemoveOwned() && denied.Writes==1 && denied.Run==null,"scheduler access failure remains visible");
+        }
+        finally
+        {
+            if(Directory.Exists(root)){Directory.Delete(root,true);}
         }
     }
 
@@ -1898,6 +1999,7 @@ class Tests
         CheckExpansion();
         CheckRepeatedClose();
         CheckLogin();
+        CheckParticipationAndRemoval();
         CheckNative();
         CheckDiscovery();
         CheckIteration();
@@ -1909,7 +2011,13 @@ class Tests
         CheckForeground();
         CheckColorEdges();
         CheckSolidIcons();
-        string root=AppDomain.CurrentDomain.BaseDirectory;
+        // 构建时从 obj 回到工程根目录校验 bin。单独验包时仍读取与测试程序同目录的文件。
+        var folder=new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
+        string root=folder.FullName;
+        if(folder.Name.Equals("obj",StringComparison.OrdinalIgnoreCase) && folder.Parent!=null)
+        {
+            root=folder.Parent.FullName;
+        }
         string path=Path.Combine(root,"ClearBar.exe");
         if(Array.IndexOf(args,"--candidate")>=0 || !File.Exists(path))
         {
@@ -1928,20 +2036,21 @@ class Tests
             "no local profile or workspace path in executable");
         var app=Assembly.ReflectionOnlyLoadFrom(path);
         var resources=app.GetManifestResourceNames();
+        int channels=(Array.IndexOf(resources,"Feedback.url")>=0?1:0)+(Array.IndexOf(resources,"Count.url")>=0?1:0);
         Assert(Array.IndexOf(resources,"Panel.xaml")>=0 && Array.IndexOf(resources,"Languages.gz")>=0,"panel and compressed languages embedded");
 #if TASKBAR_XAML
-        Assert((resources.Length==3 || (resources.Length==4 && Array.IndexOf(resources,"Feedback.url")>=0)) && Array.IndexOf(resources,"ClearBar.Xaml.dll")>=0,"fixed XAML extension embedded");
+        Assert(resources.Length==3+channels && Array.IndexOf(resources,"ClearBar.Xaml.dll")>=0,"fixed XAML extension embedded");
 #else
-        Assert((resources.Length==2 || (resources.Length==3 && Array.IndexOf(resources,"Feedback.url")>=0)) && !NativeTransport.Included,"no native component in composite-only builds");
+        Assert(resources.Length==2+channels && !NativeTransport.Included,"no native component in composite-only builds");
 #endif
         CheckUpgrade(path);
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.0.9.0","candidate version");
-        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261224.09","release product version");
+        Assert(app.GetName().Version.ToString()=="1.0.10.0","candidate version");
+        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261225.10","release product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||
-                item.Name=="PresentationFramework" || item.Name=="System" || item.Name=="System.Core" || item.Name=="Microsoft.CSharp" ||
+                item.Name=="PresentationFramework" || item.Name=="System" || item.Name=="System.Core" || item.Name=="Microsoft.CSharp" || item.Name=="Microsoft.VisualBasic" ||
                 item.Name=="System.Runtime.WindowsRuntime" || item.Name=="System.Numerics" ||
                 ((item.Name=="Windows.System" || item.Name=="Windows.UI") && item.ContentType==AssemblyContentType.WindowsRuntime) ||
                 item.Name=="UIAutomationClient" || item.Name=="UIAutomationTypes" ||

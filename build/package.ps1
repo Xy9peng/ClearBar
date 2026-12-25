@@ -1,3 +1,4 @@
+# 2026/12/25 09:43:43  Xy9peng  从仓库根目录调用构建脚本，按原有清单打包 MSIX。
 # 2026/12/23 12:37:48  Xy9peng  支持隔离的本地签名检查，禁止测试证书用于正式发布标识。
 # 2026/12/23 10:20:09  Xy9peng  本地生成未签名的 Windows x64 包，不安装、不提交、不修改证书。
 # MakeAppx 指向 Windows SDK 工具。传入正式标识时三项须同时来自 Partner Center。
@@ -122,15 +123,16 @@ function Test-ClearBarPackageSignature([string]$unsigned,[string]$signer,[string
     }
 }
 
-Push-Location $PSScriptRoot
+$root=Split-Path -Parent $PSScriptRoot
+Push-Location $root
 try {
     # 每次只打包显式列举的文件，避免带入测试程序、旧文件和用户配置。
     & .\build.ps1 -Msix
-    $version=[Reflection.AssemblyName]::GetAssemblyName("$PSScriptRoot\bin\ClearBar.exe").Version.ToString()
-    $stage=Join-Path $PSScriptRoot ('bin\msix-'+[Guid]::NewGuid().ToString('N'))
+    $version=[Reflection.AssemblyName]::GetAssemblyName("$root\bin\ClearBar.exe").Version.ToString()
+    $stage=Join-Path $root ('bin\msix-'+[Guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($stage)
     Copy-Item -LiteralPath .\bin\ClearBar.exe,.\LICENSE -Destination $stage
-    & .\Icon.exe $stage
+    & .\obj\Icon.exe $stage
     if($LASTEXITCODE){throw 'Logo generation failed'}
     [xml]$manifest=@'
 <?xml version="1.0" encoding="utf-8"?>
@@ -163,7 +165,7 @@ try {
     $manifest.Package.Properties.PublisherDisplayName=$PublisherDisplayName
     $manifest.Save("$stage\AppxManifest.xml")
     $kind=if($local){'LocalTest'}else{'Partner'}
-    $package="$PSScriptRoot\bin\ClearBar-$version-$kind-unsigned.msix"
+    $package="$root\bin\ClearBar-$version-$kind-unsigned.msix"
     & $tool pack /d $stage /p $package /o
     if($LASTEXITCODE){throw 'MSIX validation or packaging failed'}
     Get-FileHash -Algorithm SHA256 $package

@@ -1,3 +1,4 @@
+<!-- 2026/12/25 09:45:22  Xy9peng  按整理后的目录运行桌面测试工具。 -->
 # 澄栏桌面版验收
 
 原生 XAML 和快速启动是两个独立选项。新版无旧偏好时优先使用原生 XAML，便携更新保留原有启动设置。以下是实机验收步骤，结果需按系统版本和设备分别记录。
@@ -8,8 +9,8 @@
 
 ```powershell
 .\build.ps1 -CandidateOnly -TestXaml -TestDiagnostics
-.\Tests.exe --scheduler
-.\Tests.exe --bench
+.\obj\Tests.exe --scheduler
+.\obj\Tests.exe --bench
 ```
 
 第一条命令检查偏好、十二种语言的布局、双屏模拟、失败回滚、XAML 画刷与像素。诊断测试只使用自己创建的屏幕外 XAML 宿主和测试组件。它会验证分层子窗口的可见标志、父窗口分层状态、停止心跳和控制窗口销毁后的恢复。它不连接 Explorer，也无法证明 BatteryHub 的真实像素可见。

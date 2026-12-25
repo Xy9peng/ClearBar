@@ -1,3 +1,4 @@
+// 2026/12/25 10:19:41  Xy9peng  校验本目录卸载器。区分正常清旧与已确认卸载，保留其他文件。
 // 2026/12/24 11:58:33  Xy9peng  用户主动更新，固定仓库附件、校验、原位替换、失败恢复及定向清理。
 using System;
 using System.Diagnostics;
@@ -75,6 +76,60 @@ namespace ClearBar
                 try{return string.Equals(RegisteredFolder(),DirectoryName,StringComparison.OrdinalIgnoreCase);}
                 catch(Exception){return false;}
             }
+        }
+
+        /// <summary>校验当前安装目录 folder 的登记值 command。只返回无参数且不经过链接的 Inno 卸载器路径，不执行命令。</summary>
+        internal static string ValidateUninstaller(string folder,string command)
+        {
+            if(string.IsNullOrEmpty(command) || Linked(folder)){throw new InvalidDataException();}
+            string path=command;
+            if(command.Length>2 && command[0]=='"' && command[command.Length-1]=='"')
+            {
+                path=command.Substring(1,command.Length-2);
+            }
+            string name=Path.GetFileName(path);
+            string data=Path.ChangeExtension(path,".dat");
+            if(!System.Text.RegularExpressions.Regex.IsMatch(name,@"\Aunins[0-9]{3}\.exe\z",
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase) ||
+                !string.Equals(Path.Combine(folder,name),path,StringComparison.OrdinalIgnoreCase) ||
+                !File.Exists(path) || !File.Exists(data) || Linked(path) || Linked(data))
+            {
+                throw new InvalidDataException();
+            }
+            return path;
+        }
+
+        /// <summary>只读当前用户的澄栏登记。返回卸载器，独立便携副本返回空串。遇到损坏登记或其他副本停止操作。</summary>
+        internal static string Uninstaller()
+        {
+            string folder=RegisteredFolder();
+            if(Linked(DirectoryName) || Linked(Program) ||
+                !string.Equals(Path.GetFileName(Program),"ClearBar.exe",StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidDataException();
+            }
+            if(folder.Length==0 && Directory.GetFiles(DirectoryName,"unins*.dat").Length==0){return "";}
+            if(!string.Equals(folder,DirectoryName,StringComparison.OrdinalIgnoreCase)){throw new InvalidDataException();}
+            using(var key=Registry.CurrentUser.OpenSubKey(Key))
+            {
+                if(key==null){throw new InvalidDataException();}
+                return ValidateUninstaller(DirectoryName,key.GetValue("UninstallString",null,RegistryValueOptions.DoNotExpandEnvironmentNames) as string);
+            }
+        }
+
+        /// <summary>只对本便携副本请求系统回收，保留所在目录及无关文件。失败交由界面提示手动移除。</summary>
+        internal static void RemovePortable()
+        {
+            if(Uninstaller().Length!=0){throw new InvalidOperationException();}
+            string license=Path.Combine(DirectoryName,"ClearBar.LICENSE.txt");
+            if(File.Exists(license) && !Linked(license) && new FileInfo(license).Length<65536 &&
+                File.ReadAllText(license).Contains("Xy9peng"))
+            {
+                Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(license,Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
+                    Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
+            }
+            Microsoft.VisualBasic.FileIO.FileSystem.DeleteFile(Program,Microsoft.VisualBasic.FileIO.UIOption.OnlyErrorDialogs,
+                Microsoft.VisualBasic.FileIO.RecycleOption.SendToRecycleBin);
         }
 
         /// <summary>按本机版本 local 筛选 release 唯一的同版本 x64 安装包。缺少 GitHub SHA-256、跨仓库、非升级或超限时抛出异常。</summary>
@@ -318,10 +373,11 @@ namespace ClearBar
             catch(Exception error){TaskbarGuard.Log("update cleanup",error);}
         }
 
-        /// <summary>清理 dir 里的已验证旧组件。current 保留当前摘要，name 为唯一允许删除的组件名，忽略链接、被占用项和非空目录。</summary>
-        internal static void CleanComponents(string dir,string current,string name)
+        /// <summary>清理 dir 里的已验证旧组件。current 保留当前摘要，name 为唯一允许删除的组件名，保留链接和非空目录，文件被占用返回假。</summary>
+        internal static bool CleanComponents(string dir,string current,string name)
         {
-            if(!Directory.Exists(dir) || Linked(dir)){return;}
+            if(!Directory.Exists(dir) || Linked(dir)){return true;}
+            bool ok=true;
             foreach(string sub in Directory.GetDirectories(dir))
             {
                 try
@@ -337,9 +393,10 @@ namespace ClearBar
                     File.Delete(file);
                     if(Directory.GetFileSystemEntries(sub).Length==0){Directory.Delete(sub,false);}
                 }
-                catch(IOException){}
-                catch(UnauthorizedAccessException){}
+                catch(IOException){ok=false;}
+                catch(UnauthorizedAccessException){ok=false;}
             }
+            return ok;
         }
 
         /// <summary>启动稳定后，仅移除本程序创建且摘要匹配的旧版文件及已卸载的 XAML 缓存。无参数及返回值，不读媒体目录。</summary>
@@ -367,34 +424,83 @@ namespace ClearBar
                 }
                 string root=Path.GetDirectoryName(Engine.Regions);
                 if(!Directory.Exists(root) || Linked(root)){return;}
-                // 若曾在下载过程中断电，只回收专用目录中超过一天的安装包和校验副本。
-                if(Directory.Exists(Cache) && !Linked(Cache))
-                {
-                    foreach(string dir in Directory.GetDirectories(Cache,"ClearBar-*"))
-                    {
-                        try
-                        {
-                            Guid id;
-                            string name=Path.GetFileName(dir);
-                            if(name.Length!=41 || !Guid.TryParseExact(name.Substring(9),"N",out id) || Linked(dir) ||
-                                Directory.GetLastWriteTimeUtc(dir)>DateTime.UtcNow.AddDays(-1)){continue;}
-                            foreach(string known in new[]{"ClearBar-Setup.exe","ClearBar.product"})
-                            {
-                                string file=Path.Combine(dir,known);
-                                if(File.Exists(file) && !Linked(file) && new FileInfo(file).Length<=MaxSize){File.Delete(file);}
-                            }
-                            if(Directory.GetFileSystemEntries(dir).Length==0){Directory.Delete(dir,false);}
-                        }
-                        catch(IOException){}
-                        catch(UnauthorizedAccessException){}
-                    }
-                }
+                CleanDownloads(Cache,DateTime.UtcNow.AddDays(-1));
                 using(var library=typeof(Upgrade).Assembly.GetManifestResourceStream("ClearBar.Xaml.dll"))
                 {
                     if(library!=null){CleanComponents(Path.Combine(root,"Xaml"),Hash(library),"ClearBar.Xaml.dll");}
                 }
             }
             catch(Exception error){TaskbarGuard.Log("old version cleanup",error);}
+        }
+
+        /// <summary>在 cache 专用下载目录移除 cutoff 之前的已知临时文件，不访问链接。返回是否清理成功。</summary>
+        static bool CleanDownloads(string cache,DateTime cutoff)
+        {
+            bool ok=true;
+            if(Directory.Exists(cache) && !Linked(cache))
+            {
+                foreach(string dir in Directory.GetDirectories(cache,"ClearBar-*"))
+                {
+                    try
+                    {
+                        Guid id;
+                        string name=Path.GetFileName(dir);
+                        if(name.Length!=41 || !Guid.TryParseExact(name.Substring(9),"N",out id) || Linked(dir) ||
+                            Directory.GetLastWriteTimeUtc(dir)>cutoff){continue;}
+                        foreach(string known in new[]{"ClearBar-Setup.exe","ClearBar.product"})
+                        {
+                            string file=Path.Combine(dir,known);
+                            if(File.Exists(file) && !Linked(file) && new FileInfo(file).Length<=MaxSize){File.Delete(file);}
+                        }
+                        if(Directory.GetFileSystemEntries(dir).Length==0){Directory.Delete(dir,false);}
+                    }
+                    catch(IOException){ok=false;}
+                    catch(UnauthorizedAccessException){ok=false;}
+                }
+            }
+            return ok;
+        }
+
+        /// <summary>仅当 dir 是真正的空目录时移除它，不递归删除。</summary>
+        static void RemoveEmpty(string dir)
+        {
+            if(Directory.Exists(dir) && !Linked(dir) && Directory.GetFileSystemEntries(dir).Length==0)
+            {
+                Directory.Delete(dir,false);
+            }
+        }
+
+        /// <summary>清理 root 中本程序自有的设置、日志、通知和已校验缓存。返回是否完整，不沿用户指定的媒体路径删除。</summary>
+        internal static bool RemoveProfile(string root)
+        {
+            if(!Directory.Exists(root)){return true;}
+            if(Linked(root)){return false;}
+            bool ok=true;
+            foreach(string name in new[]{"appearance.txt","notifications.txt","notice-history.txt","segments.txt",
+                "foreground.txt","diagnostics.log","recovery.log","participation.txt"})
+            {
+                try
+                {
+                    string file=Path.Combine(root,name);
+                    if(File.Exists(file) && !Linked(file)){File.Delete(file);}
+                }
+                catch(IOException){ok=false;}
+                catch(UnauthorizedAccessException){ok=false;}
+            }
+            string legacy=Path.Combine(root,"2026.4-x64");
+            if(Directory.Exists(legacy) && !Linked(legacy))
+            {
+                string file=Path.Combine(legacy,"appearance.txt");
+                if(File.Exists(file) && !Linked(file)){File.Delete(file);}
+                RemoveEmpty(legacy);
+            }
+            string cache=Path.Combine(root,"Updates"),xaml=Path.Combine(root,"Xaml");
+            ok&=CleanDownloads(cache,DateTime.MaxValue);
+            RemoveEmpty(cache);
+            ok&=CleanComponents(xaml,null,"ClearBar.Xaml.dll");
+            RemoveEmpty(xaml);
+            RemoveEmpty(root);
+            return ok;
         }
     }
 }

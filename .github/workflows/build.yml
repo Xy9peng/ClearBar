@@ -1,3 +1,5 @@
+# 2026/12/25 10:16:42  Xy9peng  正式构建通过独立变量配置安装统计接口。
+# 2026/12/25 09:43:43  Xy9peng  由安装脚本输出本次版本的确切文件名，避免上传同目录的其他安装包。
 # 2026/12/23 15:28:25  Xy9peng  手动构建 Windows x64 桌面版，保留未签名的主程序、安装包与许可证。
 name: ClearBar Windows x64
 
@@ -21,10 +23,12 @@ jobs:
       - name: Build ClearBar and run tests
         shell: pwsh
         env:
+          CLEARBAR_COUNT_URL: ${{ vars.CLEARBAR_COUNT_URL }}
           CLEARBAR_FEEDBACK_URL: ${{ vars.CLEARBAR_FEEDBACK_URL }}
         run: .\build.ps1 -CandidateOnly
 
       - name: Build the unsigned installer
+        id: installer
         shell: pwsh
         run: |
           # 使用与首版一致的便携式编译器，先校验官方文件的摘要。
@@ -42,13 +46,19 @@ jobs:
           }
 
           # 现有脚本从主程序读取产品版本。缺少对应版本安装包时不上传。
-          & "$tools\ISCC.exe" .\installer.iss
+          & "$tools\ISCC.exe" .\build\installer.iss
           if ($LASTEXITCODE -ne 0)
           {
               throw 'Installer compilation failed'
           }
-          $version = (Get-Item .\bin\ClearBar.exe).VersionInfo.ProductVersion
-          Get-FileHash .\bin\ClearBar.exe, ".\bin\ClearBar-$version-win-x64-Setup.exe", .\LICENSE | Format-List
+          $version = (Get-Item .\bin\ClearBar.exe).VersionInfo.ProductVersion.Trim()
+          $setupPath = "bin/ClearBar-$version-win-x64-Setup.exe"
+          if ((Get-Item -LiteralPath $setupPath).VersionInfo.ProductVersion.Trim() -cne $version)
+          {
+              throw 'Installer version mismatch'
+          }
+          Get-FileHash -LiteralPath @('bin/ClearBar.exe', $setupPath, 'LICENSE') | Format-List
+          "path=$setupPath" >> $env:GITHUB_OUTPUT
 
       - name: Upload unsigned build for review
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -57,5 +67,5 @@ jobs:
           if-no-files-found: error
           path: |
             bin/ClearBar.exe
-            bin/ClearBar-*-win-x64-Setup.exe
+            ${{ steps.installer.outputs.path }}
             LICENSE

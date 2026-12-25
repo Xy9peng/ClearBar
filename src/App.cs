@@ -1,3 +1,4 @@
+// 2026/12/25 10:20:38  Xy9peng  澄栏 .10。卸载与更新互斥，待任务栏完全还原后再交给已验证的卸载器。
 // 2026/12/24 14:09:53  Xy9peng  接入独立更新说明、任务栏文字、媒体底色和反馈诊断。
 // 2026/12/24 11:52:13  Xy9peng  分开调度版本与公告检查，在毛玻璃面板内选择手动下载或验证后更新。
 // 2026/12/24 10:08:00  Xy9peng  整合六种外观、可选分段磨砂、主题和同窗控制台，复用现有恢复流程。
@@ -36,8 +37,8 @@ using Forms=System.Windows.Forms;
 
 [assembly: AssemblyTitle("澄栏 ClearBar")]
 [assembly: AssemblyProduct("ClearBar")]
-[assembly: AssemblyVersion("1.0.9.0")]
-[assembly: AssemblyInformationalVersion("1.0.20261224.09")]
+[assembly: AssemblyVersion("1.0.10.0")]
+[assembly: AssemblyInformationalVersion("1.0.20261225.10")]
 [assembly: AssemblyCompany("Xy9peng")]
 
 namespace ClearBar {
@@ -318,6 +319,67 @@ namespace ClearBar {
         }
 
 #if !MSIX
+        string removal;
+
+        /// <summary>解释本地清理范围并请求首次确认。安装版在 Inno 内再次确认，便携版在退出前单独确认。无返回值。</summary>
+        void RequestRemoval()
+        {
+            try
+            {
+                if(quitting || changingLogin || sending || addingFile || downloading || pending!=null)
+                {
+                    MessageBox.Show(this,Locale.Text("RemoveBusy"),"ClearBar");
+                    return;
+                }
+                string path=Upgrade.Uninstaller();
+                bool portable=path.Length==0;
+                string title=Locale.Text("Uninstall");
+                string details=Locale.Text("RemoveScope")+"\n\n"+Locale.Text(portable?"RemovePortable":"RemoveSetup")+
+                    "\n\n"+System.IO.Path.GetDirectoryName(Forms.Application.ExecutablePath);
+                if(MessageBox.Show(this,details,title,MessageBoxButton.YesNo,MessageBoxImage.Warning,
+                    MessageBoxResult.No)!=MessageBoxResult.Yes){return;}
+                if(portable && MessageBox.Show(this,Locale.Text("RemoveFinal"),title,MessageBoxButton.YesNo,
+                    MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes){return;}
+                if(quitting || pending!=null || downloading || changingLogin || path!=Upgrade.Uninstaller()){return;}
+                removal=path;
+                Quit();
+            }
+            catch(Exception){MessageBox.Show(this,Locale.Text("RemoveFailed"),"ClearBar");}
+        }
+
+        /// <summary>退出完成后复核已选卸载器 path，空串代表便携。只启动已登记的程序，不执行注册表中的参数。</summary>
+        static void FinishRemoval(string path)
+        {
+            try
+            {
+                if(path!=Upgrade.Uninstaller()){throw new InvalidOperationException();}
+                if(path.Length==0)
+                {
+                    bool ok=RemoveLocalData();
+                    Upgrade.RemovePortable();
+                    if(!ok){MessageBox.Show(Locale.Text("RemovePartial"),"ClearBar");}
+                    return;
+                }
+                using(var process=Process.Start(new ProcessStartInfo(path,"/FromClearBar=1")
+                {
+                    WorkingDirectory=System.IO.Path.GetDirectoryName(path),UseShellExecute=false
+                }))
+                {
+                    if(process==null){throw new InvalidOperationException();}
+                }
+            }
+            catch(Exception){MessageBox.Show(Locale.Text(path.Length==0?"RemovePartial":"RemoveFailed"),"ClearBar");}
+        }
+
+        /// <summary>在二次确认和退出后清除本程序登录设置和本地文件。返回是否全部完成，不删除个人素材。</summary>
+        static bool RemoveLocalData()
+        {
+            bool ok=new LoginStartup().RemoveOwned();
+            Upgrade.CleanOldFiles();
+            try{return Upgrade.RemoveProfile(System.IO.Path.GetDirectoryName(Engine.Regions)) && ok;}
+            catch(Exception){return false;}
+        }
+
         CheckBox login,quickLogin;
         TextBlock loginNotice,loginCode;
         LoginStartup startup;
@@ -1694,7 +1756,20 @@ namespace ClearBar {
                 try
                 {
                     Engine.ReadStyle();
-                    new LoginStartup().Setup(args[0]=="--setup-quick",args[0]=="--remove-login");
+                    if(args[0]=="--remove-login")
+                    {
+                        // 只有已通过 Inno 确认的卸载阶段才允许清理数据，单独运行旧参数不能删除偏好。
+                        EventWaitHandle uninstall;
+                        if(EventWaitHandle.TryOpenExisting(@"Local\ClearBar.Uninstall.BD54A542",out uninstall))
+                        {
+                            using(uninstall)
+                            {
+                                if(uninstall.WaitOne(0) && !RemoveLocalData()){MessageBox.Show(Locale.Text("RemovePartial"),"ClearBar");}
+                            }
+                        }
+                        else{new LoginStartup().Setup(false,true);}
+                    }
+                    else{new LoginStartup().Setup(args[0]=="--setup-quick",false);}
                 }
                 catch(Exception ex){TaskbarGuard.Log("setup login",ex);}
                 return;
@@ -1766,6 +1841,18 @@ namespace ClearBar {
                         Environment.ExitCode=TaskbarGuard.CrashExit;
                     }
                     app.icon.Dispose();
+#if !MSIX
+                    if(app.removal!=null && !app.ending)
+                    {
+                        if(app.restoredForUpdate)
+                        {
+                            show.Dispose();
+                            FinishRemoval(app.removal);
+                        }
+                        else{MessageBox.Show(Locale.Text("RemoveFailed"),"ClearBar");}
+                        return;
+                    }
+#endif
                     if(app.pending!=null)
                     {
                         using(app.pending)

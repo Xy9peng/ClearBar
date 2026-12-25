@@ -1,3 +1,4 @@
+<!-- 2026/12/25 10:17:06  Xy9peng  在首页预览处征询自愿安装统计，在反馈末尾独立放置卸载入口。 -->
 <!-- 2026/12/24 14:09:53  Xy9peng  预览六种材质、玻璃边缘、独立更新说明与诊断预览。 -->
 <!-- 2026/12/24 12:17:20  Xy9peng  公告开关只显示来源与名称，检查间隔由后台管理。 -->
 <!-- 2026/12/24 11:52:13  Xy9peng  在同一毛玻璃面板上显示更新选项、进度和失败时的手动下载入口。 -->
@@ -250,6 +251,17 @@
             </StackPanel>
         </Grid>
         <StackPanel x:Name="HomePage">
+        <Border x:Name="CountOffer" Visibility="Collapsed" CornerRadius="20" Padding="16,13" Background="#EDF6FBFF"
+                BorderThickness="1" BorderBrush="#EEFFFFFF">
+            <StackPanel>
+                <TextBlock Text="{DynamicResource CBCountTitle}" FontSize="15" FontWeight="DemiBold" TextWrapping="Wrap"/>
+                <TextBlock Text="{DynamicResource CBCountInfo}" FontSize="12" Foreground="#345574" TextWrapping="Wrap" Margin="0,5,0,10"/>
+                <UniformGrid Rows="1" Columns="2">
+                    <Button x:Name="SkipCount" Content="{DynamicResource CBSkipCount}" Background="#DFECF7" Foreground="#224968" FontSize="13" Margin="0,0,4,0"/>
+                    <Button x:Name="JoinCount" Content="{DynamicResource CBJoinCount}" Background="#DFECF7" Foreground="#224968" FontSize="13" Margin="4,0,0,0"/>
+                </UniformGrid>
+            </StackPanel>
+        </Border>
         <!-- 矢量山湖预览，底部色层与真实任务栏使用同一组颜色。 -->
         <Border x:Name="PreviewFrame" Height="142" ClipToBounds="True" CornerRadius="20">
         <Canvas Width="420" Height="142" VerticalAlignment="Bottom">
@@ -684,6 +696,10 @@
                     <Button DockPanel.Dock="Right" x:Name="Submit" Content="{DynamicResource CBSubmit}" Background="#087BEE" Foreground="White" Padding="18,8"/>
                     <TextBlock x:Name="SendState" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0" FontSize="12" Foreground="#285E76"/>
                 </DockPanel>
+                <Border BorderThickness="0,1,0,0" BorderBrush="#29617D97" Margin="0,20,0,0" Padding="0,14,0,0">
+                    <Button x:Name="Uninstall" Content="{DynamicResource CBUninstall}" FontSize="13" Padding="12,9"
+                            Background="#19E44451" Foreground="#A22534"/>
+                </Border>
             </StackPanel>
             </ScrollViewer>
         </Border>

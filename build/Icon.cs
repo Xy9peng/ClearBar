@@ -1,3 +1,4 @@
+// 2026/12/25 09:43:43  Xy9peng  在生成器所在的中间目录创建图标，根目录不写构建产物。
 // 2026/12/23 10:20:09  Xy9peng  复用原图标生成 MSIX 清单所需的 PNG。
 // 2026/12/23 09:34:36  Xy9peng  为不同 DPI 的任务栏及窗口生成多尺寸应用图标。
 using System;
@@ -39,7 +40,7 @@ class Badge {
         }
         int[] sizes={16,20,24,32,40,48,64,96,128,256};
         byte[][] icons=Array.ConvertAll(sizes,DrawIcon);
-        using(var b=new BinaryWriter(File.Create("ClearBar.ico")))
+        using(var b=new BinaryWriter(File.Create(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"ClearBar.ico"))))
         {
             // 文件头 6 字节，每个目录项 16 字节，256 像素按 ICO 约定编码为 0。
             int offset=6+16*sizes.Length;
