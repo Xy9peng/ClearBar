@@ -14,7 +14,7 @@ namespace ClearBar
     // No arbitrary process, path, XAML or command is accepted from settings or the command line.
     internal class NativeTransport
     {
-        const string Channel="ClearBar.TaskbarBrush.v3";
+        const string Channel="ClearBar.TaskbarBrush.v4";
         static readonly Guid Component=new Guid("c5c2988b-f365-4d8c-949d-d135a0a73753");
         static readonly IntPtr MessageOnly=new IntPtr(-3);
         readonly Probe probe=new Probe();
@@ -300,10 +300,16 @@ namespace ClearBar
             return NativeResult.Waiting;
         }
 
-        internal NativeResult Apply(IntPtr client,int style,int transparency)
+        internal NativeResult Apply(IntPtr client,int style,int transparency,bool automatic=false)
         {
-            bool labels=style==Engine.Split && Engine.LetterMode!=0;
-            if((!Supports(style) && !labels) || transparency<0 || transparency>100 || client==IntPtr.Zero)
+            if(!Supports(style) && !(style==Engine.Split && Engine.LetterMode!=0))
+                throw new ArgumentOutOfRangeException();
+            return Apply(client,new BarStyles(style),transparency,automatic);
+        }
+
+        internal NativeResult Apply(IntPtr client,BarStyles styles,int transparency,bool automatic)
+        {
+            if(transparency<0 || transparency>100 || client==IntPtr.Zero)
                 throw new ArgumentOutOfRangeException();
             uint current=api.Shell;
             if(current!=shell)
@@ -341,10 +347,15 @@ namespace ClearBar
             }
             // 分段保留系统背景时仅请求文字；高对比度以系统可读性为准。
             int letters=System.Windows.SystemParameters.HighContrast?0:Engine.LetterMode;
-            int command=(labels?4:(style+1)|((100-transparency)<<8)) | (letters<<16);
             bool wasActive=Active;
             foreach(var bar in bars)
             {
+                int mode=styles.For(bar);
+                int style=BarStyles.Custom(mode)?0:mode;
+                int opacity=style==1 && automatic?255:100-transparency;
+                // 保留系统分段的原始背景。无文字覆盖时显式撤回该屏之前的画刷。
+                int command=style==Engine.Split?(letters==0?0:4|(letters<<16)):
+                    (style+1)|(opacity<<8)|(letters<<16);
                 targets[bar]=receivers[bar];
                 if(!api.Send(bar,receivers[bar],client,command))
                     return Fail(client,unchecked((int)0x80004005),NativeStage.Send,receivers.Count,bars.Count);

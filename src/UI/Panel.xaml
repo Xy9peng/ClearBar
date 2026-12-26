@@ -91,10 +91,13 @@
                         <Border x:Name="Option" CornerRadius="9" Padding="9,7" Background="Transparent" Margin="0,1">
                             <DockPanel>
                                 <TextBlock x:Name="Check" Text="✓" DockPanel.Dock="Right" Margin="12,0,0,0" Foreground="#076CD1" Opacity="0"/>
+                                <TextBlock x:Name="ChoiceValue" DockPanel.Dock="Right" Margin="20,0,0,0" Foreground="#48627B"
+                                           FontSize="12" VerticalAlignment="Center" Text="{TemplateBinding Tag}"/>
                                 <ContentPresenter VerticalAlignment="Center"/>
                             </DockPanel>
                         </Border>
                         <ControlTemplate.Triggers>
+                            <Trigger Property="Tag" Value="{x:Null}"><Setter TargetName="ChoiceValue" Property="Visibility" Value="Collapsed"/></Trigger>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="Option" Property="Background" Value="#1A007AFF"/>
                                 <Setter TargetName="Check" Property="Opacity" Value="1"/>
@@ -385,7 +388,24 @@
             </Canvas>
         </Canvas>
         </Border>
-        <Border x:Name="ModeCard" Margin="0,14,0,14" CornerRadius="17" Background="#B1DFE9F4" Padding="3">
+        <Border Margin="0,10,0,8" Background="#EAF6FAFF" Padding="12,7,8,7" CornerRadius="17">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="193"/>
+                </Grid.ColumnDefinitions>
+                <CheckBox x:Name="EnableStates" Template="{StaticResource Switch}" Cursor="Hand"
+                          VerticalAlignment="Center" AutomationProperties.Name="{DynamicResource CBStates}" ToolTip="{DynamicResource CBStateHint}"/>
+                <Viewbox Grid.Column="1" HorizontalAlignment="Left" StretchDirection="DownOnly" Margin="10,0,8,0">
+                    <TextBlock Text="{DynamicResource CBStates}" FontWeight="DemiBold" FontSize="13"/>
+                </Viewbox>
+                <ComboBox x:Name="EditScene" Grid.Column="2" FontSize="13" Foreground="#085FAF" VerticalAlignment="Center"
+                          AutomationProperties.Name="{DynamicResource CBStates}" ToolTip="{DynamicResource CBStateHint}"/>
+                <TextBlock x:Name="GlobalStyle" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Center"
+                           Foreground="#48627B" FontSize="13" Margin="0,0,10,0" Visibility="Collapsed" Text="{DynamicResource CBGlobalStyle}"/>
+            </Grid>
+        </Border>
+        <Border x:Name="ModeCard" Margin="0,0,0,12" CornerRadius="17" Background="#B1DFE9F4" Padding="3">
+            <StackPanel>
             <UniformGrid Rows="2" Columns="3" Height="132" TextElement.FontSize="14">
                 <RadioButton x:Name="Style0" Content="{DynamicResource CBClear}" ToolTip="{DynamicResource CBClear}">
                     <RadioButton.Tag>
@@ -406,7 +426,7 @@
                         </Canvas>
                     </RadioButton.Tag>
                 </RadioButton>
-                <RadioButton x:Name="Style1" Content="{DynamicResource CBAcrylic}" ToolTip="{DynamicResource CBAcrylicHint}">
+                <RadioButton x:Name="Style1" Content="{DynamicResource CBAcrylic}" ToolTip="{DynamicResource CBAutoGlass}">
                     <RadioButton.Tag>
                         <Canvas Width="72" Height="20" Margin="0,0,0,3" IsHitTestVisible="False">
                             <Rectangle Width="72" Height="20" RadiusX="6" RadiusY="6">
@@ -497,6 +517,40 @@
                     </RadioButton.Tag>
                 </RadioButton>
             </UniformGrid>
+            <RadioButton x:Name="InheritStyle" Visibility="Collapsed" Height="56" Margin="1,2,1,1"
+                         Content="{DynamicResource CBInherit}" ToolTip="{DynamicResource CBStateHint}">
+                <RadioButton.Tag>
+                    <Canvas Width="72" Height="20" Margin="0,0,0,3" IsHitTestVisible="False">
+                        <Canvas.Resources>
+                            <DrawingBrush x:Key="InheritedBar">
+                                <DrawingBrush.Drawing>
+                                    <DrawingGroup>
+                                        <GeometryDrawing>
+                                            <GeometryDrawing.Geometry>
+                                                <RectangleGeometry Rect="0,0,26,20" RadiusX="5" RadiusY="5"/>
+                                            </GeometryDrawing.Geometry>
+                                            <GeometryDrawing.Brush>
+                                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0.7">
+                                                    <GradientStop Color="#458BB3"/>
+                                                    <GradientStop Offset="1" Color="#B9DFCC"/>
+                                                </LinearGradientBrush>
+                                            </GeometryDrawing.Brush>
+                                        </GeometryDrawing>
+                                        <GeometryDrawing Brush="#FFF7BD" Geometry="M21,5.5 A2.5,2.5 0 1 1 16,5.5 A2.5,2.5 0 1 1 21,5.5"/>
+                                        <GeometryDrawing Brush="#246A83" Geometry="M0,12 L8,5 17,12 22,9 26,11 V15 Q26,20 21,20 H5 Q0,20 0,15 Z"/>
+                                        <GeometryDrawing Brush="White" Geometry="M6,13h3v3h-3Z M11.5,13h3v3h-3Z M17,13h3v3h-3Z"/>
+                                    </DrawingGroup>
+                                </DrawingBrush.Drawing>
+                            </DrawingBrush>
+                        </Canvas.Resources>
+                        <Rectangle Width="26" Height="20" Fill="{StaticResource InheritedBar}"/>
+                        <Path Data="M30,10 H42 M37,5 L42,10 37,15" Stroke="#146DB1" StrokeThickness="2"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                        <Rectangle Canvas.Left="46" Width="26" Height="20" Fill="{StaticResource InheritedBar}"/>
+                    </Canvas>
+                </RadioButton.Tag>
+            </RadioButton>
+            </StackPanel>
         </Border>
         <Border x:Name="StyleCard" CornerRadius="20" BorderThickness="1" BorderBrush="#BAFFFFFF" Background="#D6FFFFFF" Padding="18,12,18,8">
             <StackPanel>
@@ -533,7 +587,12 @@
                     </Grid>
                 </StackPanel>
                 <StackPanel x:Name="BarOptions" Visibility="Collapsed">
-                    <DockPanel Margin="0,2,0,12">
+                    <DockPanel x:Name="AutoRow" MinHeight="39">
+                        <CheckBox x:Name="AutoGlass" DockPanel.Dock="Right" Template="{StaticResource Switch}" VerticalAlignment="Center"
+                                  AutomationProperties.Name="{DynamicResource CBAutoGlass}" Cursor="Hand"/>
+                        <TextBlock Text="{DynamicResource CBAutoGlass}" TextWrapping="Wrap" VerticalAlignment="Center" FontWeight="DemiBold" FontSize="13"/>
+                    </DockPanel>
+                    <DockPanel x:Name="TintRow" Margin="0,2,0,12">
                         <Button x:Name="ResetTint" DockPanel.Dock="Right" Content="{DynamicResource CBReset}" Padding="9,4" FontSize="12" Foreground="#0569CB"/>
                         <Button x:Name="PickTint" DockPanel.Dock="Right" Padding="10,5" Background="#140077EE">
                             <StackPanel Orientation="Horizontal"><Border Width="18" Height="18" CornerRadius="9" x:Name="TintChip"/><TextBlock FontFamily="Consolas" Margin="7,1,0,0" x:Name="TintHex"/></StackPanel>

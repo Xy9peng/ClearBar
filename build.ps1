@@ -55,8 +55,8 @@ try {
     }
     # 显式列出应用与测试共用的模块，避免把本地实验、测试宿主和生成器编入主程序。
     $shared=@(
-        'src\Engine.cs','src\LoginStartup.cs',
-        'src\UI\Locale.cs','src\UI\Scenes.cs',
+        'src\Engine.cs','src\LoginStartup.cs','src\Taskbar\WindowStates.cs',
+        'src\UI\Locale.cs','src\UI\Scenes.cs','src\UI\StateSettings.cs',
         'src\Taskbar\NativeTaskbar.cs','src\Taskbar\Probe.cs','src\Taskbar\Recovery.cs',
         'src\Taskbar\Segments.cs','src\Taskbar\GapMaterial.cs','src\Taskbar\TaskbarLayer.cs',
         'src\Taskbar\TaskbarGuard.cs','src\Taskbar\Motion.cs',

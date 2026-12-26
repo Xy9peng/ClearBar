@@ -148,6 +148,12 @@ int main(int argc, char** argv) {
                 if (!primary.apply(a, 2, i)) throw std::runtime_error("acrylic tint update");
             }
             verify(back.Fill() == first && first.as<media::AcrylicBrush>().TintOpacity() == 1, "101 updates reuse brush");
+            verify(primary.apply(a, 2, automaticAcrylic), "automatic acrylic");
+            auto clear = back.Fill().as<media::AcrylicBrush>();
+            verify(clear.TintColor() == Color{} && clear.BackgroundSource() == media::AcrylicBackgroundSource::Backdrop &&
+                primary.apply(a, 2, automaticAcrylic) && back.Fill() == clear, "untinted live backdrop reused");
+            verify(primary.apply(a, 2, 40) && back.Fill().as<media::AcrylicBrush>().TintColor() == Color{255,33,53,77},
+                "manual acrylic restored");
             back.Fill(theme);
             verify(primary.restore() && primary.restore() && back.Fill() == theme && edge.Fill() == original &&
                 secondary.applied(), "restore latest theme independently");

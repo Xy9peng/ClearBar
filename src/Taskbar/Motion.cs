@@ -52,8 +52,10 @@ namespace ClearBar
         struct NativeRect {internal int Left,Top,Right,Bottom;}
 
         /// <summary>保存状态变更回调 notify。等到任务栏就绪才打开本地文件，无返回值。</summary>
-        internal Motion(Action notify)
+        readonly bool picture;
+        internal Motion(Action notify,bool picture)
         {
+            this.picture=picture;
             changed=notify;
             clock.Tick+=Next;
         }
@@ -178,11 +180,11 @@ namespace ClearBar
         /// <summary>按本地文件类型打开静音视频或动图，文件无效时只保留深色底，无参数及返回值。</summary>
         void Open()
         {
-            string path=Engine.CurrentPath;
+            string path=Engine.MediaFile(picture?Engine.Picture:Engine.Motion);
             if(path.Length==0){return;}
             try
             {
-                if(Engine.PictureSelected)
+                if(picture)
                 {
                     still=LoadStill(path);
                     width=still.PixelWidth;
@@ -283,7 +285,8 @@ namespace ClearBar
                 {
                     // 物理像素统一变换到当前显示器的 WPF 单位，整个背景由原生窗口裁切。
                     dc.PushTransform(new MatrixTransform(t.Source.CompositionTarget.TransformFromDevice));
-                    Rect rect=Fit(t.Width,t.Height,width,height,Engine.CurrentScale,Engine.CurrentPosition);
+                    Rect rect=Fit(t.Width,t.Height,width,height,picture?Engine.PictureScale:Engine.Scale,
+                        picture?Engine.PicturePosition:Engine.Position);
                     if(!rect.IsEmpty && !Failed)
                     {
                         if(player!=null){dc.DrawVideo(player,rect);}

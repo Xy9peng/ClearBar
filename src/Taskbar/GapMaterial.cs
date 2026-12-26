@@ -16,6 +16,87 @@ using Windows.UI.Composition.Desktop;
 
 namespace ClearBar
 {
+    // 相同样式复用色刷和媒体解码器，只有实际使用该样式的任务栏参与绘制。
+    internal sealed class TaskbarMaterials : IDisposable
+    {
+        readonly GapMaterial[] groups=new GapMaterial[Engine.Modes.Length];
+        internal event Action MediaChanged=delegate{};
+        internal Dictionary<IntPtr,Segments.Layout> SplitAreas {get;set;}
+        internal TaskbarMaterials()
+        {
+            for(int i=0;i<groups.Length;i++)
+            {
+                groups[i]=new GapMaterial();
+                groups[i].MediaChanged+=delegate{MediaChanged();};
+            }
+        }
+        GapMaterial Selected {get{return groups[Engine.PictureSelected?Engine.Picture:Engine.Motion];}}
+        internal System.Windows.Media.ImageSource Preview {get{return Selected.Preview;}}
+        internal bool MediaFailed {get{return Selected.MediaFailed;}}
+        internal bool FailedFor(int mode){return groups[mode].MediaFailed;}
+        internal void RetryFailed(){foreach(var group in groups) if(group.MediaFailed) group.StopMedia();}
+        internal void StopMedia(){Selected.StopMedia();}
+        internal void ArrangeMedia(){Selected.ArrangeMedia();}
+        internal void Hide(){foreach(var group in groups) group.Hide();}
+        public void Dispose(){foreach(var group in groups) group.Dispose();}
+        internal void RefreshColors()
+        {
+            for(int i=1;i<groups.Length;i++) groups[i].SetColor(Engine.ColorValue(Engine.Material(i)));
+        }
+        internal bool Initialized {get{return groups[1].Initialized;}}
+        internal void Warm(IReadOnlyDictionary<IntPtr,Segments.Layout> areas){groups[1].Update(areas,0,true);}
+        internal void Prepare(BarStyles styles)
+        {
+            if(styles.Has(1)) groups[1].Prepare(1);
+            if(styles.Has(2)) groups[2].Prepare(2);
+        }
+        internal bool BehindNative(BarStyles styles)
+        {
+            var areas=GapMaterial.NativeAreas();
+            return areas!=null && areas.Count>0 && Update(areas,styles,true);
+        }
+
+        internal static Dictionary<int,Dictionary<IntPtr,Segments.Layout>> Group(
+            IReadOnlyDictionary<IntPtr,Segments.Layout> areas,BarStyles styles,bool native,
+            Dictionary<IntPtr,Segments.Layout> splits=null)
+        {
+            var result=new Dictionary<int,Dictionary<IntPtr,Segments.Layout>>();
+            foreach(var pair in areas)
+            {
+                int mode=styles.For(pair.Key);
+                if(mode==0 || styles.SystemSplit(pair.Key) || (native && !BarStyles.Custom(mode))) continue;
+                // 分段坐标可能在异步扫描后失效。只撤下该屏的磨砂，其他屏继续绘制。
+                if(mode==Engine.Split)
+                {
+                    Segments.Layout clip;
+                    if(splits==null || !splits.TryGetValue(pair.Key,out clip) || clip==null) continue;
+                    if(pair.Value==null || clip.Width!=pair.Value.Width || clip.Height!=pair.Value.Height)
+                    {
+                        splits[pair.Key]=null;
+                        continue;
+                    }
+                }
+                Dictionary<IntPtr,Segments.Layout> bars;
+                if(!result.TryGetValue(mode,out bars)) result.Add(mode,bars=new Dictionary<IntPtr,Segments.Layout>());
+                bars.Add(pair.Key,pair.Value);
+            }
+            return result;
+        }
+
+        internal bool Update(IReadOnlyDictionary<IntPtr,Segments.Layout> areas,BarStyles styles,bool native=false)
+        {
+            var active=Group(areas,styles,native,SplitAreas);
+            for(int i=1;i<groups.Length;i++) if(!active.ContainsKey(i)) groups[i].Hide();
+            foreach(var pair in active)
+            {
+                var group=groups[pair.Key];
+                group.SplitAreas=SplitAreas;
+                if(!group.Update(pair.Value,pair.Key)) return false;
+            }
+            return true;
+        }
+    }
+
     internal sealed class GapMaterial : IDisposable
     {
         [StructLayout(LayoutKind.Sequential)]
@@ -228,7 +309,7 @@ namespace ClearBar
             color=compositor.CreateColorBrush();
         }
 
-        /// <summary>更新共享画刷的 AABBGGRR 色值 value，两屏由合成器一并提交。无返回值，不读取布局或保存文件。</summary>
+        /// <summary>更新同一样式下各屏共享画刷的 AABBGGRR 色值，不读取布局或保存文件。</summary>
         internal void SetColor(uint value)
         {
             if(color!=null)
@@ -271,23 +352,24 @@ namespace ClearBar
 
         internal IReadOnlyDictionary<IntPtr,Segments.Layout> SplitAreas {get;set;}
 
-        /// <summary>在原生透明背景后放置 style 的自有材质，返回是否成功。保留系统图标和点击范围。</summary>
-        internal bool BehindNative(int style)
+        /// <summary>读取每个原生任务栏的物理尺寸，供自有材质按屏分配。</summary>
+        internal static Dictionary<IntPtr,Segments.Layout> NativeAreas()
         {
+            var probe=new Probe();
             var areas=new Dictionary<IntPtr,Segments.Layout>();
             IntPtr previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
-            if(previous==IntPtr.Zero){return false;}
+            if(previous==IntPtr.Zero){return null;}
             try
             {
                 foreach(var bar in probe.Read())
                 {
                     Bounds box;
-                    if(!GetWindowRect(bar,out box)){return false;}
+                    if(!GetWindowRect(bar,out box)){return null;}
                     int width=box.Right-box.Left;
                     areas[bar]=new Segments.Layout{Width=width,End=width,Height=box.Bottom-box.Top,
                         Owner=probe.Owner(bar),Content=probe.Content(bar)};
                 }
-                return areas.Count>0 && Update(areas,style);
+                return areas;
             }
             finally {SetThreadDpiAwarenessContext(previous);}
         }
@@ -295,6 +377,7 @@ namespace ClearBar
         /// <summary>按 layouts 和 style 更新材质，返回是否成功。预备参数 warm 只允许创建隐藏目标，失败清除自有材质。</summary>
         internal bool Update(IReadOnlyDictionary<IntPtr,Segments.Layout> layouts,int style,bool warm=false)
         {
+            bool picture=style==Engine.Picture;
             bool split=style==Engine.Split;
             bool hasMedia=Engine.IsMedia(style);
             style=split?1:Engine.Material(style);
@@ -320,7 +403,7 @@ namespace ClearBar
             {
                 if(hasMedia)
                 {
-                    if(motion==null){motion=new Motion(MediaChanged);}
+                    if(motion==null){motion=new Motion(MediaChanged,picture);}
                     motion.Prune(layouts);
                 }
                 else{StopMedia();}

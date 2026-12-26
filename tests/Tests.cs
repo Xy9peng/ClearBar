@@ -104,6 +104,10 @@ class Tests
         Assert(recovery.Apply(0,out total,out xaml)==1 && xaml==1 && desktop.Writes==1,"mixed desktop");
         desktop.XamlCount=0;
         Assert(recovery.Apply(0,out total,out xaml)==2 && desktop.Writes==2,"skip identical requests");
+        Engine.AutoAcrylic=true;
+        Assert(recovery.Apply(1,out total,out xaml)==2 && desktop.Colors[0].Color==0x01000000 &&
+            desktop.Colors[0].Equals(desktop.Colors[1]),"automatic acrylic fallback on both screens");
+        Engine.AutoAcrylic=false;
         Engine.BarTransparency=5;
         recovery.Apply(1,out total,out xaml);
         Engine.BarTransparency=90;
@@ -748,6 +752,216 @@ class Tests
     }
 
     /// <summary>离线测量十二种界面，验证各词条、工具提示和常用按钮。只创建内存中的控件，无参数和返回值。</summary>
+    static void CheckIndependentDisplays()
+    {
+        Engine.Decode(new string[0]);
+        var rules=Engine.Rules;
+        IntPtr left=(IntPtr)100,right=(IntPtr)200;
+        IntPtr first=(IntPtr)1,second=(IntPtr)2;
+        var api=new TestTransport();
+        // 主任务栏位于右屏。不能按枚举顺序猜测物理位置。
+        Func<IntPtr,IntPtr> display=bar=>bar==first?right:left;
+        Func<DisplayScenes,BarStyles> bind=scan=>scan.Bind(rules,0,api.Bars(),display);
+        var native=new NativeTaskbar(api);
+        var client=(IntPtr)7;
+        var scan1=new DisplayScenes();
+        scan1.Observe(left,Scene.Maximized);
+        scan1.Observe(left,Scene.Visible);
+        scan1.Observe(right,Scene.Visible);
+        var a=bind(scan1);
+        Assert(a.For(second)==1 && a.For(first)==0 && a.SameAs(bind(scan1)) &&
+            native.Apply(client,a,60,true)==NativeResult.Active && api.Current[second]==0xff02 &&
+            (api.Current[first]&255)==1,"independent screens: left maximized, right restored");
+        var areas=new Dictionary<IntPtr,Segments.Layout>{{first,new Segments.Layout()},{second,new Segments.Layout()}};
+        var layers=TaskbarMaterials.Group(areas,a,false);
+        Assert(layers.Count==1 && layers[1].Count==1 && layers[1].ContainsKey(second) &&
+            TaskbarMaterials.Group(areas,a,true).Count==0,"independent screens: composite acrylic only on left");
+        Engine.AutoAcrylic=false;
+        Engine.Tint=0x332211;
+        layers=TaskbarMaterials.Group(areas,a,true);
+        Assert(layers.Count==1 && layers[1].Count==1 && layers[1].ContainsKey(second) &&
+            native.Apply(client,a,60,false)==NativeResult.Active && (api.Current[second]&255)==1 &&
+            (api.Current[first]&255)==1,"independent screens: custom tint confined to left layer");
+        Engine.AutoAcrylic=true;
+        Engine.Tint=Engine.DefaultTint;
+        var desktop=new Desktop();
+        var recovery=new Recovery(desktop);
+        int total,xaml;
+        Assert(recovery.Apply(a,out total,out xaml)==2 && desktop.Colors[0].Mode==2 && desktop.Colors[1].Mode==4 &&
+            recovery.Restore()==0,"independent screens: legacy colors and rollback");
+        var scan2=new DisplayScenes();
+        scan2.Observe(right,Scene.Maximized);
+        var b=bind(scan2);
+        Assert(!a.SameAs(b) && native.Apply(client,b,60,true)==NativeResult.Active &&
+            api.Current[first]==0xff02 && (api.Current[second]&255)==1,"independent screens: maximize moved to right");
+        var both=new DisplayScenes();
+        both.Observe(right,Scene.Maximized);
+        both.Observe(left,Scene.Maximized);
+        Assert(bind(both).Only(1) && bind(new DisplayScenes()).Only(0),"independent screens: both maximized then minimized");
+        rules.Overrides[0]=2;
+        Assert(bind(scan1).For(first)==2 && bind(scan1).For(second)==1,"independent screens: visible override");
+        foreach(var shell in new[]{Scene.Start,Scene.Search,Scene.TaskView})
+        {
+            rules.Overrides[(int)shell-1]=0;
+            both.Observe(left,shell);
+            Assert(bind(both).For(second)==0 && bind(both).For(first)==1 && bind(scan1).For(second)==1,
+                "independent screens: overlay confined and restored "+shell);
+        }
+        rules.Overrides[0]=Engine.Picture;
+        rules.Overrides[1]=Engine.Motion;
+        layers=TaskbarMaterials.Group(areas,bind(scan1),true);
+        Assert(layers.Count==2 && layers[Engine.Picture].ContainsKey(first) && layers[Engine.Motion].ContainsKey(second),
+            "independent screens: separate media layers");
+        rules.Overrides[0]=Engine.Split;
+        rules.Overrides[1]=1;
+        var mixed=bind(scan1);
+        Assert(mixed.SystemSplit(first) && !mixed.SystemSplit(second) &&
+            native.Apply(client,mixed,60,true)==NativeResult.Active && !api.Current.ContainsKey(first) &&
+            api.Current[second]==0xff02,"independent screens: system split resets only its own brush");
+        Engine.SplitGlass=true;
+        var splits=new Dictionary<IntPtr,Segments.Layout>{{first,new Segments.Layout()}};
+        Assert(TaskbarMaterials.Group(areas,mixed,true,splits)[Engine.Split].Count==1 && !mixed.SystemSplit(first) &&
+            !mixed.MissingSplit(splits),
+            "independent screens: glass split isolated");
+        rules.Overrides[1]=Engine.Picture;
+        var pictureAndSplit=bind(scan1);
+        splits[first]=null;
+        foreach(bool direct in new[]{true,false})
+        {
+            layers=TaskbarMaterials.Group(areas,pictureAndSplit,direct,splits);
+            Assert(pictureAndSplit.MissingSplit(splits) && layers.Count==1 && layers[Engine.Picture].ContainsKey(second),
+                "independent screens: missing split preserves other media, native="+direct);
+        }
+        splits[first]=new Segments.Layout{Width=100};
+        layers=TaskbarMaterials.Group(areas,pictureAndSplit,true,splits);
+        Assert(pictureAndSplit.MissingSplit(splits) && layers.Count==1 && layers.ContainsKey(Engine.Picture),
+            "independent screens: stale split coordinates skipped");
+        splits[first]=new Segments.Layout();
+        Assert(TaskbarMaterials.Group(areas,pictureAndSplit,true,splits).Count==2 && !pictureAndSplit.MissingSplit(splits),
+            "independent screens: split recovers next scan");
+        Engine.SplitGlass=false;
+        rules.Enabled=false;
+        Assert(bind(scan1).Only(0) && native.Restore(client),"independent screens: global mode and native restore");
+        rules.Enabled=true;
+        api.Displays=1;
+        Assert(!b.SameAs(bind(scan2)) && bind(scan1).Only(Engine.Split),"independent screens: unplug removes left state");
+        Engine.Decode(new string[0]);
+    }
+
+    static void CheckWindowStates()
+    {
+        var rules=Engine.Rules;
+        Assert(Engine.Decode(new string[0])==0 && rules.Enabled && Engine.AutoAcrylic &&
+            rules.Resolve(Scene.Visible,Scene.Start)==Scene.Desktop &&
+            rules.Resolve(Scene.Maximized,Scene.Search)==Scene.Maximized && rules.Overrides[1]==1,"clear desktop and acrylic maximum");
+        Assert(Engine.ColorValue(1)==0 && Accent.ForStyle(1).Color==0x01000000,"no blue tint in automatic mode");
+        rules.Overrides[0]=2;
+        rules.Overrides[2]=0;
+        rules.Overrides[3]=Engine.Picture;
+        rules.Overrides[4]=Engine.Split;
+        foreach(Scene shell in new[]{Scene.Start,Scene.Search,Scene.TaskView})
+        {
+            Assert(rules.Resolve(Scene.Maximized,shell)==shell && rules.Resolve(Scene.Maximized,Scene.Desktop)==Scene.Maximized,
+                "overlay and restore "+shell);
+        }
+        rules.Overrides[1]=-1;
+        Assert(rules.Resolve(Scene.Maximized,Scene.Desktop)==Scene.Visible,"fall through to visible");
+        Engine.AutoAcrylic=false;
+        var saved=Engine.Encode(0,true);
+        Engine.Decode(new[]{"55","60","2"});
+        Assert(!rules.Enabled && Engine.AutoAcrylic && rules.Resolve(Scene.Maximized,Scene.Start)==Scene.Desktop,"legacy global mode");
+        var legacy=new string[27];
+        Array.Copy(saved,legacy,legacy.Length);
+        legacy[13]="123456";
+        Assert(Engine.Decode(legacy)==0 && !Engine.AutoAcrylic && Engine.Tint==0x123456,"legacy custom acrylic tint");
+        legacy[13]=Engine.DefaultTint.ToString("X6");
+        legacy[1]="35";
+        Engine.Decode(legacy);
+        Assert(!Engine.AutoAcrylic && Engine.BarTransparency==35,"legacy custom acrylic transparency");
+        Engine.AutoAcrylic=true;
+        Engine.Decode(Engine.Encode(0,true));
+        Assert(Engine.AutoAcrylic && Engine.BarTransparency==35,"explicit automatic acrylic overrides saved slider");
+        var truncated=new string[29];
+        Array.Copy(saved,truncated,truncated.Length);
+        Engine.Decode(truncated);
+        Assert(!rules.NeedsObserver,"truncated settings do not activate default overrides");
+        Assert(Engine.Decode(saved)==0 && rules.Enabled && !Engine.AutoAcrylic &&
+            string.Join(",",rules.Overrides)=="2,-1,0,5,3","independent scene settings roundtrip");
+        saved[29]="invalid,6,-2,4";
+        Engine.Decode(saved);
+        Assert(string.Join(",",rules.Overrides)=="-1,-1,-1,4,-1","invalid or truncated rules");
+        saved[29]="-1,-1,-1,-1,-1";
+        Engine.Decode(saved);
+        Assert(!rules.NeedsObserver && rules.Resolve(Scene.Maximized,Scene.TaskView)==Scene.Desktop,
+            "all inherited styles stop observation");
+        Assert(WindowStates.ShellScene("Windows.UI.Core.CoreWindow","StartMenuExperienceHost.exe")==Scene.Start &&
+            WindowStates.ShellScene("Windows.UI.Core.CoreWindow","SearchHost.exe")==Scene.Search &&
+            WindowStates.ShellScene("XamlExplorerHostIslandWindow","explorer.exe")==Scene.TaskView &&
+            WindowStates.ShellScene("CabinetWClass","explorer.exe")==Scene.Desktop,"shell surfaces and file manager");
+        Assert(!WindowStates.AppWindow("Progman",0,false) && !WindowStates.AppWindow("Shell_SecondaryTrayWnd",0,false) &&
+            !WindowStates.AppWindow("Tooltip",0x80,false) && !WindowStates.AppWindow("popup",0,true) &&
+            WindowStates.AppWindow("CabinetWClass",0,false),"exclude auxiliary windows");
+    }
+
+    static void CheckHomeEditor(System.Windows.Controls.Grid panel,string language)
+    {
+        var rules=Engine.Rules;
+        bool wasEnabled=rules.Enabled;
+        var old=(int[])rules.Overrides.Clone();
+        rules.Load(new string[0]);
+        int writes=0;
+        var editor=new StateSettings(panel,0,delegate(bool modified){if(modified) writes++;});
+        var enabled=(System.Windows.Controls.CheckBox)panel.FindName("EnableStates");
+        var selector=(System.Windows.Controls.ComboBox)panel.FindName("EditScene");
+        var inherit=(System.Windows.Controls.RadioButton)panel.FindName("InheritStyle");
+        var dark=(System.Windows.Controls.RadioButton)panel.FindName("Style2");
+        var acrylic=(System.Windows.Controls.RadioButton)panel.FindName("Style1");
+        editor.SelectInitial(Scene.Maximized);
+        panel.Measure(new Size(464,716));
+        panel.Arrange(new Rect(0,0,464,716));
+        panel.UpdateLayout();
+        var icon=inherit.Tag as System.Windows.Controls.Canvas;
+        bool valid=icon!=null && !icon.IsHitTestVisible && icon.ActualWidth==72 && icon.ActualHeight==20 &&
+            icon.TranslatePoint(new Point(0,icon.ActualHeight),inherit).Y+inherit.FontSize<=inherit.ActualHeight &&
+            panel.FindName("StatesPage")==null && enabled.IsChecked==true && selector.Items.Count==6 &&
+            selector.ActualWidth>160 && enabled.ActualWidth>0 &&
+            enabled.TranslatePoint(new Point(enabled.ActualWidth,0),panel).X<selector.TranslatePoint(new Point(),panel).X &&
+            editor.Editing==Scene.Maximized && acrylic.IsChecked==true && inherit.IsChecked==false;
+        for(int i=0;i<6;i++)
+        {
+            selector.SelectedIndex=i;
+            var item=(System.Windows.Controls.ComboBoxItem)selector.Items[i];
+            valid&=editor.Editing==(Scene)i && !string.IsNullOrEmpty((string)item.Content) &&
+                (string)item.Tag==Locale.Text(i==0?"Clear":i==2?"Acrylic":"Inherit") &&
+                inherit.Visibility==(i==0?Visibility.Collapsed:Visibility.Visible);
+        }
+        Assert(valid && writes==0,"home editor layout and browse without saving "+language);
+        selector.SelectedIndex=(int)Scene.Start;
+        dark.IsChecked=true;
+        bool isolated=editor.EditStyle==2 && rules.Overrides[2]==2 && rules.Overrides[1]==1 &&
+            editor.DesktopStyle==0 && inherit.IsChecked==false && writes==1;
+        editor.SetRule(Scene.Maximized,Engine.Picture);
+        isolated&=editor.Editing==Scene.Start && dark.IsChecked==true && rules.Overrides[1]==Engine.Picture;
+        var saved=Engine.Encode(editor.DesktopStyle,true);
+        isolated&=saved[2]=="0" && saved[29]=="-1,5,2,-1,-1" &&
+            (string)((System.Windows.Controls.ComboBoxItem)selector.Items[2]).Tag==Locale.Text("Picture") &&
+            (string)((System.Windows.Controls.ComboBoxItem)selector.Items[3]).Tag==Locale.Text("Dark");
+        inherit.IsChecked=true;
+        isolated&=rules.Overrides[2]==-1 && dark.IsChecked==false && editor.EditStyle==-1;
+        enabled.IsChecked=false;
+        enabled.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        isolated&=editor.Editing==Scene.Desktop && selector.Visibility==Visibility.Collapsed &&
+            inherit.Visibility==Visibility.Collapsed && !rules.Enabled;
+        acrylic.IsChecked=true;
+        enabled.IsChecked=true;
+        enabled.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert(isolated && writes==6 && rules.Enabled && editor.DesktopStyle==1 && editor.Editing==Scene.Start &&
+            rules.Overrides[1]==Engine.Picture && inherit.IsChecked==true && selector.Visibility==Visibility.Visible,
+            "home editor independent rules, inheritance and global toggle "+language);
+        rules.Enabled=wasEnabled;
+        old.CopyTo(rules.Overrides,0);
+    }
+
     static void CheckLanguages()
     {
         var app=new Application();
@@ -802,6 +1016,7 @@ class Tests
                 "consent and removal "+Locale.Codes[index]+" height="+panel.DesiredSize.Height);
             offer.Visibility=Visibility.Collapsed;
             preview.Visibility=Visibility.Visible;
+            CheckHomeEditor(panel,Locale.Codes[index]);
             ((FrameworkElement)panel.FindName("HomePage")).Visibility=Visibility.Collapsed;
             ((FrameworkElement)panel.FindName("ConsolePage")).Visibility=Visibility.Visible;
             ((FrameworkElement)panel.FindName("Themes")).Visibility=Visibility.Visible;
@@ -1090,6 +1305,7 @@ class Tests
         Engine.PictureScale=35;
         Engine.PicturePosition=91;
         Engine.Tint=0xEB6B26;
+        Engine.AutoAcrylic=false;
         Engine.SplitGlass=Engine.Notices=true;
         Engine.Unlocked=3;
         Engine.Theme=1;
@@ -1426,6 +1642,7 @@ class Tests
         Engine.Logging=false;
         Engine.KeepDays=30;
         Engine.DarkTint=0x113355;
+        Engine.AutoAcrylic=false;
         Engine.LetterMode=1;
         Engine.PictureGlass=Engine.ClearGlass=true;
         var lines=Engine.Encode(2,true);
@@ -1653,7 +1870,7 @@ class Tests
         Assert(Engine.NativePreferred,"no previous renderer setting prefers native");
         Engine.NativePreferred=true;
         var settings=Engine.Encode(1,false);
-        Assert(settings.Length==27 && Engine.Decode(settings)==1 && Engine.NativePreferred && !Engine.RestartOnCrash &&
+        Assert(settings.Length==30 && Engine.Decode(settings)==1 && Engine.NativePreferred && !Engine.RestartOnCrash &&
             Engine.MediaPath=="saved.gif" && Engine.BarTransparency==76 && !Engine.Notifications,"renderer preference round trip");
         settings[9]="0";
         Engine.Decode(settings);
@@ -1667,6 +1884,8 @@ class Tests
         var native=new NativeTaskbar(api);
         var client=(IntPtr)7;
         Assert(native.Apply(client,0,67)==NativeResult.Active && native.Count==2 && api.Connects==0,"two existing XAML sources");
+        Assert(native.Apply(client,1,67,true)==NativeResult.Active && api.Current[(IntPtr)1]==0xff02 &&
+            api.Current[(IntPtr)2]==0xff02,"automatic acrylic on both screens");
         Assert(native.Apply(client,1,67)==NativeResult.Active && api.Current[(IntPtr)1]==(2|(33<<8)) &&
             api.Current[(IntPtr)2]==(2|(33<<8)),"same tint on both screens");
         api.RejectSecond=true;
@@ -2055,6 +2274,8 @@ class Tests
             return 1;
         }
 #endif
+        CheckIndependentDisplays();
+        CheckWindowStates();
         Assert(Engine.Decode(new[]{"81","63","1","0"})==1 && !Engine.RestartOnCrash &&
             Engine.PanelTransparency==81 && Engine.BarTransparency==63,"disable restart without changing acrylic");
         Assert(Engine.Decode(new[]{"81","63","3"})==3 && Engine.RestartOnCrash,"legacy profile keeps restart enabled");
@@ -2074,6 +2295,7 @@ class Tests
         Assert(Marshal.SizeOf(typeof(Accent))==16,"accent size");
         Assert(Accent.ForStyle(0).Mode==2 && Engine.ColorValue(0)==0,"clear");
         Assert(Accent.ForStyle(2).Mode==1 && Engine.ColorValue(2)==0xFF3D2818,"dark blue");
+        Engine.AutoAcrylic=false;
         Assert(Accent.ForStyle(1).Mode==4 && Engine.ColorValue(1)==0x664D3521,"acrylic");
         Engine.BarTransparency=0;
         Assert(Engine.ColorValue(1)==0xFF4D3521,"solid tint");

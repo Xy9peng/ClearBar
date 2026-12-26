@@ -4,6 +4,17 @@
 # 2026/12/24 10:08:00  Xy9peng  统一六种模式、控制台、反馈和许可提示的十二种语言。
 # 2026/12/24 09:21:44  Xy9peng  登录设置失败时区分已确认的自启状态和无法核实的状态。
 # 2026/12/23 17:55:28  Xy9peng  桌面界面词条。列顺序对应 Locale.Codes。
+States|按状态切换|依狀態切換|按狀態切換|按狀態切換|Dynamic styles|Dynamic styles|状態別スタイル|상태별 스타일|Стили по состоянию|Dynamische Stile|Kiểu theo trạng thái|Style dynamiczne
+GlobalStyle|全局样式|全域樣式|全域樣式|全域樣式|Global style|Global style|共通スタイル|공통 스타일|Общий стиль|Globaler Stil|Kiểu chung|Styl ogólny
+OnDesktop|在桌面时|在桌面時|在桌面時|喺桌面時|Desktop|Desktop|デスクトップ|바탕 화면|Рабочий стол|Desktop|Màn hình nền|Pulpit
+WithWindow|有可见窗口时|有可見視窗時|有可見視窗時|有視窗時|Visible window|Visible window|ウィンドウ表示中|창이 보일 때|Видимое окно|Sichtbares Fenster|Có cửa sổ|Widoczne okno
+Maximized|窗口最大化时|視窗最大化時|視窗最大化時|視窗最大化時|Maximized window|Maximised window|最大化時|창 최대화|Окно развёрнуто|Maximiertes Fenster|Cửa sổ phóng to|Okno zmaksymalizowane
+StartOpen|打开开始菜单时|開啟開始功能表時|開啟開始功能表時|打開開始選單時|Start menu|Start menu|スタートメニュー|시작 메뉴|Меню «Пуск»|Startmenü|Menu Bắt đầu|Menu Start
+SearchOpen|打开搜索时|開啟搜尋時|開啟搜尋時|開啟搜尋時|Search|Search|検索|검색|Поиск|Suche|Tìm kiếm|Wyszukiwanie
+TaskView|打开任务视图时|開啟工作檢視時|開啟工作檢視時|開啟工作檢視時|Task View|Task View|タスクビュー|작업 보기|Представление задач|Taskansicht|Chế độ xem tác vụ|Widok zadań
+Inherit|沿用原样式|沿用原樣式|沿用原樣式|沿用原樣式|Inherit|Inherit|引き継ぐ|기존 스타일|Наследовать|Übernehmen|Kế thừa|Dziedzicz
+AutoGlass|自动模糊背景（无着色）|自動模糊背景（不著色）|自動模糊背景（無色）|自動模糊背景（無色）|Blur background without tint|Blur background without tint|色を付けずに背景をぼかす|색상 없이 배경 흐리기|Размытие без оттенка|Hintergrund ohne Tönung weichzeichnen|Làm mờ nền không pha màu|Rozmycie tła bez zabarwienia
+StateHint|先选状态，再点下方样式。选「沿用原样式」可跳过这条规则。各屏独立切换。|先選狀態再選樣式。「沿用原樣式」會略過該規則。各螢幕獨立切換。|先選狀態再選樣式。「沿用原樣式」會略過該規則。各螢幕獨立切換。|先揀狀態再揀樣式。「沿用原樣式」會跳過呢條規則。各螢幕獨立切換。|Pick a state, then a style. Inherit skips that rule. Displays switch independently.|Pick a state, then a style. Inherit skips that rule. Displays switch independently.|状態を選び、スタイルを選択します。「引き継ぐ」でルールをスキップします。画面ごとに切り替わります。|상태를 고른 후 스타일을 선택하세요. 기존 스타일은 규칙을 건너뜁니다. 화면마다 독립적으로 전환됩니다.|Выберите состояние, затем стиль. «Наследовать» пропускает правило. Экраны переключаются независимо.|Zustand und dann Stil wählen. „Übernehmen“ überspringt die Regel. Jeder Bildschirm wechselt unabhängig.|Chọn trạng thái rồi chọn kiểu. Kế thừa bỏ qua quy tắc. Các màn hình chuyển độc lập.|Wybierz stan, a potem styl. Dziedziczenie pomija regułę. Ekrany przełączają się niezależnie.
 Name|简体中文|繁體中文（台灣）|繁體中文（香港）|粵語|English (US)|English (UK)|日本語|한국어|Русский|Deutsch|Tiếng Việt|Polski
 Clear|全透明|全透明|全透明|全透明|Clear|Clear|透明|투명|Прозрачная|Transparent|Trong suốt|Przezroczysty
 Acrylic|亚克力|壓克力|磨砂|磨砂|Acrylic|Acrylic|アクリル|아크릴|Акрил|Acryl|Acrylic|Akryl

@@ -10,7 +10,7 @@
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 namespace clearbar {
-constexpr wchar_t channel[] = L"ClearBar.TaskbarBrush.v3";
+constexpr wchar_t channel[] = L"ClearBar.TaskbarBrush.v4";
 constexpr UINT request = WM_APP + 0x357;
 constexpr LRESULT accepted = 0x4342;
 constexpr LRESULT busy = 0x4343;
@@ -70,7 +70,8 @@ struct Endpoint {
         // 位 0..7 为材质，8..15 为强度，16..17 为文字选择。拒绝未知值。
         unsigned opacity = static_cast<unsigned>((value >> 8) & 255);
         unsigned letters = static_cast<unsigned>((value >> 16) & 3);
-        if (style < 1 || style > 4 || value < 0 || value > 0x2ffff || opacity > 100 ||
+        if (style < 1 || style > 4 || value < 0 || value > 0x2ffff ||
+            (opacity > 100 && !(style == 2 && opacity == automaticAcrylic)) ||
             (style == 4 && (letters == 0 || opacity != 0)) || !valid() ||
             !GetWindowThreadProcessId(client, &pid) || pid == GetCurrentProcessId()) return 0;
         if (!controller && !SetTimer(receiver, watchdog, 500, nullptr)) return 0;

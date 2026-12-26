@@ -315,8 +315,8 @@ namespace ClearBar
             return native;
         }
 
-        /// <summary>在线程池读取各屏物理边界。refresh 强制重查按钮。返回窗口到布局的映射，值为空时不裁剪。只更新内存缓存。</summary>
-        internal Dictionary<IntPtr,Layout> Scan(bool refresh)
+        /// <summary>在线程池读取分段所需的物理边界。refresh 强制重查按钮，styles 为空时检查全部任务栏。</summary>
+        internal Dictionary<IntPtr,Layout> Scan(bool refresh,BarStyles styles=null)
         {
             var result=new Dictionary<IntPtr,Layout>();
             IntPtr previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
@@ -330,6 +330,8 @@ namespace ClearBar
                 request.Add(AutomationElement.ClassNameProperty);
                 request.Add(AutomationElement.BoundingRectangleProperty);
                 var windows=probe.Read();
+                // 在读取按钮树前过滤，避免用其他屏的窗口变化触发不必要的界面自动化查询。
+                if(styles!=null) windows.RemoveAll(bar=>styles.For(bar)!=Engine.Split);
                 foreach(IntPtr previousWindow in new List<IntPtr>(cache.Keys))
                 {
                     if(refresh || !windows.Contains(previousWindow))

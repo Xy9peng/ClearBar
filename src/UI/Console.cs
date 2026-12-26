@@ -256,7 +256,7 @@ namespace ClearBar
         void RefreshReport()
         {
             if(!Engine.Logging) includeLog.IsChecked=false;
-            report=Diagnostics.Snapshot(style,diagnosticRoute,native.LastError,includeLog.IsChecked==true,out diagnosticFile);
+            report=Diagnostics.Snapshot(appliedStyle,diagnosticRoute,native.LastError,includeLog.IsChecked==true,out diagnosticFile);
             var preview=(TextBox)((Grid)Content).FindName("Report");
             preview.Text=diagnosticFile.Length==0?report:report+"\n\n── ClearBar-Diagnostics.txt ──\n"+diagnosticFile;
             preview.ScrollToHome();
@@ -341,6 +341,59 @@ namespace ClearBar
             ((Button)panel.FindName("SkipCount")).Click+=choose;
         }
 
+        WindowStates windowStates;
+        BarStyles barStyles=new BarStyles(0);
+        readonly Probe sceneProbe=new Probe();
+        StateSettings stateSettings;
+        Scene activeScene;
+
+        void SetupStates(Grid panel)
+        {
+            windowStates=new WindowStates(delegate{Try(delegate{UpdateScene();});});
+            // 面板移屏只更新实际生效的状态，保留下拉框的编辑目标。
+            LocationChanged+=delegate{windowStates.Schedule();};
+            stateSettings=new StateSettings(panel,editStyle,delegate(bool modified)
+            {
+                Try(delegate
+                {
+                    ShowEditor(stateSettings.EditStyle);
+                    if(!modified) return;
+                    windowStates.Watch(Engine.Rules.NeedsObserver);
+                    QueueSave();
+                    UpdateScene();
+                });
+            });
+            var automatic=(CheckBox)panel.FindName("AutoGlass");
+            automatic.IsChecked=Engine.AutoAcrylic;
+            automatic.Click+=delegate
+            {
+                Engine.AutoAcrylic=automatic.IsChecked==true;
+                generation++;
+                DelaySave();
+                Try(Check);
+            };
+        }
+
+        // 返回本次是否已切换并请求渲染。相同样式跨状态时只更新界面。
+        bool UpdateScene()
+        {
+            if(quitting) return false;
+            var scenes=windowStates.Read(Engine.Rules);
+            activeScene=scenes.Resolve(WindowStates.DisplayFor(Controller),Engine.Rules);
+            int desktopStyle=stateSettings.DesktopStyle;
+            var nextBars=Engine.Rules.NeedsObserver?
+                scenes.Bind(Engine.Rules,desktopStyle,sceneProbe.Read(),WindowStates.DisplayFor):new BarStyles(desktopStyle);
+            bool changed=!nextBars.SameAs(barStyles);
+            barStyles=nextBars;
+            int next=stateSettings.ModeFor(activeScene);
+            if(!changed && next==appliedStyle) return false;
+            appliedStyle=next;
+            generation++;
+            refreshLayout=true;
+            Check();
+            return true;
+        }
+
         int page;
         FrameworkElement[] pages;
         Button navigate;
@@ -356,6 +409,7 @@ namespace ClearBar
             }
             navigate=(Button)panel.FindName("Navigate");
             navigate.Click+=delegate{Navigate(page==1?0:1);};
+            SetupStates(panel);
             ((Button)panel.FindName("About")).Click+=delegate{Navigate(2);};
             ((Button)panel.FindName("Feedback")).Click+=delegate{Navigate(3);};
             SetupParticipation(panel);
@@ -388,9 +442,9 @@ namespace ClearBar
             ends.SelectionChanged+=delegate
             {
                 Engine.SplitGlass=ends.SelectedIndex==1;
-                if(style==Engine.Split){Try(delegate{Choose(style);});}
+                if(editStyle==Engine.Split){generation++;refreshLayout=true;DelaySave();Try(Check);}
             };
-            ((Button)panel.FindName("ResetTint")).Click+=delegate{Tint(style==2?Engine.DefaultDark:Engine.DefaultTint);};
+            ((Button)panel.FindName("ResetTint")).Click+=delegate{Tint(editStyle==2?Engine.DefaultDark:Engine.DefaultTint);};
             SetupReports(panel);
             SetupAppearance(panel);
             SetupScenes(panel);
@@ -423,9 +477,9 @@ namespace ClearBar
         /// <summary>将 RGB 色值 value 同步到预览、已创建的每屏画刷和偏好，重检渲染路径，无返回值。</summary>
         void Tint(uint value)
         {
-            if(style==2){Engine.DarkTint=value;}
+            if(editStyle==2){Engine.DarkTint=value;}
             else{Engine.Tint=value;}
-            gaps.SetColor(Engine.ColorValue(Engine.Material(style)));
+            gaps.RefreshColors();
             DelaySave();
             Try(Check);
         }

@@ -16,6 +16,8 @@
 #include <windows.ui.xaml.hosting.desktopwindowxamlsource.h>
 
 namespace clearbar {
+// 0..100 为手动着色强度，255 仅表示无色的原生背景亚克力。
+inline constexpr unsigned automaticAcrylic = 255;
 namespace xaml = winrt::Windows::UI::Xaml;
 namespace media = xaml::Media;
 namespace anim = media::Animation;
@@ -161,6 +163,7 @@ class Brushes {
     media::Brush surface{nullptr}, edge{nullptr};
     anim::Storyboard group{nullptr};
     unsigned mode = 0;
+    bool automatic = false;
 
     static bool available(RectShape const& shape) {
         return shape.Fill() && shape.Fill() == shape.GetAnimationBaseValue(xaml::Shapes::Shape::FillProperty());
@@ -209,11 +212,12 @@ public:
     }
     bool apply(Source const& source, unsigned style, unsigned opacity) noexcept {
         try {
-            if (!source || style < 1 || style > 3 || opacity > 100) return false;
+            bool backdrop = style == 2 && opacity == automaticAcrylic;
+            if (!source || style < 1 || style > 3 || (opacity > 100 && !backdrop)) return false;
             auto root = source.Content();
             if (!root || !root.XamlRoot()) return false;
-            if (mode == style && applied() && fill.XamlRoot() == root.XamlRoot()) {
-                if (style == 2) {
+            if (mode == style && automatic == backdrop && applied() && fill.XamlRoot() == root.XamlRoot()) {
+                if (style == 2 && !backdrop) {
                     auto acrylic = surface.as<media::AcrylicBrush>();
                     double strength = opacity / 100.0;
                     if (acrylic.TintOpacity() != strength) acrylic.TintOpacity(strength);
@@ -233,9 +237,13 @@ public:
             if (style == 2) {
                 media::AcrylicBrush brush;
                 brush.BackgroundSource(media::AcrylicBackgroundSource::Backdrop);
-                brush.TintColor(Color{255,33,53,77});
-                brush.TintOpacity(opacity / 100.0);
-                brush.FallbackColor(Color{255,24,40,61});
+                if (backdrop) {
+                    brush.TintColor(Color{});
+                } else {
+                    brush.TintColor(Color{255,33,53,77});
+                    brush.TintOpacity(opacity / 100.0);
+                    brush.FallbackColor(Color{255,24,40,61});
+                }
                 surface = brush;
             } else {
                 surface = media::SolidColorBrush(style == 1 ? Color{} : Color{255,24,40,61});
@@ -250,6 +258,7 @@ public:
             group.SkipToFill();
             if (applied()) {
                 mode = style;
+                automatic = backdrop;
                 return true;
             }
         } catch (...) {}

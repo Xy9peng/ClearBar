@@ -27,6 +27,8 @@ namespace ClearBar
         internal static int PicturePosition=50,PictureScale=100;
         internal const uint DefaultTint=0x21354D;
         internal static uint Tint=DefaultTint;
+        internal static bool AutoAcrylic=true;
+        internal static readonly StyleRules Rules=new StyleRules();
         internal static bool SplitGlass,Notices;
         internal static readonly int[] Intervals={10,30,120,360,1440};
         internal static int ReleaseMinutes=360;
@@ -45,7 +47,8 @@ namespace ClearBar
             return SeasonChoice/10==year && SeasonChoice%10<=2?SeasonChoice%10:2;
         }
         internal static bool PictureSelected;
-        internal static string CurrentPath { get {return PictureSelected?PicturePath:MediaPath;} }
+        internal static string MediaFile(int mode){return mode==Picture?PicturePath:MediaPath;}
+        internal static string CurrentPath { get {return MediaFile(PictureSelected?Picture:Motion);} }
         internal static int CurrentScale { get {return PictureSelected?PictureScale:Scale;} }
         internal static int CurrentPosition { get {return PictureSelected?PicturePosition:Position;} }
 
@@ -124,6 +127,7 @@ namespace ClearBar
             int days=Percent(lines,26,1,7);
             KeepDays=Array.IndexOf(Retention,days)<0?7:days;
             PictureSelected=false;
+            Rules.Load(lines);
             PanelTransparency=55;
             BarTransparency=60;
             if(lines.Length>=2 && int.TryParse(lines[0],out panel) && int.TryParse(lines[1],out bar)
@@ -132,6 +136,8 @@ namespace ClearBar
                 PanelTransparency=panel;
                 BarTransparency=bar;
             }
+            // 升级时保留旧版手动调过的颜色和透明度。新版以显式选择为准。
+            AutoAcrylic=lines.Length>27?lines[27]!="0":Tint==DefaultTint && BarTransparency==60;
             if(lines.Length>=3 && int.TryParse(lines[2],out style) && style>=0 && style<Modes.Length)
             {
                 PictureSelected=style==Picture;
@@ -160,7 +166,8 @@ namespace ClearBar
                 NativePreferred?"1":"0",PicturePath,PicturePosition.ToString(),PictureScale.ToString(),Tint.ToString("X6"),
                 SplitGlass?"1":"0",Notices?"1":"0",Unlocked.ToString(),Theme.ToString(),ReleaseMinutes.ToString(),SeasonChoice.ToString(),
                 DarkTint.ToString("X6"),MotionGlass?"1":"0",PictureGlass?"1":"0",LetterMode.ToString(),
-                ClearGlass?"1":"0",Logging?"1":"0",KeepDays.ToString()};
+                ClearGlass?"1":"0",Logging?"1":"0",KeepDays.ToString(),AutoAcrylic?"1":"0",
+                Rules.Enabled?"1":"0",string.Join(",",Rules.Overrides)};
         }
 
         /// <summary>在澄栏目录内原子写入 path 的各行 lines。写入失败清理本次临时文件，无返回值。</summary>
@@ -202,6 +209,7 @@ namespace ClearBar
             {
                 return 0xff000000|((DarkTint&255)<<16)|(DarkTint&0xff00)|(DarkTint>>16);
             }
+            if(AutoAcrylic){return 0;}
             uint alpha=(uint)((255*(100-BarTransparency)+50)/100);
             return (alpha<<24)|((Tint&255)<<16)|(Tint&0xff00)|(Tint>>16);
         }

@@ -16,7 +16,9 @@ namespace ClearBar
         /// <summary>由 style 生成对应的窗口属性，返回透明、亚克力或纯色策略，无副作用。</summary>
         internal static Accent ForStyle(int style)
         {
-            return new Accent{Mode=style==0?2:style==1?4:1,Flags=2,Color=Engine.ColorValue(style)};
+            // 旧版窗口合成路径要求亚克力的 alpha 非零，取最小值。
+            return new Accent{Mode=style==0?2:style==1?4:1,Flags=2,
+                Color=style==1 && Engine.AutoAcrylic?0x01000000u:Engine.ColorValue(style)};
         }
     }
 
@@ -38,6 +40,11 @@ namespace ClearBar
 
         /// <summary>向系统任务栏请求 style。返回可读回新值的窗口数，total 返回总数，xaml 返回独立背景窗口数。</summary>
         internal int Apply(int style,out int total,out int xaml)
+        {
+            return Apply(new BarStyles(style),out total,out xaml);
+        }
+
+        internal int Apply(BarStyles styles,out int total,out int xaml)
         {
             List<IntPtr> windows=probe.Read();
             total=windows.Count;
@@ -69,7 +76,7 @@ namespace ClearBar
                 {
                     saved=new Snapshot{Owner=owner,Original=current};
                 }
-                Accent requested=Accent.ForStyle(style);
+                Accent requested=Accent.ForStyle(Engine.Material(styles.For(window)));
                 if(!requested.Equals(current))
                 {
                     if(probe.Owner(window)!=owner || !probe.Access(window,ref requested,true))

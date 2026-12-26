@@ -56,7 +56,7 @@ static class Fixture
                         if(!renamed.Wait(2000) || renamed.Result!="renamed" || probe.Content(bar)!=IntPtr.Zero ||
                             !transport.HasBridge(bar) || transport.Receiver(bar)!=receiver) return 19;
                         Console.WriteLine("OK matching XAML receiver survives changed bridge title");
-                        foreach(int command in new[]{1,2|(25<<8),2|(75<<8),3,0,1})
+                        foreach(int command in new[]{1,2|(25<<8),0xff02,2|(75<<8),3,0,1})
                         {
                             uint timeout=transport.ReplyTimeout(command,transport.Shell);
                             if(timeout!=(command==(2|(25<<8))?350u:100u)) return 16;

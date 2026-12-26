@@ -43,7 +43,7 @@ namespace ClearBar
         }
 
         /// <summary>按 split 中仍生效的分段准备各屏首帧。返回后台取帧任务，整条模式已运行时返回空。只在界面线程操作窗口。</summary>
-        internal Task<bool[]> Prepare(IReadOnlyDictionary<IntPtr,Segments.Layout> split)
+        internal Task<bool[]> Prepare(IReadOnlyDictionary<IntPtr,Segments.Layout> split,BarStyles styles)
         {
             var previous=BarImage.SetThreadDpiAwarenessContext(new IntPtr(-4));
             if(previous==IntPtr.Zero)
@@ -53,6 +53,7 @@ namespace ClearBar
             try
             {
                 var current=probe.Read();
+                current.RemoveAll(styles.SystemSplit);
                 if(current.Count==0)
                 {
                     throw new InvalidOperationException("等待系统任务栏就绪。");
@@ -107,8 +108,8 @@ namespace ClearBar
             }
         }
 
-        /// <summary>在两屏有效首帧就绪后提交前景和 style 指定的 gaps 材质。返回成功状态，失败由调用方统一还原。</summary>
-        internal bool Apply(GapMaterial gaps,int style)
+        /// <summary>各屏有效首帧就绪后提交前景和对应的材质。失败由调用方统一还原。</summary>
+        internal bool Apply(TaskbarMaterials gaps,BarStyles styles)
         {
             var previous=BarImage.SetThreadDpiAwarenessContext(new IntPtr(-4));
             if(previous==IntPtr.Zero)
@@ -119,7 +120,7 @@ namespace ClearBar
             {
                 if(refresh.IsEnabled)
                 {
-                    return gaps.Update(areas,style);
+                    return gaps.Update(areas,styles);
                 }
                 foreach(var bar in bars.Values)
                 {
@@ -128,7 +129,7 @@ namespace ClearBar
                         return false;
                     }
                 }
-                if(bars.Count==0 || !gaps.Update(areas,style) || !guard.Start(areas))
+                if(bars.Count==0 || !gaps.Update(areas,styles) || !guard.Start(areas))
                 {
                     return false;
                 }

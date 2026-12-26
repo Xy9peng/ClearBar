@@ -128,7 +128,7 @@ namespace ClearBar
             palette.Visibility=open?Visibility.Visible:Visibility.Collapsed;
             face.IsEnabled=!open;
             if(!open){Focus();return;}
-            darkPicker=style==2;
+            darkPicker=editStyle==2;
             ((TextBlock)((Grid)Content).FindName("PickerTitle")).Text=Locale.Text(darkPicker?"DarkColor":"Color");
             SelectColor(darkPicker?Engine.DarkTint:Engine.Tint,true);
             EnterPage(palette,1);
@@ -147,7 +147,7 @@ namespace ClearBar
             ((Button)panel.FindName("AcceptTint")).Click+=delegate
             {
                 OpenPalette(false);
-                if(darkPicker==(style==2)){Tint(chosen);}
+                if(darkPicker==(editStyle==2)){Tint(chosen);}
             };
             PreviewKeyDown+=delegate(object sender,KeyEventArgs args)
             {
@@ -333,8 +333,8 @@ namespace ClearBar
             var mediaBase=(ComboBox)panel.FindName("MediaBase");
             mediaBase.SelectionChanged+=delegate
             {
-                if(syncingBase || mediaBase.SelectedIndex<0 || !Engine.IsMedia(style)){return;}
-                if(style==Engine.Picture){Engine.PictureGlass=mediaBase.SelectedIndex==1;}
+                if(syncingBase || mediaBase.SelectedIndex<0 || !Engine.IsMedia(editStyle)){return;}
+                if(editStyle==Engine.Picture){Engine.PictureGlass=mediaBase.SelectedIndex==1;}
                 else{Engine.MotionGlass=mediaBase.SelectedIndex==1;}
                 DelaySave();
                 Try(Check);
