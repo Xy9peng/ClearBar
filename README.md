@@ -100,22 +100,6 @@
 
 ![任务栏实录 · 图片](docs/media/picture.png)
 
-## ❤️ 特别鸣谢
-
-### 功能创意提供者
-
-<table>
-  <tr>
-    <td align="center" width="112">
-      <a href="https://github.com/EnderBull">
-        <img src="https://avatars.githubusercontent.com/u/92931682?v=4" width="64" height="64" alt="EnderBull 的头像"><br>
-        <strong>EnderBull</strong>
-      </a>
-    </td>
-    <td>感谢 EnderBull 提交 <a href="https://github.com/Xy9peng/ClearBar/pull/1">PR #1</a>，分享按显示器独立切换任务栏样式的思路。按这一方案，窗口最大化时，只有所在屏幕的任务栏切换为无着色亚克力，其他屏幕保持原样。</td>
-  </tr>
-</table>
-
 <div align="center">
 
 [公告与发布指南](docs/RELEASING.md)　·　[更新记录](https://github.com/Xy9peng/ClearBar/releases)　·　[安全策略](SECURITY.md)　·　[联系维护者](https://github.com/Xy9peng)
