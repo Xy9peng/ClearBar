@@ -78,7 +78,7 @@ namespace ClearBar
         {
             // 仅主界面铺设节日背景，控制台、更新与反馈使用透明面板，避免雪景穿过正文。
             bool home=page==0;
-            bool visible=home && IsVisible && WindowState!=WindowState.Minimized && !quitting;
+            bool visible=home && IsVisible && WindowState!=WindowState.Minimized && !quitting && !Suspended;
             background.Visibility=home?Visibility.Visible:Visibility.Collapsed;
             var panel=(Grid)Content;
             bool night=home && sky!=null;
@@ -160,6 +160,7 @@ namespace ClearBar
             preview.Children.Clear();
             ((FrameworkElement)panel.FindName("OriginalScene")).Visibility=theme==2?Visibility.Hidden:Visibility.Visible;
             ((FrameworkElement)panel.FindName("PreviewFrame")).Height=theme==2?204:142;
+            ShowUntintedPreview(panel,Engine.AutoAcrylic && (normalStyle==1 || (normalStyle==Engine.Split && Engine.SplitGlass)));
             if(theme!=0)
             {
                 sky=new NightArt(theme,false,false);
@@ -388,9 +389,12 @@ namespace ClearBar
             ends.SelectionChanged+=delegate
             {
                 Engine.SplitGlass=ends.SelectedIndex==1;
-                if(style==Engine.Split){Try(delegate{Choose(style);});}
+                generation++;
+                refreshLayout=true;
+                DelaySave();
+                if(style==Engine.Split) Try(Check);
             };
-            ((Button)panel.FindName("ResetTint")).Click+=delegate{Tint(style==2?Engine.DefaultDark:Engine.DefaultTint);};
+            ((Button)panel.FindName("ResetTint")).Click+=delegate{Tint(normalStyle==2?Engine.DefaultDark:Engine.DefaultTint);};
             SetupReports(panel);
             SetupAppearance(panel);
             SetupScenes(panel);
@@ -423,7 +427,7 @@ namespace ClearBar
         /// <summary>将 RGB 色值 value 同步到预览、已创建的每屏画刷和偏好，重检渲染路径，无返回值。</summary>
         void Tint(uint value)
         {
-            if(style==2){Engine.DarkTint=value;}
+            if(normalStyle==2){Engine.DarkTint=value;}
             else{Engine.Tint=value;}
             gaps.SetColor(Engine.ColorValue(Engine.Material(style)));
             DelaySave();

@@ -14,7 +14,7 @@ namespace ClearBar
     // No arbitrary process, path, XAML or command is accepted from settings or the command line.
     internal class NativeTransport
     {
-        const string Channel="ClearBar.TaskbarBrush.v3";
+        const string Channel="ClearBar.TaskbarBrush.v4";
         static readonly Guid Component=new Guid("c5c2988b-f365-4d8c-949d-d135a0a73753");
         static readonly IntPtr MessageOnly=new IntPtr(-3);
         readonly Probe probe=new Probe();
@@ -223,15 +223,21 @@ namespace ClearBar
             return true;
         }
 
-        internal bool Restore(IntPtr client)
+        internal bool Restore(IntPtr client,Predicate<IntPtr> keep=null)
         {
             if(!Active) return true;
+            bool restored=true;
             foreach(var bar in new List<IntPtr>(targets.Keys))
             {
                 var receiver=targets[bar];
-                if(api.Receiver(bar)!=receiver || api.Send(bar,receiver,client,0)) targets.Remove(bar);
+                if(api.Receiver(bar)==receiver)
+                {
+                    if(keep!=null && keep(bar)) continue;
+                    if(!api.Send(bar,receiver,client,0)){restored=false;continue;}
+                }
+                targets.Remove(bar);
             }
-            return !Active;
+            return restored;
         }
 
         NativeResult Fail(IntPtr client,int error,NativeStage stage,int ready,int total)
@@ -300,7 +306,8 @@ namespace ClearBar
             return NativeResult.Waiting;
         }
 
-        internal NativeResult Apply(IntPtr client,int style,int transparency)
+        internal NativeResult Apply(IntPtr client,int style,int transparency,
+            IReadOnlyDictionary<IntPtr,Segments.Layout> splitAreas=null)
         {
             bool labels=style==Engine.Split && Engine.LetterMode!=0;
             if((!Supports(style) && !labels) || transparency<0 || transparency>100 || client==IntPtr.Zero)
@@ -315,6 +322,16 @@ namespace ClearBar
             }
             if(blocked) return Restore(client)?NativeResult.Fallback:NativeResult.Restoring;
             var bars=api.Bars();
+            if(splitAreas!=null)
+            {
+                // 只处理本轮有有效布局的分段，避免反复将缺失布局的任务栏设为透明再撤销。
+                bars=bars.FindAll(delegate(IntPtr bar)
+                {
+                    Segments.Layout layout;
+                    return splitAreas.TryGetValue(bar,out layout) && layout!=null;
+                });
+                if(targets.Count>0 && !Restore(client,bars.Contains)) return NativeResult.Restoring;
+            }
             if(bars.Count==0 || shell==0)
                 return Restore(client)?NativeResult.Waiting:NativeResult.Restoring;
             var receivers=new Dictionary<IntPtr,IntPtr>();
@@ -341,7 +358,9 @@ namespace ClearBar
             }
             // 分段保留系统背景时仅请求文字；高对比度以系统可读性为准。
             int letters=System.Windows.SystemParameters.HighContrast?0:Engine.LetterMode;
-            int command=(labels?4:(style+1)|((100-transparency)<<8)) | (letters<<16);
+            // v4 仅为亚克力保留独立的无着色标记，不改变其余材质或文字位。
+            int strength=style==1 && Engine.AutoAcrylic ? 0xff : 100-transparency;
+            int command=(labels?4:(style+1)|(strength<<8)) | (letters<<16);
             bool wasActive=Active;
             foreach(var bar in bars)
             {

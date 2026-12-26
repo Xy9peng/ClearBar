@@ -148,6 +148,16 @@ int main(int argc, char** argv) {
                 if (!primary.apply(a, 2, i)) throw std::runtime_error("acrylic tint update");
             }
             verify(back.Fill() == first && first.as<media::AcrylicBrush>().TintOpacity() == 1, "101 updates reuse brush");
+            auto acrylic = first.as<media::AcrylicBrush>();
+            verify(primary.apply(a, 2, untinted) && back.Fill() == first &&
+                acrylic.BackgroundSource() == media::AcrylicBackgroundSource::Backdrop &&
+                acrylic.TintOpacity() == 0 && acrylic.TintColor() == Color{}, "untinted backdrop reuses acrylic");
+            verify(!primary.apply(a, 2, 254) && !primary.apply(a, 1, untinted) && !primary.apply(a, 3, untinted) &&
+                primary.applied() && acrylic.TintColor() == Color{}, "invalid strength leaves untinted surface intact");
+            verify(primary.apply(a, 2, 0) && acrylic.TintOpacity() == 0 && acrylic.TintColor() == Color{255,33,53,77} &&
+                primary.apply(a, 2, 25) && acrylic.TintOpacity() == 0.25, "manual zero and nonzero tint restored");
+            verify(primary.apply(a, 2, untinted) && primary.apply(a, 2, untinted) && back.Fill() == first &&
+                icon.Fill() == original && secondary.applied(), "automatic mode preserves foreground and second island");
             back.Fill(theme);
             verify(primary.restore() && primary.restore() && back.Fill() == theme && edge.Fill() == original &&
                 secondary.applied(), "restore latest theme independently");

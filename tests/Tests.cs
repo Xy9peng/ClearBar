@@ -98,12 +98,19 @@ class Tests
         var original=(Accent[])desktop.Colors.Clone();
         Assert(recovery.Apply(0,out total,out xaml)==0 && total==2 && xaml==2 && desktop.Writes==0,"XAML untouched");
         desktop.XamlCount=1;
+        Assert(recovery.Apply(Engine.Split,out total,out xaml)==0 && total==2 && xaml==1 && desktop.Writes==0,
+            "no whole-bar fallback reported as split material on a legacy monitor");
         desktop.Unreadable=true;
         Assert(recovery.Apply(0,out total,out xaml)==0 && desktop.Writes==0,"no write without snapshot");
         desktop.Unreadable=false;
         Assert(recovery.Apply(0,out total,out xaml)==1 && xaml==1 && desktop.Writes==1,"mixed desktop");
         desktop.XamlCount=0;
         Assert(recovery.Apply(0,out total,out xaml)==2 && desktop.Writes==2,"skip identical requests");
+        Engine.AutoAcrylic=true;
+        Assert(recovery.Apply(1,out total,out xaml)==2 && desktop.Colors[0].Mode==4 &&
+            desktop.Colors[0].Color==0x01000000 && desktop.Colors[0].Equals(desktop.Colors[1]),
+            "legacy accent keeps acrylic enabled with the minimum alpha");
+        Engine.AutoAcrylic=false;
         Engine.BarTransparency=5;
         recovery.Apply(1,out total,out xaml);
         Engine.BarTransparency=90;
@@ -130,6 +137,7 @@ class Tests
     /// <summary>按本机主副屏物理尺寸模拟控件位置，检查裁剪边界。无参数和返回值。</summary>
     static void CheckSegments()
     {
+        CheckSplitIsolation();
         IntPtr window;
         var previous=Segments.Decode("42 8 3072 72 974 1797",out window);
         Assert(previous!=null && window.ToInt64()==42 && previous.Owner==8 && previous.Start==974,"resume previous shape");
@@ -168,6 +176,49 @@ class Tests
         thin.Add("Taskbar.TaskListButtonAutomationPeer",new Rect(0,0,60,2));
         thin.Add("TrayNotifyWnd",new Rect(1800,0,120,2));
         Assert(!thin.FindGap(),"ignore collapsed taskbar");
+    }
+
+    // 只验证屏幕选择和过期布局拒绝，不使用真实任务栏句柄。
+    static void CheckSplitIsolation()
+    {
+        IntPtr first=(IntPtr)1,second=(IntPtr)2;
+        var a=new Segments.Layout{Owner=7,Content=(IntPtr)11,Width=1920,Height=48,Top=1032};
+        var b=new Segments.Layout{Owner=7,Content=(IntPtr)12,Width=2560,Height=72,Left=-2560,Top=1368};
+        var left=new Segments.Layout{Owner=a.Owner,Content=a.Content,Width=a.Width,Height=a.Height,
+            Left=a.Left,Top=a.Top,Start=900,End=1600};
+        var right=new Segments.Layout{Owner=b.Owner,Content=b.Content,Width=b.Width,Height=b.Height,
+            Left=b.Left,Top=b.Top,Start=1240,End=2200};
+        var scan=new Dictionary<IntPtr,Segments.Layout>{{first,left},{second,null}};
+        Func<bool> primary=()=>GapMaterial.SplitClip(scan,first,a,a.Left,a.Top)==left;
+        Func<bool> secondary=()=>GapMaterial.SplitClip(scan,second,b,b.Left,b.Top)==right;
+        Assert(primary() && !secondary(),"glass split keeps one screen when another has no gap");
+        scan.Remove(second);
+        Assert(primary() && !secondary(),"glass split keeps one screen during missing secondary scan");
+        scan[second]=right;
+        Assert(primary() && secondary(),"glass split resumes valid secondary with negative desktop origin");
+        b.Width++;
+        Assert(primary() && !secondary(),"glass split rejects stale width only on changed screen");
+        b.Width--;
+        b.Height++;
+        Assert(primary() && !secondary(),"glass split rejects stale height");
+        b.Height--;
+        b.Top++;
+        Assert(primary() && !secondary(),"glass split rejects same-size taskbar moved after scan");
+        b.Top--;
+        b.Owner++;
+        Assert(primary() && !secondary(),"glass split rejects previous Explorer");
+        b.Owner--;
+        b.Content=(IntPtr)13;
+        Assert(primary() && !secondary(),"glass split rejects replaced taskbar content");
+        b.Content=right.Content;
+        right.End=right.Start+1;
+        Assert(primary() && !secondary(),"glass split rejects collapsed gap before drawing");
+        right.End=2200;
+        scan[first]=null;
+        Assert(!primary() && secondary(),"glass split isolates a primary failure too");
+        scan[first]=left;
+        Assert(primary() && secondary() && GapMaterial.SplitClip(null,first,a,0,1032)==null,
+            "glass split recovers after rescan and ignores missing input");
     }
 
 #if NATIVE_XAML
@@ -747,6 +798,65 @@ class Tests
         Assert(!BarImage.Separate(data,1920,48,histogram,gap),"reject stale split dimensions");
     }
 
+    // 在山景底部添加已知明暗条纹。离屏核对模糊强度、分段边界、前景和关闭后的恢复。
+    static void CheckUntintedPreview()
+    {
+        System.Windows.Controls.Grid panel;
+        using(var stream=typeof(Tests).Assembly.GetManifestResourceStream("Panel.xaml"))
+            panel=(System.Windows.Controls.Grid)System.Windows.Markup.XamlReader.Load(stream);
+        var scene=(System.Windows.Controls.Canvas)panel.FindName("OriginalScene");
+        var layer=(System.Windows.Controls.Canvas)panel.FindName("UntintedPreview");
+        for(int x=0;x<420;x+=4)
+        {
+            var band=new System.Windows.Shapes.Rectangle{Width=4,Height=39,
+                Fill=x%8==0?System.Windows.Media.Brushes.Black:System.Windows.Media.Brushes.White};
+            System.Windows.Controls.Canvas.SetLeft(band,x);
+            System.Windows.Controls.Canvas.SetTop(band,103);
+            scene.Children.Add(band);
+        }
+        Func<int[]> render=delegate
+        {
+            panel.Measure(new Size(464,716));
+            panel.Arrange(new Rect(0,0,464,716));
+            panel.UpdateLayout();
+            var map=new System.Windows.Media.Imaging.RenderTargetBitmap(464,716,96,96,System.Windows.Media.PixelFormats.Pbgra32);
+            map.Render(panel);
+            Point pos=scene.TranslatePoint(new Point(),panel);
+            int[] pixels=new int[420*142];
+            map.CopyPixels(new Int32Rect((int)Math.Round(pos.X),(int)Math.Round(pos.Y),420,142),pixels,420*4,0);
+            return pixels;
+        };
+        Func<int[],int,int> contrast=delegate(int[] pixels,int x)
+        {
+            int i=109*420+x;
+            return Math.Abs((pixels[i]&255)-(pixels[i+4]&255));
+        };
+        int[] original=render();
+        WindowSettings.ShowUntintedPreview(panel,true,false);
+        if(SystemParameters.HighContrast)
+        {
+            Assert(layer.Visibility==Visibility.Collapsed,"high contrast suppresses decorative preview");
+            return;
+        }
+        int[] full=render();
+        Assert(contrast(original,42)>220 && contrast(original,202)>220 && contrast(original,362)>220 &&
+            contrast(full,42)<50 && contrast(full,202)<50 && contrast(full,362)<50 &&
+            (full[122*420+42]&255)>40 && (full[122*420+42]&255)<215,
+            "untinted preview actually softens background pixels");
+        Assert(full[76*420+108]==original[76*420+108] && full[117*420+134]==original[117*420+134] &&
+            !layer.IsHitTestVisible,"untinted preview preserves landscape outside bar and foreground icon");
+        WindowSettings.ShowUntintedPreview(panel,true,true);
+        int[] split=render();
+        Assert(contrast(split,42)<50 && contrast(split,202)>220 && contrast(split,362)<50,
+            "split acrylic preview blurs only both ends");
+        WindowSettings.ShowUntintedPreview(panel,false,false);
+        Assert(layer.CacheMode==null && layer.Children.Count==0 && layer.Clip==null &&
+            System.Linq.Enumerable.SequenceEqual(original,render()),"manual mode removes preview and restores original pixels");
+        scene.Visibility=Visibility.Hidden;
+        WindowSettings.ShowUntintedPreview(panel,true,false);
+        Assert(layer.Visibility==Visibility.Collapsed && layer.Children.Count==0,"holiday background never captured by preview");
+    }
+
     /// <summary>离线测量十二种界面，验证各词条、工具提示和常用按钮。只创建内存中的控件，无参数和返回值。</summary>
     static void CheckLanguages()
     {
@@ -772,6 +882,7 @@ class Tests
                 app.Resources["CB"+row.Key]=Locale.Text(row.Key);
             }
             var panel=(System.Windows.Controls.Grid)System.Windows.Markup.XamlReader.Parse(template);
+            CheckWindowControls(panel);
             ((FrameworkElement)panel.FindName("MediaOptions")).Visibility=Visibility.Visible;
             panel.Measure(new Size(464,double.PositiveInfinity));
             panel.Arrange(new Rect(panel.DesiredSize));
@@ -905,6 +1016,297 @@ class Tests
     }
 
     /// <summary>核对配置兼容、宽高上限、位置边界和网络通知判定。使用内存样本，不修改桌面或访问 GitHub。</summary>
+    static void CheckExitCommand()
+    {
+        // 使用独立随机名称，测试永不触碰真实澄栏实例。
+        string name=@"Local\ClearBar.Test.Exit."+Guid.NewGuid().ToString("N");
+        string running=name+".Running";
+        Func<int> send=()=>ExitCommand.Send(name,running,3000);
+        Assert(send()==ExitCommand.Success,"exit with no running instance is a silent no-op");
+        using(var show=new System.Threading.EventWaitHandle(false,System.Threading.EventResetMode.AutoReset,running))
+        {
+            Assert(send()==ExitCommand.Unavailable && !show.WaitOne(0),"legacy instance not woken by unsupported exit");
+            using(var server=new ExitCommand(name))
+            {
+                Assert(ExitCommand.Send(name,running,15)==ExitCommand.Timeout && !server.Take(()=>false),
+                    "unhandled exit request expires before later UI work");
+                foreach(int result in new[]{ExitCommand.Busy,ExitCommand.Incomplete,ExitCommand.Success})
+                {
+                    var reply=System.Threading.Tasks.Task.Run(send);
+                    bool checkedState=false,accepted=false;
+                    var clock=System.Diagnostics.Stopwatch.StartNew();
+                    while(!checkedState && !reply.IsCompleted && clock.ElapsedMilliseconds<2500)
+                    {
+                        accepted=server.Take(delegate{checkedState=true;return result==ExitCommand.Busy;});
+                        if(!checkedState) System.Threading.Thread.Sleep(2);
+                    }
+                    if(accepted)
+                    {
+                        Assert(!reply.IsCompleted && ExitCommand.Send(name,running,50)==ExitCommand.Busy,
+                            "parallel exit cannot steal the pending acknowledgement");
+                        server.Finish(result==ExitCommand.Success);
+                    }
+                    Assert(checkedState && accepted==(result!=ExitCommand.Busy) && reply.Result==result && !show.WaitOne(0),
+                        "background exit returns the actual shutdown result "+result);
+                }
+            }
+        }
+    }
+
+    // 仅使用离屏帧缓存和两个单色 GIF 帧，不创建媒体窗口，不访问用户的媒体。
+    static void CheckPausedMedia()
+    {
+        string path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,Guid.NewGuid().ToString("N")+".gif");
+        const BindingFlags flags=BindingFlags.Instance|BindingFlags.NonPublic;
+        var type=typeof(Motion);
+        try
+        {
+            // 显式设置循环和 100 ms 的帧延时，避免静态编码器省略 GIF 时间维度。
+            File.WriteAllBytes(path,new byte[]{
+                71,73,70,56,57,97,1,0,1,0,128,0,0,0,0,0,255,255,255,
+                33,255,11,78,69,84,83,67,65,80,69,50,46,48,3,1,0,0,0,
+                33,249,4,0,10,0,0,0,44,0,0,0,0,1,0,1,0,0,2,2,68,1,0,
+                33,249,4,0,10,0,0,0,44,0,0,0,0,1,0,1,0,0,2,2,76,1,0,59});
+            Engine.MediaPath=path;
+            Engine.Logging=false;
+            using(var player=new Motion(delegate{}))
+            {
+                var bitmap=new System.Windows.Media.Imaging.WriteableBitmap(1,1,96,96,System.Windows.Media.PixelFormats.Pbgra32,null);
+                type.GetField("bitmap",flags).SetValue(player,bitmap);
+                type.GetMethod("Open",flags).Invoke(player,null);
+                var timer=(System.Windows.Threading.DispatcherTimer)type.GetField("clock",flags).GetValue(player);
+                var elapsed=(System.Diagnostics.Stopwatch)type.GetField("elapsed",flags).GetValue(player);
+                var frameIndex=type.GetField("frame",flags);
+                Assert(!player.Failed && timer.IsEnabled && elapsed.IsRunning &&
+                    (int)type.GetField("frames",flags).GetValue(player)==2,"animated GIF starts with an offscreen timeline");
+                Assert(player.Suspend(true) && !timer.IsEnabled && !elapsed.IsRunning,"pausing stops GIF timer and timeline");
+                var previousFrame=frameIndex.GetValue(player);
+                var ticks=elapsed.ElapsedTicks;
+                player.DetachTargets();
+                type.GetMethod("Next",flags).Invoke(player,new object[]{null,EventArgs.Empty});
+                Assert(elapsed.ElapsedTicks==ticks && previousFrame.Equals(frameIndex.GetValue(player)) && player.Preview==bitmap,
+                    "late tick and detached targets leave paused frame intact");
+                Assert(player.Suspend(false) && timer.IsEnabled && elapsed.IsRunning && player.Preview==bitmap,
+                    "resuming preserves the decoded GIF");
+                player.Dispose();
+                Assert(!timer.IsEnabled && !elapsed.IsRunning && player.Preview==null,"stop releases GIF and timers");
+                using(var file=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.None))
+                    Assert(file.Length>0,"stop releases the media handle");
+            }
+        }
+        finally
+        {
+            Engine.Decode(new string[0]);
+            if(File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    static void CheckWindowPolicies()
+    {
+        Engine.Decode(new string[0]);
+        Assert(!Engine.WatchWindows(0) && !Engine.AutoAcrylic && Engine.MaximizedFor(0)==-1 &&
+            Engine.Fullscreen==FullscreenAction.Keep,"new and existing users opt in to window effects");
+        var old=Engine.Encode(Engine.Picture,false);
+        Array.Resize(ref old,27);
+        Assert(Engine.Decode(old)==Engine.Picture && !Engine.WatchWindows(Engine.Picture) && !Engine.AutoAcrylic &&
+            !Engine.RestartOnCrash,".11 settings keep normal mode without enabling window monitoring");
+        var legacy=Engine.Encode(Engine.Split,true);
+        Array.Resize(ref legacy,30);
+        legacy[28]="2";
+        legacy[29]="1";
+        Assert(Engine.Decode(legacy)==Engine.Split && Engine.Fullscreen==FullscreenAction.Stop,
+            "first .12 profile retains normal style and global fullscreen action");
+        for(int n=0;n<Engine.Modes.Length;n++)
+            Assert(Engine.MaximizedFor(n)==1,"previous global target initializes mode "+n);
+        Engine.SetMaximized(Engine.Motion,2);
+        Engine.SetMaximized(Engine.Split,-1);
+        var snapshot=Engine.Encode(Engine.Motion,true);
+        Engine.Decode(new string[0]);
+        Assert(snapshot[29]=="2" && Engine.Decode(snapshot)==Engine.Motion && Engine.MaximizedFor(0)==1 &&
+            Engine.MaximizedFor(Engine.Split)==-1 && Engine.MaximizedFor(Engine.Motion)==2 &&
+            Engine.MaximizedFor(Engine.Picture)==1 && Engine.Fullscreen==FullscreenAction.Stop,
+            "mode edits survive restart independently, last ordinary mode remains readable by first .12");
+        legacy[28]="-1";
+        legacy[29]="6";
+        Assert(Engine.Decode(legacy)==Engine.Split && !Engine.WatchWindows(Engine.Split),"invalid legacy policies fail closed");
+        snapshot[30]="1,9,2,garbage,-1";
+        snapshot[28]="0";
+        Engine.Decode(snapshot);
+        Assert(Engine.MaximizedFor(0)==1 && Engine.MaximizedFor(1)==-1 && Engine.MaximizedFor(2)==2 &&
+            Engine.MaximizedFor(3)==-1 && Engine.MaximizedFor(4)==-1 && Engine.MaximizedFor(5)==-1,
+            "malformed or truncated target resets only its own rule");
+        Assert(Engine.WatchWindows(0) && !Engine.WatchWindows(1) && !Engine.WatchWindows(2) &&
+            !WindowDecision.Resolve(WindowCondition.Maximized,2,Engine.MaximizedFor(2),Engine.Fullscreen).Override,
+            "inactive rules and same-style targets do not register unnecessary monitoring");
+        Engine.Decode(new string[0]);
+        using(var watcher=new WindowPolicy(delegate{throw new Exception("unexpected event");}))
+        {
+            watcher.Watch(false);
+            Assert(watcher.Read(true)==WindowCondition.Normal,"disabled policy does not inspect the desktop");
+        }
+        var screen=new WindowPolicy.Box(0,0,1920,1080);
+        var work=new WindowPolicy.Box(0,0,1920,1032);
+        var left=new WindowPolicy.Box(-1920,-100,0,980);
+        Assert(WindowPolicy.Classify(screen,screen,false,false)==WindowCondition.Fullscreen &&
+            WindowPolicy.Classify(screen,screen,true,true)==WindowCondition.Fullscreen,
+            "borderless and maximized fullscreen take precedence");
+        Assert(WindowPolicy.Classify(new WindowPolicy.Box(-1919,-100,0,979),left,false,true)==WindowCondition.Fullscreen &&
+            WindowPolicy.Classify(new WindowPolicy.Box(0,0,1910,1080),screen,false,true)==WindowCondition.Normal,
+            "physical bounds tolerate one pixel only");
+        Assert(WindowPolicy.Classify(work,screen,true,true)==WindowCondition.Maximized &&
+            WindowPolicy.Classify(work,screen,true,false)==WindowCondition.Normal &&
+            WindowPolicy.Classify(work,screen,false,true)==WindowCondition.Normal,
+            "visible taskbar and actual maximization required, snapped window ignored");
+        Assert(WindowPolicy.Classify(left,screen,true,true)==WindowCondition.Normal &&
+            WindowPolicy.Classify(new WindowPolicy.Box(),screen,true,true)==WindowCondition.Normal,
+            "offscreen and empty windows do not trigger rules");
+        Assert(!WindowPolicy.IsApplication("WorkerW",0) && !WindowPolicy.IsApplication("Shell_TrayWnd",0) &&
+            !WindowPolicy.IsApplication("Overlay",0x80) && !WindowPolicy.IsApplication("Panel",0x08000000) &&
+            WindowPolicy.IsApplication("GameWindow",0),"desktop, taskbar and tool overlays are excluded");
+        for(int mode=0;mode<Engine.Modes.Length;mode++)
+        {
+            int normal=(mode+1)%Engine.Modes.Length;
+            Engine.SetMaximized(normal,mode);
+            Engine.Fullscreen=FullscreenAction.Pause;
+            var saved=Engine.Encode(normal,true);
+            var max=WindowDecision.Resolve(WindowCondition.Maximized,normal,mode,Engine.Fullscreen);
+            var back=WindowDecision.Resolve(WindowCondition.Normal,normal,mode,Engine.Fullscreen,true);
+            Assert(max.Style==mode && max.Override && max.Action==FullscreenAction.Keep &&
+                back.Style==normal && !back.Override && back.Action==FullscreenAction.Keep &&
+                Engine.Decode(saved)==normal && Engine.MaximizedFor(normal)==mode &&
+                Engine.Fullscreen==FullscreenAction.Pause && Engine.WatchWindows(normal),"temporary style restores normal mode "+mode);
+        }
+        var allModes=Engine.Encode(Engine.Motion,false);
+        Engine.Decode(new string[0]);
+        Engine.Decode(allModes);
+        for(int source=0;source<Engine.Modes.Length;source++)
+        {
+            int target=Engine.MaximizedFor(source);
+            var decision=WindowDecision.Resolve(WindowCondition.Maximized,source,target,Engine.Fullscreen);
+            var fullscreen=WindowDecision.Resolve(WindowCondition.Fullscreen,source,target,Engine.Fullscreen,decision.Override);
+            Assert(target==(source+5)%6 && decision.Style==target && decision.Override && fullscreen.Style==target &&
+                fullscreen.Action==FullscreenAction.Pause,"all six distinct targets persist without chaining "+source);
+        }
+        foreach(FullscreenAction policy in Enum.GetValues(typeof(FullscreenAction)))
+        {
+            var initial=WindowDecision.Resolve(WindowCondition.Fullscreen,Engine.Motion,Engine.Picture,policy);
+            var current=WindowDecision.Resolve(WindowCondition.Fullscreen,Engine.Motion,Engine.Picture,policy,true);
+            var reset=WindowDecision.Resolve(WindowCondition.Fullscreen,Engine.Motion,-1,policy,true);
+            Assert(initial.Style==Engine.Motion && !initial.Override && initial.Action==policy &&
+                current.Style==Engine.Picture && current.Override && current.Action==policy &&
+                reset.Style==Engine.Motion && !reset.Override,"fullscreen preserves source and honors "+policy);
+        }
+        Engine.MediaPath="movie.gif";
+        Engine.PicturePath="photo.png";
+        Engine.PictureSelected=true;
+        Assert(Engine.CurrentPath=="photo.png" && Engine.MediaFile(Engine.Motion)=="movie.gif" &&
+            Engine.MediaFile(Engine.Picture)=="photo.png","normal media editor does not change active media path");
+        using(var player=new Motion(delegate{}))
+        {
+            Assert(player.Suspend(true) && player.Parked && player.Suspend(true) && player.Suspend(false) &&
+                !player.Parked && player.Suspend(false),"media pause and resume are repeatable before first frame");
+        }
+        using(var material=new GapMaterial())
+        {
+            material.Park();
+            material.ParkForDisplayChange();
+            material.Park();
+            Assert(!material.Initialized && material.Preview==null,"idle pause does not allocate taskbar rendering objects");
+        }
+        Engine.Decode(new string[0]);
+    }
+
+    static void CheckWindowControls(System.Windows.Controls.Grid panel)
+    {
+        int changed=0;
+        var rules=new WindowSettings(panel,0,delegate{changed++;});
+        var full=(System.Windows.Controls.ComboBox)panel.FindName("FullWindow");
+        var max=(System.Windows.Controls.ComboBox)panel.FindName("MaxWindow");
+        var untinted=(System.Windows.Controls.CheckBox)panel.FindName("Untinted");
+        bool valid=full.SelectedIndex==0 && max.SelectedIndex==0 && untinted.IsChecked==false &&
+            changed==0 && full.Items.Count==3 && max.Items.Count==Engine.Modes.Length+1;
+        var names=new[]{"KeepEffect","PauseDraw","StopDraw"};
+        for(int i=0;i<full.Items.Count;i++)
+        {
+            full.SelectedIndex=i;
+            valid&=(string)((System.Windows.Controls.ComboBoxItem)full.Items[i]).Content==Locale.Text(names[i]) &&
+                (int)Engine.Fullscreen==i && Engine.WatchWindows(0)==(i!=0);
+        }
+        full.SelectedIndex=0;
+        for(int i=0;i<max.Items.Count;i++)
+        {
+            max.SelectedIndex=i;
+            valid&=(string)((System.Windows.Controls.ComboBoxItem)max.Items[i]).Content==Locale.Text(i==0?"UseNormal":Engine.Modes[i-1]) &&
+                Engine.MaximizedFor(0)==i-1 && Engine.WatchWindows(0)==(i>1);
+        }
+        max.SelectedIndex=0;
+        untinted.IsChecked=true;
+        untinted.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        valid&=Engine.AutoAcrylic;
+        untinted.IsChecked=false;
+        untinted.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert(valid && !Engine.AutoAcrylic && !Engine.WatchWindows(0) && changed==12,"localized window controls "+Locale.Codes[Locale.Index]);
+        var section=(FrameworkElement)panel.FindName("WindowRules");
+        var home=(FrameworkElement)panel.FindName("HomeSettings");
+        var console=(FrameworkElement)panel.FindName("ConsolePage");
+        var label=(System.Windows.Controls.TextBlock)panel.FindName("MaxWindowLabel");
+        var shared=(System.Windows.Controls.TextBlock)panel.FindName("FullWindowLabel");
+        Assert(home.IsAncestorOf(section) && section.IsAncestorOf(full) && section.IsAncestorOf(max) &&
+            !console.IsAncestorOf(section) && shared.Text.Contains(Locale.Text("GlobalScope")),
+            "window rules on home page with global fullscreen scope "+Locale.Codes[Locale.Index]);
+        full.SelectedIndex=2;
+        for(int i=0;i<Engine.Modes.Length;i++)
+        {
+            int before=changed;
+            rules.SelectMode(i);
+            valid&=max.SelectedIndex==0 && changed==before;
+            max.SelectedIndex=(i+1)%6+1;
+            valid&=changed==before+1;
+        }
+        int edits=changed;
+        for(int i=Engine.Modes.Length-1;i>=0;i--)
+        {
+            rules.SelectMode(i);
+            valid&=max.SelectedIndex==(i+1)%6+1 && label.Text.Contains(Locale.Text(Engine.Modes[i])) &&
+                full.SelectedIndex==2 && Engine.Fullscreen==FullscreenAction.Stop && changed==edits;
+        }
+        Assert(valid,"switching modes restores each dropdown without writes or fullscreen changes "+Locale.Codes[Locale.Index]);
+        for(int i=0;i<Engine.Modes.Length;i++) Engine.SetMaximized(i,-1);
+        rules.SelectMode(0);
+        full.SelectedIndex=0;
+        panel.Measure(new Size(464,double.PositiveInfinity));
+        panel.Arrange(new Rect(panel.DesiredSize));
+        panel.UpdateLayout();
+        var view=(System.Windows.Controls.ScrollViewer)panel.FindName("HomeScroll");
+        double free=((FrameworkElement)panel.FindName("HomePage")).ActualHeight-home.ActualHeight;
+        Assert(section.ActualHeight>0 && max.ActualHeight>=28 && full.ActualHeight>=28 &&
+            full.TranslatePoint(new Point(0,full.ActualHeight),view).Y<=view.ActualHeight &&
+            label.TranslatePoint(new Point(label.ActualWidth,0),panel).X<=max.TranslatePoint(new Point(),panel).X &&
+            shared.TranslatePoint(new Point(shared.ActualWidth,0),panel).X<=full.TranslatePoint(new Point(),panel).X,
+            "homepage window rules visible and labels fit "+Locale.Codes[Locale.Index]+" remaining="+free);
+        var news=(FrameworkElement)panel.FindName("HomeNews");
+        var settings=(FrameworkElement)panel.FindName("MediaOptions");
+        var options=(FrameworkElement)panel.FindName("BarOptions");
+        var preview=(FrameworkElement)panel.FindName("PreviewFrame");
+        bool visible=view.IsAncestorOf(news) && news.ActualHeight>=64 && free>=74 &&
+            news.TranslatePoint(new Point(0,news.ActualHeight),view).Y<=view.ActualHeight+1;
+        settings.Visibility=options.Visibility=Visibility.Visible;
+        preview.Height=204;
+        panel.Measure(new Size(464,double.PositiveInfinity));
+        panel.Arrange(new Rect(panel.DesiredSize));
+        panel.UpdateLayout();
+        visible&=view.ScrollableHeight>0 && news.TranslatePoint(new Point(),home).Y>=home.ActualHeight;
+        view.ScrollToEnd();
+        panel.UpdateLayout();
+        visible&=news.TranslatePoint(new Point(0,news.ActualHeight),view).Y<=view.ActualHeight+1 &&
+            ((FrameworkElement)panel.FindName("HomeRelease")).ActualHeight>0 &&
+            ((FrameworkElement)panel.FindName("HomeNotice")).ActualHeight>0;
+        Assert(visible,"home release and announcement remain accessible when media expands "+Locale.Codes[Locale.Index]);
+        view.ScrollToTop();
+        options.Visibility=settings.Visibility=Visibility.Collapsed;
+        preview.Height=142;
+    }
+
     static void CheckNewOptions()
     {
         Assert(Engine.Decode(new[]{"100","67","4","0","yue-HK","test.gif","13","64","0"})==Engine.Motion &&
@@ -1375,10 +1777,71 @@ class Tests
             "missing tray confirmation has a distinct diagnostic");
     }
 
+    // 版本列表通过内存注入，不访问 GitHub，不启动任何安装程序。
+    static void CheckRollback()
+    {
+        const string local="1.0.20261226.12",prior="1.0.20261225.11",old="1.0.20261225.10",later="1.0.20261227.13";
+        Func<string,string> entry=delegate(string tag)
+        {
+            string name="ClearBar-"+tag.TrimStart('v')+"-win-x64-Setup.exe";
+            return "{\"tag_name\":\""+tag+"\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\""+name+
+                "\",\"size\":56789,\"state\":\"uploaded\",\"digest\":\"sha256:"+new string('a',64)+
+                "\",\"browser_download_url\":\"https://github.com/Xy9peng/ClearBar/releases/download/"+tag+"/"+name+"\"}]}";
+        };
+        Func<string,byte[]> list=value=>System.Text.Encoding.UTF8.GetBytes("["+value+"]");
+        Func<string,Updates> find=value=>Updates.Previous(local,(url,limit)=>list(value));
+        string sequence=entry(later)+","+entry(local)+","+entry(old)+","+entry(prior);
+        var previous=find(sequence);
+        Assert(previous.Tag==prior && previous.PreviousVersion && !previous.NewVersion &&
+            Upgrade.SelectPrevious(previous,local).Name=="ClearBar-"+prior+"-win-x64-Setup.exe",
+            "rollback uses the nearest stable version strictly below installed, even if newer releases exist");
+        Assert(find(entry(prior).Replace("draft\":false","draft\":true")+","+entry(old)).Tag==old &&
+            find(entry(prior).Replace("prerelease\":false","prerelease\":true")+","+entry(old)).Tag==old &&
+            find(entry("nightly")+","+entry("v"+prior)).Tag=="v"+prior,"rollback skips drafts, previews and non-version tags");
+        Assert(find(entry(later)+","+entry(local))==null && find("")==null,"rollback unavailable when no older release exists");
+        bool blocked=false;
+        try{Upgrade.Select(previous,local);}catch(InvalidDataException){blocked=true;}
+        Assert(blocked,"ordinary upgrade cannot use a rollback target");
+        blocked=false;
+        try{Upgrade.SelectPrevious(new Updates{Tag=prior,Assets=previous.Assets},local);}catch(InvalidDataException){blocked=true;}
+        Assert(blocked,"ordinary release checks cannot authorize rollback");
+        foreach(string version in new[]{old,prior})
+        {
+            blocked=false;
+            try{Upgrade.SelectPrevious(previous,version);}catch(InvalidDataException){blocked=true;}
+            Assert(blocked,"rollback rejects equal or newer target from "+version);
+        }
+        string candidate=entry(prior);
+        foreach(string invalid in new[]{candidate.Replace("sha256:","sha1:"),candidate.Replace("github.com/","bad.example/"),
+            candidate.Replace("56789","0"),candidate.Replace("uploaded","new"),candidate+","+entry("v"+prior)})
+        {
+            blocked=false;
+            try{find(entry(old)+","+invalid);}catch(InvalidDataException){blocked=true;}
+            Assert(blocked,"invalid previous release cannot silently skip to an older installer");
+        }
+        int pages=0;
+        var page=list(string.Join(",",Array.ConvertAll(new string[50],x=>entry(later))));
+        var result=Updates.Previous(local,delegate(string url,int limit)
+        {
+            pages++;
+            Assert(url=="https://api.github.com/repos/Xy9peng/ClearBar/releases?per_page=50&page="+pages &&
+                limit==2*1024*1024,"rollback history fixed repo and page limit "+pages);
+            return pages==1?page:list(entry(prior));
+        });
+        Assert(pages==2 && result.Tag==prior,"rollback scans beyond the first page");
+        blocked=false;
+        try{Updates.Previous(local,(url,limit)=>page);}catch(InvalidDataException){blocked=true;}
+        Assert(blocked,"rollback stops on incomplete history");
+        Assert(Updates.Decode(System.Text.Encoding.UTF8.GetBytes(entry(local)),old).NewVersion &&
+            Updates.FromLatestPage("https://github.com/Xy9peng/ClearBar/releases/tag/"+local,old).NewVersion,
+            "an older installation can update directly to the latest without intermediate releases");
+    }
+
     /// <summary>用候选程序 path 的本地样本校验附件选择、完整性与版本约束。无网络访问，不执行或修改安装包。</summary>
     static void CheckUpgrade(string path)
     {
-        const string next="1.0.20261225.11",before="1.0.20261225.10";
+        CheckRollback();
+        const string next="1.0.20261226.12",before="1.0.20261225.11";
         string name="ClearBar-"+next+"-win-x64-Setup.exe";
         string url="https://github.com/Xy9peng/ClearBar/releases/download/"+next+"/"+name;
         var file=new ReleaseFile{Name=name,State="uploaded",Url=url,Size=new FileInfo(path).Length};
@@ -1388,6 +1851,40 @@ class Tests
         using(var handle=Upgrade.Verify(path,file,next))
         {
             Assert(handle.CanRead && !handle.CanWrite,"verified package held read-only");
+        }
+        string staging=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"rb-"+Guid.NewGuid().ToString("N").Substring(0,12));
+        Directory.CreateDirectory(staging);
+        try
+        {
+            string exe=Path.Combine(staging,"ClearBar.exe");
+            File.WriteAllText(exe,"current");
+            string backup=Upgrade.BackupPath(exe);
+            File.Copy(exe,backup);
+            Assert(Upgrade.BackupPath(exe)==backup && !File.Exists(backup),"repeat downgrade reuses only byte-identical backup");
+            File.Move(exe,backup);
+            Upgrade.RestoreBackup(exe,backup,next);
+            Assert(File.ReadAllText(exe)=="current","restore original if installer never wrote target");
+            File.Move(exe,backup);
+            File.Copy(path,exe);
+            Upgrade.RestoreBackup(exe,backup,next);
+            Assert(File.ReadAllText(exe)=="current","restore original on failed install after target write");
+            File.Move(exe,backup);
+            File.WriteAllText(exe,"unrelated");
+            Upgrade.RestoreBackup(exe,backup,next);
+            Assert(File.ReadAllText(exe)=="unrelated" && File.Exists(backup),"failed install never overwrites unrelated file");
+            File.WriteAllText(exe,"current");
+            File.WriteAllText(backup,"unknown");
+            bool collision=false;
+            try{Upgrade.BackupPath(exe);}catch(InvalidDataException){collision=true;}
+            Assert(collision && File.ReadAllText(backup)=="unknown","mismatched backup preserved");
+            File.Delete(exe);
+            Upgrade.RestoreBackup(exe,backup,next);
+            Assert(!File.Exists(exe),"modified backup never promoted");
+        }
+        finally
+        {
+            foreach(string temp in Directory.GetFiles(staging,"ClearBar.exe*")){File.Delete(temp);}
+            Directory.Delete(staging);
         }
         Assert(Upgrade.TrustedAsset(new Uri("https://release-assets.githubusercontent.com/example")) &&
             !Upgrade.TrustedAsset(new Uri("http://release-assets.githubusercontent.com/test")) &&
@@ -1448,6 +1945,8 @@ class Tests
             var recent=Diagnostics.Recent(path,1,now);
             Assert(recent.Length==1 && recent[0]==valid && Diagnostics.Recent(path,7,now).Length==2,
                 "purge expired, future and untrusted log text");
+            File.WriteAllLines(path,new[]{valid.Replace(" 1 2 "," 1 7 "),valid.Replace(" 1 2 "," 1 8 "),valid.Replace(" 1 2 "," 1 9 ")});
+            Assert(Diagnostics.Recent(path,1,now).Length==2,"paused and stopped paths recorded without accepting unknown states");
             const string failure="20261224110100 ! login 0x80004005";
             File.WriteAllLines(path,new[]{failure,"20261224110100 ! private 0x80004005",failure+" file.txt",valid+" user"});
             recent=Diagnostics.Recent(path,7,now);
@@ -1647,13 +2146,41 @@ class Tests
         }
     }
 
+    static void CheckAcrylicPreferences()
+    {
+        Engine.Decode(new string[0]);
+        Assert(!Engine.AutoAcrylic && Engine.ColorValue(1)==0x664D3521,"fresh install preserves manual acrylic");
+        var legacy=new string[27];
+        Array.Copy(Engine.Encode(1,true),legacy,legacy.Length);
+        Engine.AutoAcrylic=true;
+        Assert(Engine.Decode(legacy)==1 && !Engine.AutoAcrylic && Engine.ColorValue(1)==0x664D3521,
+            "upgrade keeps default blue at sixty percent");
+        legacy[1]="37";
+        legacy[13]="113355";
+        Assert(Engine.Decode(legacy)==1 && !Engine.AutoAcrylic && Engine.Tint==0x113355 &&
+            Engine.BarTransparency==37,"upgrade keeps custom color and strength");
+        uint color=Engine.ColorValue(1),dark=Engine.ColorValue(2);
+        Engine.AutoAcrylic=true;
+        var enabled=Engine.Encode(1,true);
+        Assert(enabled[27]=="1" && Engine.Decode(enabled)==1 && Engine.AutoAcrylic && Engine.ColorValue(1)==0 &&
+            Engine.ColorValue(2)==dark && Engine.Tint==0x113355 && Engine.BarTransparency==37,
+            "automatic acrylic survives save without erasing manual controls");
+        Engine.PictureGlass=true;
+        Assert(Engine.ColorValue(Engine.Picture)==0 && Engine.Material(Engine.Picture)==1,
+            "untinted picture base retains blur");
+        enabled[27]="invalid";
+        Engine.Decode(enabled);
+        Assert(!Engine.AutoAcrylic && Engine.ColorValue(1)==color,"bad automatic mode restores manual settings");
+    }
+
     static void CheckNative()
     {
+        CheckAcrylicPreferences();
         Engine.Decode(new[]{"98","76","1","0","de-DE","saved.gif","25","55","0"});
         Assert(Engine.NativePreferred,"no previous renderer setting prefers native");
         Engine.NativePreferred=true;
         var settings=Engine.Encode(1,false);
-        Assert(settings.Length==27 && Engine.Decode(settings)==1 && Engine.NativePreferred && !Engine.RestartOnCrash &&
+        Assert(settings.Length>=28 && settings[27]=="0" && Engine.Decode(settings)==1 && Engine.NativePreferred && !Engine.RestartOnCrash &&
             Engine.MediaPath=="saved.gif" && Engine.BarTransparency==76 && !Engine.Notifications,"renderer preference round trip");
         settings[9]="0";
         Engine.Decode(settings);
@@ -1667,6 +2194,34 @@ class Tests
         var native=new NativeTaskbar(api);
         var client=(IntPtr)7;
         Assert(native.Apply(client,0,67)==NativeResult.Active && native.Count==2 && api.Connects==0,"two existing XAML sources");
+        var regions=new Dictionary<IntPtr,Segments.Layout>{{(IntPtr)1,new Segments.Layout()},{(IntPtr)2,null}};
+        api.RejectSecond=true;
+        Assert(native.Apply(client,0,67,regions)==NativeResult.Active && api.Failures==0 && native.Count==1 &&
+            !api.Current.ContainsKey((IntPtr)2),"skip invalid split before sending any transparent command");
+        api.Receivers=1;
+        Assert(native.Apply(client,0,67,regions)==NativeResult.Active && native.Count==1 && api.Connects==0,
+            "missing endpoint on skipped split leaves working taskbar active");
+        regions.Clear();
+        Assert(native.Apply(client,0,67,regions)==NativeResult.Waiting && api.Current.Count==0,
+            "all layouts lost between scan and command restore previous native effects");
+        api.Receivers=2;
+        api.RejectSecond=false;
+        Assert(native.Apply(client,0,67)==NativeResult.Active && native.Count==2,"whole style unaffected by split scope");
+        api.HoldRestore=true;
+        Assert(!native.Restore(client,bar=>bar==(IntPtr)1) && native.Count==2,"failed partial restore stays tracked for retry");
+        api.HoldRestore=false;
+        Assert(native.Restore(client,bar=>bar==(IntPtr)1) && native.Count==1 &&
+            api.Current.Count==1 && api.Current.ContainsKey((IntPtr)1),"release only the screen missing its split material");
+        Assert(native.Apply(client,0,67)==NativeResult.Active && native.Count==2 && api.Current.Count==2,
+            "recovered split layout can rejoin the existing native session");
+        Engine.AutoAcrylic=true;
+        Assert(native.Apply(client,1,67)==NativeResult.Active && api.Current[(IntPtr)1]==0xff02 &&
+            api.Current[(IntPtr)2]==0xff02 && native.Apply(client,1,100)==NativeResult.Active &&
+            api.Current[(IntPtr)1]==0xff02,"v4 acrylic marker ignores saved manual slider");
+        Assert(native.Apply(client,2,67)==NativeResult.Active && api.Current[(IntPtr)1]==(3|(33<<8)) &&
+            native.Apply(client,0,67)==NativeResult.Active && api.Current[(IntPtr)1]==(1|(33<<8)),
+            "automatic acrylic marker never reaches solid or clear styles");
+        Engine.AutoAcrylic=false;
         Assert(native.Apply(client,1,67)==NativeResult.Active && api.Current[(IntPtr)1]==(2|(33<<8)) &&
             api.Current[(IntPtr)2]==(2|(33<<8)),"same tint on both screens");
         api.RejectSecond=true;
@@ -2091,6 +2646,9 @@ class Tests
         Assert(!TaskbarGuard.ShouldRestart(TaskbarGuard.CrashExit,false,shortRun,true),"shutdown stays stopped");
         Assert(!TaskbarGuard.ShouldRestart(TaskbarGuard.CrashExit,true,TimeSpan.FromSeconds(299),false),"crash loop blocked");
         Assert(TaskbarGuard.ShouldRestart(TaskbarGuard.CrashExit,true,TimeSpan.FromMinutes(5),false),"stable instance can recover again");
+        CheckExitCommand();
+        CheckWindowPolicies();
+        CheckPausedMedia();
         CheckNewOptions();
         CheckCalendar();
         CheckNewsAlerts();
@@ -2108,6 +2666,7 @@ class Tests
         CheckFeedbackAndHistory();
         CheckLogAttachment();
         CheckLanguages();
+        CheckUntintedPreview();
         CheckRecovery();
         CheckSegments();
         CheckForeground();
@@ -2147,8 +2706,8 @@ class Tests
 #endif
         CheckUpgrade(path);
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.0.11.0","candidate version");
-        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261225.11","release product version");
+        Assert(app.GetName().Version.ToString()=="1.0.12.0","candidate version");
+        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261226.12","release product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||

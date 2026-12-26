@@ -36,9 +36,9 @@
 
 <br>
 
-<img src="pl-PL/panel.png" width="47%" alt="Panel główny · Akryl">　<img src="pl-PL/console.png" width="44%" alt="Ustawienia · Polski">
+<img src="pl-PL/panel.png" width="46%" alt="Ekran główny · Ustawienia okien i paska zadań w trybie „Przezroczysty”">　<img src="pl-PL/console.png" width="46%" alt="Ustawienia · Polski">
 
-[**Podgląd interfejsu · 1.0.20261224.07**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261224.07)<br>
+[**Podgląd interfejsu · 1.0.20261226.12**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261226.12)<br>
 Włącz opcję „Płynne szkło” w ustawieniach. Refleksy na krawędziach kart będą podążać za wskaźnikiem.
 
 </div>
@@ -46,10 +46,14 @@ Włącz opcję „Płynne szkło” w ustawieniach. Refleksy na krawędziach kar
 ## ✨ Funkcje
 
 - **Przezroczystość i rozmycie** · Zależnie od trybu ClearBar korzysta z natywnego XAML lub kompozycji w czasie rzeczywistym. Zamknięcie programu przywraca pierwotny wygląd paska zadań.
+- **Akryl bez zabarwienia** · Włącz tę opcję, aby rozmyć tło bez dodawania koloru. Po jej wyłączeniu wrócą zapisany kolor i poziom przezroczystości.
+- **Okna i pasek zadań** · Na ekranie głównym wybierz styl paska zadań po zmaksymalizowaniu okna. Każdy z sześciu podstawowych trybów zapamiętuje ten wybór osobno.
+- **Pełny ekran** · Jedna reguła obowiązuje we wszystkich trybach, również na pełnym ekranie bez ramek. Możesz pozostawić efekty włączone, wstrzymać renderowanie z zachowaniem pozycji odtwarzania lub zatrzymać je i zwolnić zasoby.
 - **Kolory paska zadań** · Wybierz systemowy, czarny lub biały kolor tekstu. Dla obrazów i animacji możesz osobno ustawić przezroczyste lub akrylowe tło.
 - **Wiele monitorów** · Zawartość dopasowuje się do paska zadań na każdym ekranie. Skala i położenie w poziomie są zapisywane osobno dla obrazów i animacji.
-- **12 języków** · Otwórz **Ustawienia** i wybierz język z listy po lewej stronie przycisku **Sprawdź aktualizacje**. Możesz tu też ustawić przezroczystość panelu, uruchamianie po zalogowaniu i ponowne uruchamianie po awarii.
-- **Aktualizacje i ogłoszenia** · Powiadomienia można włączać niezależnie. Nową wersję zainstalujesz w aplikacji lub pobierzesz z GitHuba. Gdy jest dość miejsca, ekran główny pokazuje ogłoszenie i stan wersji. Po aktualizacji ponownie otwiera się tylko ClearBar.
+- **12 języków** · Wybierz język interfejsu w menu **Ustawienia → Język**. Możesz tu też ustawić przezroczystość panelu, uruchamianie po zalogowaniu i ponowne uruchamianie po awarii.
+- **Aktualizacje i ogłoszenia** · Powiadomienia można włączać niezależnie. Nową wersję zainstalujesz w aplikacji lub pobierzesz z GitHuba. Przewiń ekran główny w dół, aby przeczytać ogłoszenia i sprawdzić dostępność aktualizacji. Po aktualizacji ponownie otwiera się tylko ClearBar.
+- **Powrót do poprzedniej stabilnej wersji** · Na ekranie aktualizacji wybierz **Wróć do poprzedniej wersji** i potwierdź zmianę. Starsza wersja może nie zawierać najnowszych poprawek. Ustawienia dostępne tylko w nowszej wersji mogą zostać utracone.
 - **Opinie** · W sekcji **Ustawienia → Opinie** sprawdzisz dołączone dane diagnostyczne przed wysłaniem. Po wyłączeniu dziennika dołączany jest tylko opis bieżącego stanu.
 
 - **Prywatność i usuwanie** · Dobrowolne zliczanie instalacji wysyła tylko losowy kod. Deinstalacja na dole strony opinii wymaga dwóch potwierdzeń. Pliki użytkownika pozostają na dysku.

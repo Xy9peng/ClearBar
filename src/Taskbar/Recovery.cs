@@ -16,7 +16,9 @@ namespace ClearBar
         /// <summary>由 style 生成对应的窗口属性，返回透明、亚克力或纯色策略，无副作用。</summary>
         internal static Accent ForStyle(int style)
         {
-            return new Accent{Mode=style==0?2:style==1?4:1,Flags=2,Color=Engine.ColorValue(style)};
+            // 传统窗口的亚克力策略在 alpha 全零时会禁用模糊，使用最小非零值。
+            uint color=style==1 && Engine.AutoAcrylic ? 0x01000000u : Engine.ColorValue(style);
+            return new Accent{Mode=style==0?2:style==1?4:1,Flags=2,Color=color};
         }
     }
 
@@ -58,6 +60,8 @@ namespace ClearBar
                     xaml++;
                     continue;
                 }
+                // 窗口级策略只能覆盖整条任务栏，无法表示分段区域。
+                if(style==Engine.Split) continue;
                 uint owner=probe.Owner(window);
                 var current=new Accent{Mode=-1};
                 if(owner==0 || !probe.Access(window,ref current,false))

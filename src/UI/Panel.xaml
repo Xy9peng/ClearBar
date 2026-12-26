@@ -334,6 +334,8 @@
         <Grid Grid.Row="1" ClipToBounds="True">
         <Grid x:Name="HomePage">
             <ScrollViewer x:Name="HomeScroll" VerticalAlignment="Top" Style="{StaticResource Slim}" Padding="0" VerticalContentAlignment="Top">
+                <Grid MinHeight="{Binding ActualHeight,ElementName=HomePage}">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                 <StackPanel x:Name="HomeSettings">
         <!-- 矢量山湖预览，底部色层与真实任务栏使用同一组颜色。 -->
         <Border x:Name="PreviewFrame" Height="142" ClipToBounds="True" CornerRadius="20">
@@ -363,6 +365,8 @@
             <Grid x:Name="NightPreview" Width="420" Height="103" IsHitTestVisible="False" ClipToBounds="True"/>
             <Button x:Name="Sample" Canvas.Top="11" Canvas.Left="12" Foreground="White" FontSize="12"
                     Background="#99204060" Padding="12,5" Content="{DynamicResource CBSample}" ToolTip="{DynamicResource CBSample}"/>
+            <Canvas x:Name="UntintedPreview" Width="420" Height="39" Canvas.Top="103"
+                    Visibility="Collapsed" IsHitTestVisible="False" ClipToBounds="True"/>
             <Rectangle x:Name="Strip" Width="420" Height="39" Canvas.Top="103"/>
             <Image x:Name="MediaPreview" Stretch="Fill" IsHitTestVisible="False"/>
             <!-- 预览只示意系统保留范围，实机两端由 Windows 自行绘制。 -->
@@ -385,7 +389,11 @@
             </Canvas>
         </Canvas>
         </Border>
-        <Border x:Name="ModeCard" Margin="0,14,0,14" CornerRadius="17" Background="#B1DFE9F4" Padding="3">
+        <Button x:Name="WindowStateLink" Visibility="Collapsed" Margin="0,9,0,0" Padding="12,7"
+                Foreground="#03589C" Background="#E8F3F9FF" FontSize="12" ToolTip="{DynamicResource CBWindowRules}">
+            <TextBlock x:Name="WindowStateText" TextWrapping="Wrap" TextAlignment="Center"/>
+        </Button>
+        <Border x:Name="ModeCard" Margin="0,10,0,10" CornerRadius="17" Background="#B1DFE9F4" Padding="3">
             <UniformGrid Rows="2" Columns="3" Height="132" TextElement.FontSize="14">
                 <RadioButton x:Name="Style0" Content="{DynamicResource CBClear}" ToolTip="{DynamicResource CBClear}">
                     <RadioButton.Tag>
@@ -500,6 +508,34 @@
         </Border>
         <Border x:Name="StyleCard" CornerRadius="20" BorderThickness="1" BorderBrush="#BAFFFFFF" Background="#D6FFFFFF" Padding="18,12,18,8">
             <StackPanel>
+                <Grid x:Name="WindowRules" Margin="0,0,0,4">
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="169"/></Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <StackPanel Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,0,0,5">
+                        <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE737;" FontSize="15" Foreground="#0772D6" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock Text="{DynamicResource CBWindowRules}" FontSize="13" FontWeight="DemiBold"/>
+                        <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE946;" FontSize="14" Foreground="#48627B" Margin="7,0,0,0"
+                                   VerticalAlignment="Center" ToolTipService.InitialShowDelay="100">
+                            <TextBlock.ToolTip><TextBlock Text="{DynamicResource CBRuleHint}" MaxWidth="280" TextWrapping="Wrap"/></TextBlock.ToolTip>
+                        </TextBlock>
+                    </StackPanel>
+                    <TextBlock x:Name="MaxWindowLabel" Grid.Row="1" VerticalAlignment="Center" Margin="0,0,7,4" FontSize="13" TextWrapping="Wrap"/>
+                    <ComboBox x:Name="MaxWindow" Grid.Row="1" Grid.Column="1" Margin="0,0,0,4" FontSize="13" AutomationProperties.HelpText="{DynamicResource CBRuleHint}">
+                        <ComboBoxItem Content="{DynamicResource CBUseNormal}"/>
+                        <ComboBoxItem Content="{DynamicResource CBClear}"/>
+                        <ComboBoxItem Content="{DynamicResource CBAcrylic}"/>
+                        <ComboBoxItem Content="{DynamicResource CBDark}"/>
+                        <ComboBoxItem Content="{DynamicResource CBSplit}"/>
+                        <ComboBoxItem Content="{DynamicResource CBMotion}"/>
+                        <ComboBoxItem Content="{DynamicResource CBPicture}"/>
+                    </ComboBox>
+                    <TextBlock x:Name="FullWindowLabel" Grid.Row="2" VerticalAlignment="Center" Margin="0,0,7,0" FontSize="13" TextWrapping="Wrap"/>
+                    <ComboBox x:Name="FullWindow" Grid.Row="2" Grid.Column="1" FontSize="13" AutomationProperties.HelpText="{DynamicResource CBRuleHint}">
+                        <ComboBoxItem Content="{DynamicResource CBKeepEffect}"/>
+                        <ComboBoxItem Content="{DynamicResource CBPauseDraw}"/>
+                        <ComboBoxItem Content="{DynamicResource CBStopDraw}"/>
+                    </ComboBox>
+                </Grid>
                 <Grid x:Name="SplitOptions" Height="41" Visibility="Collapsed">
                     <TextBlock VerticalAlignment="Center" Text="{DynamicResource CBSplitBase}"/>
                     <ComboBox x:Name="SplitBase" HorizontalAlignment="Right" Width="144" Padding="9,4" FontSize="13">
@@ -533,7 +569,11 @@
                     </Grid>
                 </StackPanel>
                 <StackPanel x:Name="BarOptions" Visibility="Collapsed">
-                    <DockPanel Margin="0,2,0,12">
+                    <DockPanel x:Name="UntintedRow" Margin="0,3,0,10" MinHeight="30">
+                        <CheckBox x:Name="Untinted" DockPanel.Dock="Right" Template="{StaticResource Switch}" VerticalAlignment="Center" Cursor="Hand" AutomationProperties.Name="{DynamicResource CBUntinted}"/>
+                        <TextBlock Text="{DynamicResource CBUntinted}" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0" FontWeight="DemiBold"/>
+                    </DockPanel>
+                    <DockPanel x:Name="TintRow" Margin="0,2,0,12">
                         <Button x:Name="ResetTint" DockPanel.Dock="Right" Content="{DynamicResource CBReset}" Padding="9,4" FontSize="12" Foreground="#0569CB"/>
                         <Button x:Name="PickTint" DockPanel.Dock="Right" Padding="10,5" Background="#140077EE">
                             <StackPanel Orientation="Horizontal"><Border Width="18" Height="18" CornerRadius="9" x:Name="TintChip"/><TextBlock FontFamily="Consolas" Margin="7,1,0,0" x:Name="TintHex"/></StackPanel>
@@ -563,10 +603,9 @@
             </StackPanel>
         </Border>
                 </StackPanel>
-            </ScrollViewer>
-            <!-- 信息卡只占用调节项之后的可用空间。完整公告和安装操作都由用户点开。 -->
-            <Border x:Name="HomeNews" CornerRadius="20" Background="#D6FFFFFF" BorderBrush="#CEFFFFFF" BorderThickness="1"
-                    VerticalAlignment="Bottom" Padding="13,5" Visibility="Collapsed">
+            <!-- 空间充足时贴底，媒体设置展开或标签换行时随首页滚动，避免遮挡入口。 -->
+            <Border x:Name="HomeNews" Grid.Row="1" CornerRadius="20" Background="#D6FFFFFF" BorderBrush="#CEFFFFFF" BorderThickness="1"
+                    VerticalAlignment="Bottom" Margin="0,10,0,0" Height="64" Padding="13,5">
                 <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <Button x:Name="HomeNotice" Padding="2,2" AutomationProperties.Name="{DynamicResource CBHistory}">
@@ -598,6 +637,8 @@
                     </Button>
                 </Grid>
             </Border>
+                </Grid>
+            </ScrollViewer>
             <Border x:Name="CountOffer" Visibility="Collapsed" Background="#62203B57" CornerRadius="22"
                     KeyboardNavigation.TabNavigation="Cycle" Panel.ZIndex="3">
                 <Border Margin="18" Background="#FCF9FCFF" BorderBrush="#FFFFFFFF" BorderThickness="1" CornerRadius="24"
@@ -888,7 +929,16 @@
                 <Button x:Name="Install" Content="{DynamicResource CBInstall}" Background="#007AFF" Foreground="White" Padding="10,11" Margin="0,16,0,0" FontWeight="DemiBold"/>
                 <Button x:Name="Convert" Content="{DynamicResource CBConvert}" Foreground="#005FBD" Background="#16007AFF" Padding="10,10" Margin="0,9,0,0"/>
                 <Button x:Name="Official" Content="{DynamicResource CBManualDownload}" Padding="12,9" Margin="0,9,0,0" Background="#CEFFFFFF" Foreground="#006AD6"/>
-                <Button x:Name="RetryRelease" Content="{DynamicResource CBCheck}" FontSize="13" Padding="10,7" Margin="0,6,0,0" Foreground="#006AD6"/>
+                <Grid Margin="0,6,0,0">
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <Button x:Name="RetryRelease" FontSize="13" Padding="5,7" Foreground="#006AD6" AutomationProperties.Name="{DynamicResource CBCheck}">
+                        <Viewbox StretchDirection="DownOnly"><TextBlock Text="{DynamicResource CBCheck}"/></Viewbox>
+                    </Button>
+                    <Button x:Name="Rollback" Grid.Column="1" FontSize="13" Padding="5,7" Foreground="#375773" AutomationProperties.Name="{DynamicResource CBRollback}">
+                        <Viewbox StretchDirection="DownOnly"><TextBlock x:Name="RollbackLabel" Text="{DynamicResource CBRollback}"/></Viewbox>
+                    </Button>
+                    <Button x:Name="CancelTransfer" Grid.ColumnSpan="2" Visibility="Collapsed" Content="{DynamicResource CBCancelTransfer}" Foreground="#A33744" FontSize="13" Padding="8,7"/>
+                </Grid>
             </StackPanel>
         </Border>
         <Border x:Name="NoticesPage" Visibility="Collapsed" VerticalAlignment="Center" CornerRadius="22" Background="#EAF3F9FF" BorderBrush="#F5FFFFFF" BorderThickness="1" Padding="20">

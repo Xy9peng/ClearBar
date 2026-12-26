@@ -136,10 +136,24 @@ namespace ClearBar
         /// <summary>按本机版本 local 筛选 release 唯一的同版本 x64 安装包。缺少 GitHub SHA-256、跨仓库、非升级或超限时抛出异常。</summary>
         internal static ReleaseFile Select(Updates release,string local)
         {
-            if(!release.NewVersion || release.Assets==null || Updates.ParseVersion(release.Tag)<=Updates.ParseVersion(local))
+            if(!release.NewVersion || release.PreviousVersion || Updates.ParseVersion(release.Tag)<=Updates.ParseVersion(local))
             {
                 throw new InvalidDataException();
             }
+            return SelectAsset(release);
+        }
+
+        // 只有独立的上版查询会设置 PreviousVersion，常规检查和网页备用结果都不能触发降级。
+        internal static ReleaseFile SelectPrevious(Updates release,string local)
+        {
+            if(!release.PreviousVersion || release.NewVersion || Updates.ParseVersion(release.Tag)>=Updates.ParseVersion(local))
+                throw new InvalidDataException();
+            return SelectAsset(release);
+        }
+
+        static ReleaseFile SelectAsset(Updates release)
+        {
+            if(release.WebOnly || release.Assets==null){throw new InvalidDataException();}
             string name="ClearBar-"+release.Tag.TrimStart('v')+"-win-x64-Setup.exe";
             ReleaseFile selected=null;
             foreach(var item in release.Assets)
@@ -301,15 +315,17 @@ namespace ClearBar
         }
 
         /// <summary>用户确认后为 release 准备安装，portable 表示保持便携，progress 报进度，stop 支持取消；返回持有安装包只读锁的事务。</summary>
-        internal static Upgrade Prepare(Updates release,bool portable,IProgress<int> progress,CancellationToken stop)
+        internal static Upgrade Prepare(Updates release,bool portable,IProgress<int> progress,CancellationToken stop,bool rollback=false)
         {
-            var file=Diagnostics.Measure(Step.Select,()=>Select(release,Forms.Application.ProductVersion));
+            string local=Forms.Application.ProductVersion;
+            var file=Diagnostics.Measure(Step.Select,()=>rollback?SelectPrevious(release,local):Select(release,local));
             bool installed=Diagnostics.Measure(Step.State,delegate
             {
                 string registered=RegisteredFolder();
                 bool current=string.Equals(registered,DirectoryName,StringComparison.OrdinalIgnoreCase);
                 if(!SupportsUpdate || !string.Equals(Path.GetFileName(Program),"ClearBar.exe",StringComparison.OrdinalIgnoreCase) ||
                     Program.StartsWith(@"\\") || DirectoryName.Contains("{") || DirectoryName.Length<4 ||
+                    (rollback && (portable==current || (Uninstaller().Length==0)!=portable)) ||
                     (portable && current) || (!portable && !current && registered.Length>0))
                     throw new InvalidOperationException();
                 return current;
@@ -366,6 +382,32 @@ namespace ClearBar
             return meta.ProductName=="ClearBar" && meta.CompanyName=="Xy9peng" && meta.ProductVersion==expected;
         }
 
+        // 旧版本不会清理比自己新的备份。回滚后重新升级再回滚时，只复用本次主程序的同摘要备份名。
+        internal static string BackupPath(string program)
+        {
+            string digest;
+            using(var original=File.OpenRead(program)){digest=Hash(original);}
+            string backup=program+".update-"+digest+".old";
+            if(File.Exists(backup))
+            {
+                if(Linked(backup) || new FileInfo(backup).Length>MaxSize){throw new InvalidDataException();}
+                using(var old=File.Open(backup,FileMode.Open,FileAccess.Read,FileShare.None))
+                    if(Hash(old)!=digest){throw new InvalidDataException();}
+                File.Delete(backup);
+            }
+            return backup;
+        }
+
+        // 安装器异常退出时也可能已经写入了目标文件。只允许还原本次备份，不覆盖未知文件。
+        internal static void RestoreBackup(string program,string backup,string target)
+        {
+            if(!File.Exists(backup) || Linked(backup) || new FileInfo(backup).Length>MaxSize){return;}
+            using(var read=File.OpenRead(backup))
+                if(backup!=program+".update-"+Hash(read)+".old"){return;}
+            if(!File.Exists(program)){File.Move(backup,program);}
+            else if(Product(program,target)){File.Replace(backup,program,null);}
+        }
+
         /// <summary>主窗口和单实例信号释放后启动已核验的安装器。原文件在同目录暂存，失败尝试回滚；成功重启后返回真。</summary>
         internal bool Apply()
         {
@@ -381,7 +423,7 @@ namespace ClearBar
                 string mode=portable?"portable":wasInstalled?"installed":"convert";
                 string options="/SILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS "+
                     "/ClearBarMode="+mode+" /DIR=\""+DirectoryName+"\"";
-                using(var original=File.OpenRead(Program)){rollback=Program+".update-"+Hash(original)+".old";}
+                rollback=BackupPath(Program);
                 File.Move(Program,rollback);
                 moved=true;
                 using(var child=Process.Start(new ProcessStartInfo(setup,options){UseShellExecute=false,WorkingDirectory=folder}))
@@ -401,7 +443,7 @@ namespace ClearBar
                     installedFile.CopyTo(copy);
                 }
                 try{changed=Product(check,version);}
-                finally{File.Delete(check);}
+                finally{try{File.Delete(check);}catch(IOException){}catch(UnauthorizedAccessException){}}
                 if(!changed){throw new InvalidDataException();}
                 confirmed=true;
             }
@@ -410,7 +452,8 @@ namespace ClearBar
                 TaskbarGuard.Log("update install",error);
                 try
                 {
-                    if(moved && !File.Exists(Program)){File.Move(rollback,Program);}
+                    if(installedFile!=null){installedFile.Dispose();installedFile=null;}
+                    if(moved){RestoreBackup(Program,rollback,version);}
                     // 失败后仅重新启动与本次暂存摘要一致的旧程序，避免运行安装意外留下的文件。
                     if(File.Exists(Program) && !Linked(Program) && !changed)
                     {

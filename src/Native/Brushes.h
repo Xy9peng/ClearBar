@@ -23,6 +23,12 @@ using RectShape = xaml::Shapes::Rectangle;
 using Source = xaml::Hosting::DesktopWindowXamlSource;
 using Color = winrt::Windows::UI::Color;
 
+// 通道 v4 中仅亚克力允许 0xFF。手动强度 0 仍然是有效且独立的设置。
+inline constexpr unsigned untinted = 0xff;
+inline constexpr bool validStrength(unsigned style, unsigned strength) {
+    return strength <= 100 || (style == 2 && strength == untinted);
+}
+
 struct Targets {
     RectShape fill{nullptr}, stroke{nullptr};
     int budget = 2048;
@@ -165,6 +171,15 @@ class Brushes {
     static bool available(RectShape const& shape) {
         return shape.Fill() && shape.Fill() == shape.GetAnimationBaseValue(xaml::Shapes::Shape::FillProperty());
     }
+    // 使用原有画刷切换着色，不撤下背景动画，也不干扰独立的文字保护。
+    static bool updateAcrylic(media::AcrylicBrush const& brush, unsigned strength) {
+        const bool automatic = strength == untinted;
+        const Color tint = automatic ? Color{} : Color{255,33,53,77};
+        const double opacity = automatic ? 0.0 : strength / 100.0;
+        if (brush.TintOpacity() != opacity) brush.TintOpacity(opacity);
+        if (brush.TintColor() != tint) brush.TintColor(tint);
+        return brush.TintOpacity() == opacity && brush.TintColor() == tint;
+    }
     void add(RectShape const& target, media::Brush const& brush) {
         anim::ObjectAnimationUsingKeyFrames change;
         change.EnableDependentAnimation(true);
@@ -209,15 +224,12 @@ public:
     }
     bool apply(Source const& source, unsigned style, unsigned opacity) noexcept {
         try {
-            if (!source || style < 1 || style > 3 || opacity > 100) return false;
+            if (!source || style < 1 || style > 3 || !validStrength(style, opacity)) return false;
             auto root = source.Content();
             if (!root || !root.XamlRoot()) return false;
             if (mode == style && applied() && fill.XamlRoot() == root.XamlRoot()) {
                 if (style == 2) {
-                    auto acrylic = surface.as<media::AcrylicBrush>();
-                    double strength = opacity / 100.0;
-                    if (acrylic.TintOpacity() != strength) acrylic.TintOpacity(strength);
-                    return acrylic.TintOpacity() == strength && applied();
+                    return updateAcrylic(surface.as<media::AcrylicBrush>(), opacity) && applied();
                 }
                 return true;
             }
@@ -233,8 +245,8 @@ public:
             if (style == 2) {
                 media::AcrylicBrush brush;
                 brush.BackgroundSource(media::AcrylicBackgroundSource::Backdrop);
-                brush.TintColor(Color{255,33,53,77});
-                brush.TintOpacity(opacity / 100.0);
+                if (!updateAcrylic(brush, opacity)) return false;
+                // 系统关闭透明效果时沿用原有实色兜底，避免文字失去对比度。
                 brush.FallbackColor(Color{255,24,40,61});
                 surface = brush;
             } else {

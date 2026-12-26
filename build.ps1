@@ -55,8 +55,8 @@ try {
     }
     # 显式列出应用与测试共用的模块，避免把本地实验、测试宿主和生成器编入主程序。
     $shared=@(
-        'src\Engine.cs','src\LoginStartup.cs',
-        'src\UI\Locale.cs','src\UI\Scenes.cs',
+        'src\Engine.cs','src\ExitCommand.cs','src\LoginStartup.cs','src\Taskbar\WindowPolicy.cs',
+        'src\UI\Locale.cs','src\UI\Scenes.cs','src\UI\WindowSettings.cs',
         'src\Taskbar\NativeTaskbar.cs','src\Taskbar\Probe.cs','src\Taskbar\Recovery.cs',
         'src\Taskbar\Segments.cs','src\Taskbar\GapMaterial.cs','src\Taskbar\TaskbarLayer.cs',
         'src\Taskbar\TaskbarGuard.cs','src\Taskbar\Motion.cs',
@@ -65,7 +65,7 @@ try {
         '/resource:bin\Languages.gz,Languages.gz','/resource:src\UI\Panel.xaml,Panel.xaml',
         '/reference:PresentationCore.dll,PresentationFramework.dll,System.Xaml.dll'
     )
-    $ui=@('src\App.cs','src\UI\Console.cs','src\UI\Appearance.cs')
+    $ui=@('src\App.cs','src\UI\Console.cs','src\UI\Appearance.cs','src\UI\WindowBehavior.cs')
     & $csc /nologo /codepage:65001 /utf8output $flavor /lib:$wpf $desktop @composition @renderer /target:winexe /platform:x64 /optimize+ /out:bin\ClearBar.exe /win32icon:obj\ClearBar.ico /win32manifest:src\app.manifest @ui @endpoint @shared
     if($LASTEXITCODE){throw 'ClearBar build failed'}
     $native=@()

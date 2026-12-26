@@ -36,9 +36,9 @@
 
 <br>
 
-<img src="vi-VN/panel.png" width="47%" alt="Bảng chính · Acrylic">　<img src="vi-VN/console.png" width="44%" alt="Điều khiển · Tiếng Việt">
+<img src="vi-VN/panel.png" width="46%" alt="Trang chủ · Cửa sổ và thanh tác vụ ở chế độ Trong suốt">　<img src="vi-VN/console.png" width="46%" alt="Điều khiển · Tiếng Việt">
 
-[**Xem trước giao diện · 1.0.20261224.07**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261224.07)<br>
+[**Xem trước giao diện · 1.0.20261226.12**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261226.12)<br>
 Bật Kính lỏng trong mục Điều khiển để ánh sáng trên viền thẻ di chuyển theo con trỏ.
 
 </div>
@@ -46,10 +46,14 @@ Bật Kính lỏng trong mục Điều khiển để ánh sáng trên viền th�
 ## ✨ Tính năng
 
 - **Trong suốt và kính mờ** · Tùy chế độ, ClearBar dùng XAML gốc hoặc kết hợp hình ảnh theo thời gian thực. Khi bạn thoát ứng dụng, thanh tác vụ trở về giao diện ban đầu.
+- **Acrylic không nhuộm màu** · Bật tùy chọn này để làm mờ nền mà không phủ thêm màu. Khi bạn tắt, ứng dụng dùng lại màu và độ trong suốt đã lưu.
+- **Cửa sổ và thanh tác vụ** · Trên Trang chủ, chọn kiểu thanh tác vụ khi phóng to cửa sổ. Mỗi chế độ trong sáu chế độ thông thường sẽ ghi nhớ lựa chọn riêng.
+- **Toàn màn hình** · Tất cả các chế độ dùng chung một quy tắc, kể cả khi ứng dụng chạy toàn màn hình không viền. Bạn có thể giữ hiệu ứng, tạm dừng vẽ để giữ vị trí phát hoặc dừng vẽ để giải phóng tài nguyên.
 - **Màu thanh tác vụ** · Chọn màu chữ theo hệ thống, đen hoặc trắng. Bạn có thể chọn nền trong suốt hoặc Acrylic riêng cho ảnh và ảnh động.
 - **Nhiều màn hình** · Nội dung vừa với thanh tác vụ trên từng màn hình. Tỷ lệ và vị trí ngang của ảnh và hoạt ảnh được lưu riêng.
-- **12 ngôn ngữ** · Mở **Điều khiển** và chọn ngôn ngữ trong danh sách bên trái nút **Kiểm tra cập nhật**. Bạn cũng có thể chỉnh độ trong suốt của bảng, bật khởi động khi đăng nhập và tự khởi động lại sau sự cố.
-- **Cập nhật và thông báo** · Bật hoặc tắt riêng từng loại thông báo. Cài bản cập nhật trong ứng dụng hoặc tải thủ công từ GitHub. Khi đủ chỗ, trang chủ hiển thị thông báo và trạng thái phiên bản. Sau khi cập nhật, chỉ ClearBar mở lại.
+- **12 ngôn ngữ** · Chọn ngôn ngữ hiển thị trong mục **Điều khiển → Ngôn ngữ**. Bạn cũng có thể chỉnh độ trong suốt của bảng, bật khởi động khi đăng nhập và tự khởi động lại sau sự cố.
+- **Cập nhật và thông báo** · Bật hoặc tắt riêng từng loại thông báo. Cài bản cập nhật trong ứng dụng hoặc tải thủ công từ GitHub. Cuộn xuống trên Trang chủ để xem thông báo và kiểm tra cập nhật. Sau khi cập nhật, chỉ ClearBar mở lại.
+- **Quay lại bản ổn định trước** · Trên màn hình cập nhật, chọn **Về bản trước** rồi xác nhận để quay lại bản ổn định liền trước. Bản cũ có thể thiếu các bản sửa lỗi gần đây và không giữ được những cài đặt chỉ có ở bản mới.
 - **Phản hồi** · Vào **Điều khiển → Phản hồi** để xem trước dữ liệu chẩn đoán đính kèm. Khi tắt ghi nhật ký, ứng dụng chỉ đính kèm thông tin về trạng thái hiện tại.
 
 - **Quyền riêng tư và gỡ cài đặt** · Nếu bạn đồng ý thống kê, ứng dụng chỉ gửi một mã ngẫu nhiên. Nút gỡ ở cuối trang phản hồi cần xác nhận hai lần. Tệp cá nhân được giữ lại.

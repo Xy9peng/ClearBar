@@ -39,21 +39,25 @@ namespace ClearBar
         int frame,frames,width,height;
         long nextFrame;
         readonly System.Diagnostics.Stopwatch elapsed=new System.Diagnostics.Stopwatch();
-        bool closed,opened;
+        bool closed,opened,parked;
+        readonly bool picture;
+        internal bool Parked {get{return parked;}}
         internal bool Failed {get;private set;}
 
         [DllImport("user32.dll")]
         static extern bool SetWindowPos(IntPtr window,IntPtr after,int x,int y,int w,int h,uint flags);
         [DllImport("user32.dll")]
         static extern IntPtr GetWindow(IntPtr window,uint direction);
+        [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
         [DllImport("user32.dll")]
         static extern bool GetWindowRect(IntPtr window,out NativeRect rect);
         [StructLayout(LayoutKind.Sequential)]
         struct NativeRect {internal int Left,Top,Right,Bottom;}
 
         /// <summary>保存状态变更回调 notify。等到任务栏就绪才打开本地文件，无返回值。</summary>
-        internal Motion(Action notify)
+        internal Motion(Action notify,bool stillImage=false)
         {
+            picture=stillImage;
             changed=notify;
             clock.Tick+=Next;
         }
@@ -112,7 +116,7 @@ namespace ClearBar
             }
             var handle=t.Source.Handle;
             NativeRect bounds;
-            if(added || GetWindow(handle,3)!=front || !GetWindowRect(handle,out bounds) ||
+            if(added || !IsWindowVisible(handle) || GetWindow(handle,3)!=front || !GetWindowRect(handle,out bounds) ||
                 bounds.Left!=x || bounds.Top!=y || bounds.Right!=x+w || bounds.Bottom!=y+h || !opened)
             {
                 if(!SetWindowPos(handle,front,x,y,w,h,0x0250) || !GetWindowRect(handle,out bounds) ||
@@ -130,6 +134,13 @@ namespace ClearBar
         internal IntPtr WindowFor(IntPtr bar)
         {
             return targets[bar].Source.Handle;
+        }
+
+        // 屏幕模式切换时旧坐标和窗口都可能失效。解码器与绘图目标分开释放。
+        internal void DetachTargets()
+        {
+            foreach(var t in targets.Values){t.Source.Dispose();}
+            targets.Clear();
         }
 
         /// <summary>移除 layouts 已不包含的任务栏目标，其他屏幕保留同一播放进度，无返回值。</summary>
@@ -178,11 +189,11 @@ namespace ClearBar
         /// <summary>按本地文件类型打开静音视频或动图，文件无效时只保留深色底，无参数及返回值。</summary>
         void Open()
         {
-            string path=Engine.CurrentPath;
+            string path=Engine.MediaFile(picture?Engine.Picture:Engine.Motion);
             if(path.Length==0){return;}
             try
             {
-                if(Engine.PictureSelected)
+                if(picture)
                 {
                     still=LoadStill(path);
                     width=still.PixelWidth;
@@ -253,7 +264,7 @@ namespace ClearBar
                     try
                     {
                         player.Position=TimeSpan.Zero;
-                        player.Play();
+                        if(!parked) player.Play();
                     }
                     catch(Exception error){Fail(error);}
                 };
@@ -283,7 +294,8 @@ namespace ClearBar
                 {
                     // 物理像素统一变换到当前显示器的 WPF 单位，整个背景由原生窗口裁切。
                     dc.PushTransform(new MatrixTransform(t.Source.CompositionTarget.TransformFromDevice));
-                    Rect rect=Fit(t.Width,t.Height,width,height,Engine.CurrentScale,Engine.CurrentPosition);
+                    Rect rect=Fit(t.Width,t.Height,width,height,picture?Engine.PictureScale:Engine.Scale,
+                        picture?Engine.PicturePosition:Engine.Position);
                     if(!rect.IsEmpty && !Failed)
                     {
                         if(player!=null){dc.DrawVideo(player,rect);}
@@ -298,7 +310,7 @@ namespace ClearBar
         /// <summary>按 GIF 的百分之一秒帧时长绘制当前帧，sender 和 e 来自界面时钟。最多约 30 帧每秒，无返回值。</summary>
         void Next(object sender,EventArgs e)
         {
-            if(closed || gif==null || Failed){return;}
+            if(closed || parked || gif==null || Failed){return;}
             try
             {
                 if(frames>1){gif.SelectActiveFrame(FrameDimension.Time,frame);}
@@ -333,6 +345,39 @@ namespace ClearBar
             catch(Exception error){Fail(error);}
         }
 
+        // 全屏暂停保留帧和播放位置。隐藏本进程的绘图目标，恢复由 Place 校验和定位。
+        internal bool Suspend(bool pause)
+        {
+            if(closed || parked==pause) return true;
+            parked=pause;
+            if(pause)
+            {
+                clock.Stop();
+                elapsed.Stop();
+                foreach(var t in targets.Values)
+                {
+                    // SWP_HIDEWINDOW | NOACTIVATE | NOZORDER | NOMOVE | NOSIZE
+                    if(!SetWindowPos(t.Source.Handle,IntPtr.Zero,0,0,0,0,0x0097)) return false;
+                }
+            }
+            try
+            {
+                if(player!=null)
+                {
+                    if(pause) player.Pause();
+                    else player.Play();
+                }
+                if(!pause && gif!=null && frames>1)
+                {
+                    elapsed.Start();
+                    clock.Interval=TimeSpan.FromMilliseconds(Math.Max(1,nextFrame-elapsed.ElapsedMilliseconds));
+                    clock.Start();
+                }
+                return true;
+            }
+            catch(Exception error){Fail(error);return false;}
+        }
+
         /// <summary>记录 error 类型并释放解码器，避免每次桌面检查重试坏文件。无返回值。</summary>
         void Fail(Exception error)
         {
@@ -362,8 +407,7 @@ namespace ClearBar
         {
             closed=true;
             Release();
-            foreach(var t in targets.Values){t.Source.Dispose();}
-            targets.Clear();
+            DetachTargets();
         }
     }
 }

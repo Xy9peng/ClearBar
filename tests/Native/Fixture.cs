@@ -56,7 +56,15 @@ static class Fixture
                         if(!renamed.Wait(2000) || renamed.Result!="renamed" || probe.Content(bar)!=IntPtr.Zero ||
                             !transport.HasBridge(bar) || transport.Receiver(bar)!=receiver) return 19;
                         Console.WriteLine("OK matching XAML receiver survives changed bridge title");
-                        foreach(int command in new[]{1,2|(25<<8),2|(75<<8),3,0,1})
+                        string name=bar.ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture)+"."+
+                            bridge.ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture);
+                        if(Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v4",name)!=receiver ||
+                            Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v3",name)!=IntPtr.Zero) return 20;
+                        Console.WriteLine("OK fixture advertises only the v4 brush channel");
+                        foreach(int invalid in new[]{0xff01,0x6502,0xfe02,0xff03,0x1ff04})
+                            if(transport.Send(bar,receiver,client.Handle,invalid)) return 21;
+                        Console.WriteLine("OK untinted marker restricted to acrylic");
+                        foreach(int command in new[]{1,2|(25<<8),0xff02,2|(75<<8),3,0,0xff02})
                         {
                             uint timeout=transport.ReplyTimeout(command,transport.Shell);
                             if(timeout!=(command==(2|(25<<8))?350u:100u)) return 16;

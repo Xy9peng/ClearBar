@@ -38,8 +38,8 @@ using Forms=System.Windows.Forms;
 
 [assembly: AssemblyTitle("澄栏 ClearBar")]
 [assembly: AssemblyProduct("ClearBar")]
-[assembly: AssemblyVersion("1.0.11.0")]
-[assembly: AssemblyInformationalVersion("1.0.20261225.11")]
+[assembly: AssemblyVersion("1.0.12.0")]
+[assembly: AssemblyInformationalVersion("1.0.20261226.12")]
 [assembly: AssemblyCompany("Xy9peng")]
 
 namespace ClearBar {
@@ -61,6 +61,8 @@ namespace ClearBar {
         readonly DispatcherTimer desktopWait=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(200)};
         bool waitingForDesktop;
         readonly EventWaitHandle signal;
+        ExitCommand exitCommand;
+        bool commandExit,saveFailed;
         readonly Recovery recovery=new Recovery(new Probe());
         readonly Segments segments=new Segments();
         readonly GapMaterial gaps=new GapMaterial();
@@ -160,7 +162,7 @@ namespace ClearBar {
             renderer=(TextBlock)panel.FindName("Renderer");
             panelValue=(TextBlock)panel.FindName("PanelValue");
             barValue=(TextBlock)panel.FindName("BarValue");
-            style=initialStyle;
+            style=normalStyle=initialStyle;
             for(int i=0;i<styles.Length;i++)
             {
                 int index=i;
@@ -168,7 +170,7 @@ namespace ClearBar {
                 // 键盘、鼠标、辅助功能均经过 Checked，程序同步选择时跳过重复发令。
                 styles[i].Checked+=delegate
                 {
-                    if(style!=index)
+                    if(normalStyle!=index)
                     {
                         Try(delegate{Choose(index);});
                     }
@@ -188,12 +190,12 @@ namespace ClearBar {
             };
             barSlider.ValueChanged+=delegate
             {
-                if(Engine.Material(style)!=1)
+                if(Engine.Material(normalStyle)!=1 || Engine.AutoAcrylic)
                 {
                     return;
                 }
                 Engine.BarTransparency=(int)barSlider.Value;
-                gaps.SetColor(Engine.ColorValue(1));
+                if(Engine.Material(style)==1) gaps.SetColor(Engine.ColorValue(1));
                 // 先更新视觉反馈和窗口颜色，延时只影响偏好保存。
                 DelaySave();
                 if((!allXaml || native.Active) && !applyTimer.IsEnabled)
@@ -234,7 +236,7 @@ namespace ClearBar {
             restart.Click+=delegate
             {
                 // 开关立即落盘，保护进程可在本次运行中读取。保存失败时开关回到原值。
-                Try(delegate{Engine.Save(style,restart.IsChecked==true);});
+                Try(delegate{Engine.Save(normalStyle,restart.IsChecked==true);});
                 restart.IsChecked=Engine.RestartOnCrash;
             };
 #if MSIX
@@ -247,6 +249,7 @@ namespace ClearBar {
 #endif
             ((Button)panel.FindName("Refresh")).Click+=Reapply;
             ((Button)panel.FindName("Quit")).Click+=delegate{Quit();};
+            SetupWindowBehavior(panel);
             SetupPages(panel);
             ((Button)panel.FindName("Hide")).Click+=delegate{Hide();};
             ((Button)panel.FindName("ClosePanel")).Click+=delegate{Hide();};
@@ -303,6 +306,12 @@ namespace ClearBar {
             };
             timer.Interval=TimeSpan.FromSeconds(1);
             timer.Tick+=delegate{
+                if(exitCommand!=null && exitCommand.Take(ExitBlocked))
+                {
+                    commandExit=true;
+                    Quit();
+                    return;
+                }
                 if(signal.WaitOne(0))Reveal();
                 CheckSeason();
                 if(Diagnostics.Maintain() && !sending) ExpireReport();
@@ -313,14 +322,18 @@ namespace ClearBar {
                     if((due&2)!=0) CheckNotice(false);
                     PumpAlerts();
                 }
-                if(!desktopWait.IsEnabled && --untilCheck<=0)
+                if(!PollWindows() && !desktopWait.IsEnabled && --untilCheck<=0)
                 {
                     Try(Check);
                 }
             };
             desktopWait.Tick+=delegate{desktopWait.Stop();Try(Check);};
             // 首次异步扫描在 WPF 消息循环开始后发起，保证续体在界面线程执行。
-            Dispatcher.BeginInvoke(new Action(delegate{Try(Check);}));
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if(quitting) return;
+                Try(delegate{ReadWindows();Check();});
+            }));
             timer.Start();
         }
 
@@ -487,7 +500,7 @@ namespace ClearBar {
         string noticeETag;
         int releaseGeneration,noticeGeneration,historyPage=1;
         long lastReleaseCheck=-30000;
-        bool checkingRelease,checkingNotice;
+        bool checkingRelease,checkingNotice,checkingPrevious;
         bool historyLoaded,historyFailed,noticeFailed,loadingHistory;
         /// <summary>连接 panel 上的通知开关和检查按钮，托盘通知仅在用户点击时显示详情。无返回值。</summary>
         void SetupNews(Grid panel)
@@ -505,6 +518,11 @@ namespace ClearBar {
             }
             catch(Exception error){Diagnostics.Trace(Step.State,0,0,error);}
             ((Button)panel.FindName("RetryRelease")).Click+=delegate{CheckRelease(true);};
+            ((Button)panel.FindName("Rollback")).Click+=delegate{ChoosePrevious();};
+            ((Button)panel.FindName("CancelTransfer")).Click+=delegate
+            {
+                if(cancelDownload!=null){cancelDownload.Cancel();}
+            };
             ((Button)panel.FindName("MoreHistory")).Click+=delegate{LoadHistory();};
             ((Button)panel.FindName("RefreshNotice")).Click+=delegate
             {
@@ -588,7 +606,6 @@ namespace ClearBar {
             SizeChangedEventHandler arrange=delegate
             {
                 double free=home.ActualHeight-settings.ActualHeight;
-                card.Visibility=free>=76?Visibility.Visible:Visibility.Collapsed;
                 card.Height=Math.Max(64,Math.Min(104,free-16));
                 ((TextBlock)panel.FindName("HomeSummary")).MaxHeight=card.Height>=85?36:18;
             };
@@ -660,7 +677,11 @@ namespace ClearBar {
             var menu=tray.ContextMenuStrip.Items;
             menu[menu.Count-4].Text=(hasRelease?"●  ":"")+Locale.Text(hasRelease || available?"Update":"Check");
             menu[menu.Count-3].Text=(hasNotice?"●  ":"")+Locale.Text("History");
-            ((Button)panel.FindName("RetryRelease")).IsEnabled=!checkingRelease && !downloading;
+            bool ready=!checkingRelease && !checkingPrevious && !downloading;
+            ((Button)panel.FindName("RetryRelease")).IsEnabled=ready;
+            ((Button)panel.FindName("Rollback")).IsEnabled=ready;
+            ((TextBlock)panel.FindName("RollbackLabel")).Text=Locale.Text(checkingPrevious?"Checking":"Rollback");
+            ((Button)panel.FindName("Install")).IsEnabled=((Button)panel.FindName("Convert")).IsEnabled=!checkingPrevious && !downloading;
         }
         Updates displayed;
         Upgrade pending;
@@ -707,6 +728,7 @@ namespace ClearBar {
             convert.Visibility=portable?Visibility.Visible:Visibility.Collapsed;
             open.Visibility=loading?Visibility.Collapsed:Visibility.Visible;
             ((Button)panel.FindName("RetryRelease")).Visibility=loading?Visibility.Collapsed:Visibility.Visible;
+            ((Button)panel.FindName("Rollback")).Visibility=loading || !Upgrade.SupportsUpdate?Visibility.Collapsed:Visibility.Visible;
             ((ProgressBar)panel.FindName("InstallProgress")).Visibility=Visibility.Collapsed;
             if(page!=4){Navigate(4);}
             if(release && Reading(4)) ReadAlert(alertsQueue.Release,displayed.Tag);
@@ -736,40 +758,92 @@ namespace ClearBar {
             }
         }
 
-        /// <summary>用户选择更新后按 portable 确定保留便携模式或执行安装。异步下载并验证成功后才退出。</summary>
-        async void BeginUpgrade(bool portable)
+        // 只从更新详情页主动进入。保留原来的最新版本结果，旧版本不进入提醒队列。
+        async void ChoosePrevious()
+        {
+            if(!Upgrade.SupportsUpdate || checkingPrevious || checkingRelease || downloading || quitting || !Reading(4)) return;
+            var origin=displayed;
+            var local=Forms.Application.ProductVersion;
+            var panel=(Grid)Content;
+            var info=(TextBlock)panel.FindName("InstallInfo");
+            checkingPrevious=true;
+            RefreshNews();
+            Updates previous=null;
+            try
+            {
+                previous=await Task.Run(()=>Updates.FetchPrevious(local));
+            }
+            catch(Exception error)
+            {
+                Diagnostics.Trace(Step.Select,0,0,error);
+                if(!quitting && displayed==origin && Reading(4))
+                {
+                    info.Visibility=Visibility.Visible;
+                    info.Foreground=Brushes.Firebrick;
+                    info.Text=Locale.Text("RollbackUnavailable");
+                }
+                return;
+            }
+            finally
+            {
+                checkingPrevious=false;
+                if(!quitting){RefreshNews();}
+            }
+            if(quitting || displayed!=origin || !Reading(4) || downloading || pending!=null) return;
+            if(previous==null)
+            {
+                info.Visibility=Visibility.Visible;
+                info.Foreground=new SolidColorBrush(Color.FromRgb(53,89,119));
+                info.Text=Locale.Text("NoPrevious");
+                return;
+            }
+            string message="ClearBar   "+local+"   →   "+previous.Tag+"\n\n"+Locale.Text("RollbackConfirm");
+            if(MessageBox.Show(this,message,Locale.Text("Rollback"),MessageBoxButton.YesNo,
+                MessageBoxImage.Warning,MessageBoxResult.No)!=MessageBoxResult.Yes) return;
+            if(!quitting && displayed==origin && Reading(4) && pending==null)
+                BeginUpgrade(!Upgrade.Installed,previous);
+        }
+
+        /// <summary>回滚目标只能由回滚确认入口提供。常规更新保留原来的版本限制。</summary>
+        async void BeginUpgrade(bool portable,Updates previous=null)
         {
             if(sending){MessageBox.Show(this,Locale.Text("Sending"),"ClearBar");return;}
-            if(downloading || quitting || displayed==null || !displayed.NewVersion || displayed.WebOnly){return;}
+            bool rollback=previous!=null;
+            if(downloading || checkingPrevious || quitting || displayed==null || pending!=null){return;}
+            if(rollback?!previous.PreviousVersion:(!displayed.NewVersion || displayed.WebOnly)){return;}
 #if !MSIX
             if(changingLogin){return;}
 #endif
             var panel=(Grid)Content;
             var progress=(ProgressBar)panel.FindName("InstallProgress");
             var info=(TextBlock)panel.FindName("InstallInfo");
-            var update=displayed;
+            var update=previous??displayed;
             var source=new CancellationTokenSource();
             cancelDownload=source;
             downloading=true;
             navigate.IsEnabled=false;
             RefreshNews();
-            ((Button)panel.FindName("Install")).IsEnabled=false;
-            ((Button)panel.FindName("Convert")).IsEnabled=false;
             ((Button)panel.FindName("Official")).IsEnabled=false;
+            ((Button)panel.FindName("CancelTransfer")).Visibility=Visibility.Visible;
+            ((Button)panel.FindName("Rollback")).Visibility=Visibility.Collapsed;
+            ((Button)panel.FindName("RetryRelease")).Visibility=Visibility.Collapsed;
+            info.Visibility=Visibility.Visible;
+            info.Foreground=new SolidColorBrush(Color.FromRgb(53,89,119));
+            string target=rollback?update.Tag+"   ":"";
             progress.Visibility=Visibility.Visible;
             progress.Value=0;
-            info.Text=Locale.Text("Download")+"…";
+            info.Text=target+Locale.Text("Download")+"…";
             var report=new Progress<int>(delegate(int value)
             {
                 if(cancelDownload==source && !quitting)
                 {
                     progress.Value=Math.Max(0,value);
-                    info.Text=value<0?Locale.Text("Retry")+"   "+(-value)+"/2":Locale.Text("Download")+"   "+value+"%";
+                    info.Text=target+(value<0?Locale.Text("Retry")+"   "+(-value)+"/2":Locale.Text("Download")+"   "+value+"%");
                 }
             });
             try
             {
-                var package=await Task.Run(()=>Upgrade.Prepare(update,portable,report,source.Token));
+                var package=await Task.Run(()=>Upgrade.Prepare(update,portable,report,source.Token,rollback));
                 if(quitting || source.IsCancellationRequested){package.Dispose();}
                 else{pending=package;}
             }
@@ -778,22 +852,25 @@ namespace ClearBar {
                 if(!quitting && !source.IsCancellationRequested)
                 {
                     TaskbarGuard.Log("update verification",error);
-                    info.Text=Locale.Text("UpgradeFail");
+                    info.Text=Locale.Text(rollback?"RollbackUnavailable":"UpgradeFail");
                     info.Foreground=Brushes.Firebrick;
-                    ShowWarning(true);
+                    if(!rollback){ShowWarning(true);}
                 }
             }
             finally
             {
+                bool canceled=source.IsCancellationRequested;
                 cancelDownload=null;
                 source.Dispose();
                 downloading=false;
                 progress.Visibility=Visibility.Collapsed;
+                ((Button)panel.FindName("CancelTransfer")).Visibility=Visibility.Collapsed;
+                ((Button)panel.FindName("Rollback")).Visibility=Upgrade.SupportsUpdate?Visibility.Visible:Visibility.Collapsed;
+                ((Button)panel.FindName("RetryRelease")).Visibility=Visibility.Visible;
                 navigate.IsEnabled=true;
                 RefreshNews();
-                ((Button)panel.FindName("Install")).IsEnabled=true;
-                ((Button)panel.FindName("Convert")).IsEnabled=true;
                 ((Button)panel.FindName("Official")).IsEnabled=true;
+                if(canceled && !quitting && !quitAfterDownload){ShowNews(displayed,false);}
             }
             if((pending!=null || quitAfterDownload) && !quitting){Quit();}
         }
@@ -868,7 +945,7 @@ namespace ClearBar {
         // 版本检查不等公告，不用公告的结果覆盖安装元数据。用户离开后不切回原页面。
         async void CheckRelease(bool manual)
         {
-            if(quitting || downloading) return;
+            if(quitting || downloading || (checkingPrevious && !manual)) return;
             if(manual)
             {
                 ShowNews(lastRelease,true);
@@ -1049,6 +1126,8 @@ namespace ClearBar {
             menu[2+styles.Length].Text=Locale.Text("Apply");
             menu[menu.Count-1].Text=Locale.Text("Quit")+" · ClearBar";
             tray.Text=Title;
+            windowSettings.SelectMode(normalStyle);
+            RefreshRuleHint();
             ShowMediaSettings();
             RefreshNews();
         }
@@ -1061,8 +1140,8 @@ namespace ClearBar {
             ShowPreview();
             string path=Engine.CurrentPath;
             title.ToolTip=path;
-            title.Text=path.Length==0?Locale.Text(style==Engine.Picture?"MissingImage":"Missing"):
-                gaps.MediaFailed?Locale.Text("MediaError"):path.Substring(path.LastIndexOf('\\')+1);
+            title.Text=path.Length==0?Locale.Text(normalStyle==Engine.Picture?"MissingImage":"Missing"):
+                style==normalStyle && gaps.MediaFailed?Locale.Text("MediaError"):path.Substring(path.LastIndexOf('\\')+1);
             ((TextBlock)panel.FindName("PositionValue")).Text=Engine.CurrentPosition+"%";
             ((TextBlock)panel.FindName("SizeValue")).Text=Engine.CurrentScale+"%";
         }
@@ -1072,7 +1151,7 @@ namespace ClearBar {
         {
             if(Content==null){return;}
             var image=(Image)((Grid)Content).FindName("MediaPreview");
-            var source=IsVisible && page==0 && Engine.IsMedia(style)?gaps.Preview:null;
+            var source=IsVisible && page==0 && !Suspended && style==normalStyle && Engine.IsMedia(style)?gaps.Preview:null;
             image.Source=source;
             if(source==null){return;}
             Rect area=Motion.Fit(420,39,(int)Math.Max(1,source.Width),(int)Math.Max(1,source.Height),Engine.CurrentScale,Engine.CurrentPosition);
@@ -1121,21 +1200,21 @@ namespace ClearBar {
             };
             ((Button)panel.FindName("Browse")).Click+=delegate
             {
-                bool picture=style==Engine.Picture;
+                bool picture=normalStyle==Engine.Picture;
                 var dialog=new Microsoft.Win32.OpenFileDialog
                 {
                     Title=Locale.Text(picture?"MissingImage":"Missing"),Filter=picture?"PNG · JPEG · BMP|*.png;*.jpg;*.jpeg;*.bmp":"GIF · MP4 · M4V · WMV|*.gif;*.mp4;*.m4v;*.wmv",CheckFileExists=true
                 };
                 if(dialog.ShowDialog(this)==true)
                 {
-                    if(!Motion.Local(dialog.FileName,picture) || (style==Engine.Picture)!=picture || !Engine.IsMedia(style))
+                    if(!Motion.Local(dialog.FileName,picture) || (normalStyle==Engine.Picture)!=picture || !Engine.IsMedia(normalStyle))
                     {
                         MessageBox.Show(this,Locale.Text("MediaError"),"ClearBar");
                         return;
                     }
                     if(picture){Engine.PicturePath=dialog.FileName;}
                     else{Engine.MediaPath=dialog.FileName;}
-                    gaps.StopMedia();
+                    if(style==normalStyle) gaps.StopMedia();
                     Try(Check);
                     DelaySave();
                 }
@@ -1162,10 +1241,14 @@ namespace ClearBar {
             {
                 generation++;
                 pointerTimer.Stop();
+                renderingParked=false;
                 native.Restore(hwnd);
                 native.Retry();
                 usingFallback=false;
-                gaps.Dispose();
+                // 独占全屏的分辨率切换可能早于或晚于前台事件。只重建绘图目标。
+                if(msg==0x7E && Engine.Fullscreen==FullscreenAction.Pause && Engine.IsMedia(style))
+                    gaps.ParkForDisplayChange();
+                else gaps.Dispose();
                 whole.Stop();
                 refreshLayout=true;
                 untilCheck=1;
@@ -1194,7 +1277,7 @@ namespace ClearBar {
             var view=new Window{Title=Locale.Text("Sample"),Owner=this,ShowInTaskbar=false,ShowActivated=false,
                 Width=292,Height=148,Left=Math.Max(min.X,Math.Min(x,max.X-292)),Top=Math.Max(min.Y,Math.Min(y,max.Y-148)),
                 WindowStyle=WindowStyle.None,ResizeMode=ResizeMode.NoResize,AllowsTransparency=true,Background=Brushes.Transparent};
-            var label=new TextBlock{Text=Locale.Text("Sample")+"  ·  "+Locale.Text(Engine.Modes[style]),Foreground=Brushes.White,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(12,0,0,0)};
+            var label=new TextBlock{Text=Locale.Text("Sample")+"  ·  "+Locale.Text(Engine.Modes[normalStyle]),Foreground=Brushes.White,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(12,0,0,0)};
             var close=new Button{Content="×",FontSize=17,Width=30,Height=26,HorizontalAlignment=HorizontalAlignment.Right,
                 Foreground=Brushes.White,Background=Brushes.Transparent,BorderThickness=new Thickness(0),ToolTip=Locale.Text("End")};
             close.Click+=delegate{view.Close();};
@@ -1203,12 +1286,12 @@ namespace ClearBar {
             header.Children.Add(close);
             header.MouseLeftButtonDown+=delegate{view.DragMove();};
             view.Content=new Border{BorderBrush=Brushes.White,BorderThickness=new Thickness(1),Background=material,Child=header};
-            if(style==1)
+            if(normalStyle==1)
             {
                 view.SourceInitialized+=delegate
                 {
                     // 只给澄栏新建的试色窗设置近乎无色的磨砂底，窗口销毁时随之释放。
-                    var acrylic=new Accent{Mode=4,Flags=2,Color=0x014D3521};
+                    var acrylic=new Accent{Mode=4,Flags=2,Color=Engine.AutoAcrylic?0x01000000u:0x014D3521u};
                     object enabled=Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","EnableTransparency",1);
                     if(SystemParameters.HighContrast || object.Equals(enabled,0) ||
                         !new Probe().Access(new WindowInteropHelper(view).Handle,ref acrylic,true))
@@ -1235,14 +1318,18 @@ namespace ClearBar {
         void SaveChanges()
         {
             saveTimer.Stop();
-            Engine.Save(style,Engine.RestartOnCrash);
+            // 定时写入遇到文件占用时保留未保存标记，正常退出前再试一次。
+            saveFailed=true;
+            Engine.Save(normalStyle,Engine.RestartOnCrash);
+            saveFailed=false;
         }
 
         void Try(Action f) {
             try{f();}catch(Exception ex){untilCheck=20;TaskbarGuard.Log("operation",ex);Set(Locale.Text("Error"),Locale.Text("Error"),false);Reveal();}
         }
         void Set(string text,string more,bool ok) {
-            int route=!ok?(text==Locale.Text("Wait")?4:5):style==Engine.Split?3:native.Active?1:allXaml?2:6;
+            int route=!ok?(text==Locale.Text("Wait")?4:5):
+                Suspended?(fullscreenAction==FullscreenAction.Pause?7:8):style==Engine.Split?3:native.Active?1:allXaml?2:6;
             diagnosticRoute=route;
             Diagnostics.Record(style,route,native.LastError);
             if(status.Text==text && detail.Text==more && dot.Fill==(ok?Brushes.MediumSeaGreen:Brushes.DarkOrange))
@@ -1256,7 +1343,7 @@ namespace ClearBar {
             badge.ToolTip=more;
             tray.Text="ClearBar · "+text;
             // 只记录本次启动首次完成检查，区分进程启动和真正接管任务栏。
-            if(ok && !readyLogged)
+            if(ok && !Suspended && !readyLogged)
             {
                 readyLogged=true;
                 TaskbarGuard.Log("ready "+text+" "+more+" tray="+tray.Visible+" guard="+guard.Alive+
@@ -1312,11 +1399,10 @@ namespace ClearBar {
                 }
                 int failed;
                 int count=segments.Update(layouts,out failed);
-                if(!whole.Stop(true))
-                {
-                    failed++;
-                }
-                pointerTimer.IsEnabled=count>0 && failed==0;
+                bool foregroundRestored=whole.Stop(true);
+                if(!foregroundRestored) failed++;
+                // 另一块屏幕恢复失败时仍为成功的分段保留原生右键热点。
+                pointerTimer.IsEnabled=count>0 && foregroundRestored && guard.Alive;
                 if(failed!=0)
                 {
                     Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
@@ -1356,6 +1442,46 @@ namespace ClearBar {
 
         bool splitPrepared;
 
+        // 布局在后台扫描或提交阶段全部失效时，也必须撤销上一次的透明背景和裁剪。
+        void RestoreSplit(string reason)
+        {
+            untilCheck=1;
+            pointerTimer.Stop();
+            int failed;
+            segments.Update(null,out failed);
+            bool restored=whole.Stop();
+            restored&=native.Restore(Controller);
+            restored&=recovery.Restore()==0;
+            gaps.Dispose();
+            if(failed!=0 || !restored)
+                Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
+            else
+                Set(Locale.Text("Wait"),Locale.Text(reason),false);
+        }
+
+        // 原生端点就绪或前景启动成功，不代表每块屏幕的磨砂分段都已放置。
+        bool IncompleteSplit(int total,bool nativeSplit=false)
+        {
+            if(style!=Engine.Split || !Engine.SplitGlass) return false;
+            total=Math.Max(total,gaps.SplitTotal);
+            int count=gaps.SplitApplied;
+            if(nativeSplit && count>0)
+            {
+                if(!native.Restore(Controller,gaps.HasSplit))
+                {
+                    untilCheck=1;
+                    Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
+                    return true;
+                }
+                count=Math.Min(count,native.Count);
+            }
+            if(count==0){RestoreSplit("NoSpace");return true;}
+            if(count==total) return false;
+            untilCheck=1;
+            Set(Locale.Text("Partial"),count+" / "+total+" "+Locale.Text("SplitInfo"),false);
+            return true;
+        }
+
         /// <summary>后台读取分段边界后再交给当前渲染器。无参数和返回值，切换期间丢弃过期结果。</summary>
         async void CheckGlassSplit()
         {
@@ -1368,10 +1494,9 @@ namespace ClearBar {
                 refreshLayout=false;
                 var layouts=await Task.Run(()=>segments.Scan(refresh));
                 if(quitting || version!=generation){return;}
-                if(layouts.Count==0 || layouts.ContainsValue(null))
+                if(!System.Linq.Enumerable.Any(layouts.Values,layout=>layout!=null))
                 {
-                    gaps.Hide();
-                    Set(Locale.Text("Wait"),Locale.Text("NoSpace"),false);
+                    RestoreSplit(layouts.Count==0?"NoBar":"NoSpace");
                     return;
                 }
                 gaps.SplitAreas=layouts;
@@ -1381,7 +1506,7 @@ namespace ClearBar {
             catch(Exception error)
             {
                 TaskbarGuard.Log("split material",error);
-                if(!quitting && version==generation){Set(Locale.Text("Retry"),Locale.Text("Restore"),false);}
+                if(!quitting && version==generation) Try(delegate{RestoreSplit("Blur");});
             }
             finally
             {
@@ -1422,17 +1547,11 @@ namespace ClearBar {
                     bool restored=whole.Stop();
                     gaps.Dispose();
                     untilCheck=5;
-                    if(failed!=0 || !restored)
-                    {
-                        Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
-                    }
-                    else
-                    {
-                        Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
-                    }
+                    Set(Locale.Text("Retry"),failed!=0 || !restored?Locale.Text("Restore"):Locale.Text("NoBar"),false);
                     return;
                 }
-                if(Engine.IsMedia(style) && (Engine.CurrentPath.Length==0 || gaps.MediaFailed))
+                if(IncompleteSplit(total)) return;
+                if(Engine.IsMedia(style) && (Engine.MediaFile(style).Length==0 || gaps.MediaFailed))
                 {
                     Set(Locale.Text(Engine.Modes[style]),Locale.Text(gaps.MediaFailed?"MediaError":style==Engine.Picture?"MissingImage":"Missing"),false);
                     return;
@@ -1483,7 +1602,7 @@ namespace ClearBar {
             bool media=Engine.IsMedia(style);
             bool textOnly=style==Engine.Split && !glassSplit && Engine.LetterMode!=0 && !SystemParameters.HighContrast;
             bool custom=glassSplit || media || (style==2 && Engine.DarkTint!=Engine.DefaultDark) ||
-                (style==1 && Engine.Tint!=Engine.DefaultTint);
+                (style==1 && !Engine.AutoAcrylic && Engine.Tint!=Engine.DefaultTint);
             bool wanted=NativeTransport.Included && Engine.NativePreferred && (NativeTaskbar.Supports(style) || glassSplit || media || textOnly);
             if(!wanted || (usingFallback && native.LateReady())) usingFallback=false;
             if(!wanted || usingFallback)
@@ -1506,7 +1625,11 @@ namespace ClearBar {
                 return ink==NativeResult.Restoring;
             }
             pointerTimer.Stop();
-            if(whole.Areas.Count!=0 || !custom){gaps.Hide();}
+            if(whole.Areas.Count!=0 || !custom)
+            {
+                // 从合成切回原生时，沿用同一媒体的解码器和时间轴。
+                if(media) gaps.Park(); else gaps.Hide();
+            }
             int failed;
             segments.Update(null,out failed);
             if(!whole.Stop() || failed!=0 || recovery.Restore()!=0 || !guard.EnsureMonitor())
@@ -1516,7 +1639,8 @@ namespace ClearBar {
                 Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
                 return true;
             }
-            var result=native.Apply(Controller,custom?0:style,Engine.BarTransparency);
+            var result=native.Apply(Controller,custom?0:style,Engine.BarTransparency,
+                glassSplit?gaps.SplitAreas:null);
             if(result==NativeResult.Active)
             {
                 if(custom && !gaps.BehindNative(style))
@@ -1527,7 +1651,8 @@ namespace ClearBar {
                     return true;
                 }
                 renderer.Text="XAML";
-                if(media && (Engine.CurrentPath.Length==0 || gaps.MediaFailed))
+                if(glassSplit && IncompleteSplit(native.Count,true)) return true;
+                if(media && (Engine.MediaFile(style).Length==0 || gaps.MediaFailed))
                 {
                     Set(Locale.Text(Engine.Modes[style]),Locale.Text(gaps.MediaFailed?"MediaError":style==Engine.Picture?"MissingImage":"Missing"),false);
                     return true;
@@ -1566,6 +1691,11 @@ namespace ClearBar {
                 desktopWait.Stop();
                 waitingForDesktop=false;
                 TaskbarGuard.Log("login probe elapsedMs="+launch.ElapsedMilliseconds);
+            }
+            if(Suspended)
+            {
+                SuspendRendering();
+                return;
             }
             // 两端磨砂只改变澄栏自有材质的区域。标准分段仍走原有系统背景流程。
             if(style==Engine.Split && Engine.SplitGlass && !splitPrepared)
@@ -1620,7 +1750,7 @@ namespace ClearBar {
                     // 面板已展开且空闲时再创建隐藏的材质目标。托盘启动和分段模式无需预先加载。
                     Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate
                     {
-                        if(!quitting && IsVisible && style==0 && !preparing && !gaps.Initialized && whole.Areas.Count!=0)
+                        if(!quitting && !Suspended && IsVisible && style==0 && !preparing && !gaps.Initialized && whole.Areas.Count!=0)
                         {
                             try
                             {
@@ -1642,7 +1772,14 @@ namespace ClearBar {
                 return;
             }
             untilCheck=total==0?3:20;
-            if(total==0 || Engine.IsMedia(style))
+            if(style==Engine.Split)
+            {
+                // 传统任务栏的整条颜色回读不能证明已绘出两端分段。
+                untilCheck=3;
+                if(recovery.Restore()!=0) Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
+                else Set(Locale.Text("Wait"),Locale.Text(total==0?"NoBar":"Blur"),false);
+            }
+            else if(total==0 || Engine.IsMedia(style))
             {
                 Set(Locale.Text("Wait"),Locale.Text("NoBar"),false);
             }
@@ -1661,10 +1798,7 @@ namespace ClearBar {
         {
             generation++;
             if(palette!=null && palette.Visibility==Visibility.Visible){OpenPalette(false);}
-            if(i!=style && Engine.IsMedia(style))
-            {
-                gaps.StopMedia();
-            }
+            // 首页与托盘只改常规样式，最大化的临时选择由控制台单独管理。
             if(Engine.IsMedia(i) && swatch!=null){swatch.Close();}
             if(i==Engine.Split)
             {
@@ -1675,9 +1809,11 @@ namespace ClearBar {
                 }
                 Set(Locale.Text("Loading"),Locale.Text("Loading"),false);
             }
-            bool recreate=swatch!=null && style!=i;
-            style=i;
+            bool recreate=swatch!=null && normalStyle!=i;
+            normalStyle=i;
+            windowSettings.SelectMode(normalStyle);
             Engine.PictureSelected=i==Engine.Picture;
+            ReadWindows();
             syncMedia=true;
             var panel=(Grid)Content;
             ((Slider)panel.FindName("PositionSlider")).Value=Engine.CurrentPosition;
@@ -1698,23 +1834,26 @@ namespace ClearBar {
         {
             for(int i=0;i<styles.Length;i++)
             {
-                styles[i].IsChecked=i==style;
+                styles[i].IsChecked=i==normalStyle;
             }
-            int basis=Engine.Material(style);
-            barOptions.Visibility=basis==1 || style==2?Visibility.Visible:Visibility.Collapsed;
+            int basis=Engine.Material(normalStyle);
+            barOptions.Visibility=basis==1 || normalStyle==2?Visibility.Visible:Visibility.Collapsed;
             var panel=(Grid)Content;
-            bool motion=Engine.IsMedia(style);
+            bool motion=Engine.IsMedia(normalStyle);
             syncingBase=true;
             ((ComboBox)panel.FindName("MediaBase")).SelectedIndex=motion?basis:0;
             syncingBase=false;
-            ((FrameworkElement)panel.FindName("BarLine")).Visibility=basis==1?Visibility.Visible:Visibility.Collapsed;
-            ((FrameworkElement)panel.FindName("BarSlider")).Visibility=basis==1?Visibility.Visible:Visibility.Collapsed;
-            ((TextBlock)panel.FindName("ColorLabel")).Text=Locale.Text(style==2?"DarkColor":"Color");
+            bool manual=basis==1 && !Engine.AutoAcrylic;
+            ((FrameworkElement)panel.FindName("UntintedRow")).Visibility=basis==1?Visibility.Visible:Visibility.Collapsed;
+            ((FrameworkElement)panel.FindName("TintRow")).Visibility=manual || normalStyle==2?Visibility.Visible:Visibility.Collapsed;
+            ((FrameworkElement)panel.FindName("BarLine")).Visibility=manual?Visibility.Visible:Visibility.Collapsed;
+            ((FrameworkElement)panel.FindName("BarSlider")).Visibility=manual?Visibility.Visible:Visibility.Collapsed;
+            ((TextBlock)panel.FindName("ColorLabel")).Text=Locale.Text(normalStyle==2?"DarkColor":"Color");
             ((StackPanel)panel.FindName("MediaOptions")).Visibility=motion?Visibility.Visible:Visibility.Collapsed;
             if(motion){ShowMediaSettings();}
             else{ShowPreview();}
-            sample.Visibility=style==Engine.Split || motion?Visibility.Collapsed:Visibility.Visible;
-            bool split=style==Engine.Split;
+            sample.Visibility=normalStyle==Engine.Split || motion?Visibility.Collapsed:Visibility.Visible;
+            bool split=normalStyle==Engine.Split;
             ((Grid)panel.FindName("SplitOptions")).Visibility=split?Visibility.Visible:Visibility.Collapsed;
             foreach(Border piece in island.Children)
             {
@@ -1738,14 +1877,29 @@ namespace ClearBar {
             bool edge=Engine.ClearGlass && !SystemParameters.HighContrast;
             ApplyLiquid(panel,edge);
             tint.Opacity=glass?1-.88*Engine.PanelTransparency/100.0:1;
-            uint selected=style==2?Engine.DarkTint:Engine.Tint;
+            uint selected=normalStyle==2?Engine.DarkTint:Engine.Tint;
             ((Border)panel.FindName("TintChip")).Background=new SolidColorBrush(Rgb(selected));
             ((TextBlock)panel.FindName("TintHex")).Text="#"+selected.ToString("X6");
-            uint color=Engine.ColorValue(style);
+            ShowUntintedPreview(panel,Engine.AutoAcrylic && (normalStyle==1 || (normalStyle==Engine.Split && Engine.SplitGlass)));
+            uint color=Engine.ColorValue(normalStyle);
             material.Color=Color.FromArgb((byte)(color>>24),(byte)color,(byte)(color>>8),(byte)(color>>16));
         }
 
         void Reveal(){Show();WindowState=WindowState.Normal;Activate();}
+        // 后台退出不能隐式丢弃草稿、确认对话框或中断安装和自启设置。
+        bool ExitBlocked()
+        {
+            if(quitting || downloading || pending!=null || sending || addingFile ||
+                feedbackFiles.Count!=0 || ComponentDispatcher.IsThreadModal) return true;
+#if !MSIX
+            if(changingLogin || removal!=null) return true;
+#endif
+            var panel=(Grid)Content;
+            foreach(string field in new[]{"Subject","Details","Contact"})
+                if(((TextBox)panel.FindName(field)).Text.Length!=0) return true;
+            return false;
+        }
+
         void Quit()
         {
             if(quitting) return;
@@ -1779,22 +1933,23 @@ namespace ClearBar {
                 return;
             }
             exitStarted=true;
+            windows.Dispose();
             StopScenes();
             if(cancelDownload!=null){cancelDownload.Cancel();}
             if(cancelFeedback!=null){cancelFeedback.Cancel();}
             releaseGeneration++;
             noticeGeneration++;
             guard.BeginExit();
-            TaskbarGuard.Log(ending?"session ending":"user exit");
+            TaskbarGuard.Log(ending?"session ending":commandExit?"command exit":"user exit");
             timer.Stop();
             desktopWait.Stop();
             pointerTimer.Stop();
             applyTimer.Stop();
             gaps.Dispose();
-            if(saveTimer.IsEnabled)
+            if(saveTimer.IsEnabled || saveFailed)
             {
                 try { SaveChanges(); }
-                catch(Exception ex) { Trace.WriteLine(ex.Message); }
+                catch(Exception ex) { saveFailed=true;Trace.WriteLine(ex.Message); }
             }
             while(true)
             {
@@ -1808,8 +1963,9 @@ namespace ClearBar {
                     restoredForUpdate=!ending;
                     break;
                 }
-                if(ending)
+                if(ending || commandExit)
                 {
+                    // 命令行不弹模态窗口。未完成的恢复由保护进程接手，并向调用方返回失败。
                     break;
                 }
                 if(MessageBox.Show(this,Locale.Text("Confirm"),"ClearBar",MessageBoxButton.YesNo,MessageBoxImage.Warning)!=MessageBoxResult.Yes)
@@ -1825,6 +1981,13 @@ namespace ClearBar {
         /// <summary>处理启动参数 args 和单实例唤醒，运行桌面消息循环，无返回值。</summary>
         [STAThread] static void Main(string[] args)
         {
+            // 必须先于单实例唤醒、偏好读取和任何窗口创建。未运行时退出命令不启动应用。
+            if(args.Length>0 && args[0]=="--exit")
+            {
+                Environment.ExitCode=args.Length==1?
+                    ExitCommand.Send(ExitCommand.Name,TaskbarGuard.SignalName,12000):ExitCommand.Unavailable;
+                return;
+            }
 #if !MSIX
             // 仅由安装向导在可见的启动选项确认后调用；便携版和日常启动不进入此分支。
             if(args.Length==1 && (args[0]=="--setup-normal" || args[0]=="--setup-quick" || args[0]=="--remove-login"))
@@ -1895,6 +2058,9 @@ namespace ClearBar {
                     }
                     var application=new Application();
                     app=new App(show,initialStyle,atLogin,clock);
+                    try { app.exitCommand=new ExitCommand(ExitCommand.Name); }
+                    catch(UnauthorizedAccessException ex){TaskbarGuard.Log("exit event",ex);}
+                    catch(WaitHandleCannotBeOpenedException ex){TaskbarGuard.Log("exit event",ex);}
                     app.guard.Restarted=restarting;
                     application.MainWindow=app;
                     if(args.Length==1 && args[0]=="--update-failed")
@@ -1918,6 +2084,12 @@ namespace ClearBar {
                         Environment.ExitCode=TaskbarGuard.CrashExit;
                     }
                     app.icon.Dispose();
+                    if(app.commandExit)
+                    {
+                        show.Dispose();
+                        app.exitCommand.Finish(app.restoredForUpdate && !app.saveFailed);
+                        return;
+                    }
 #if !MSIX
                     if(app.removal!=null && !app.ending)
                     {
@@ -1959,6 +2131,10 @@ namespace ClearBar {
                     {
                         MessageBox.Show(error.Message,"ClearBar");
                     }
+                }
+                finally
+                {
+                    if(app!=null && app.exitCommand!=null) app.exitCommand.Dispose();
                 }
             }
         }

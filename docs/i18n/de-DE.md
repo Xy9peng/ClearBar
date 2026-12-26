@@ -36,9 +36,9 @@
 
 <br>
 
-<img src="de-DE/panel.png" width="47%" alt="Hauptfenster · Acryl">　<img src="de-DE/console.png" width="44%" alt="Einstellungen · Deutsch">
+<img src="de-DE/panel.png" width="46%" alt="Startseite · Fenster und Taskleiste im Modus „Transparent“">　<img src="de-DE/console.png" width="46%" alt="Einstellungen · Deutsch">
 
-[**Vorschau · 1.0.20261224.07**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261224.07)<br>
+[**Vorschau · 1.0.20261226.12**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261226.12)<br>
 Aktiviere „Flüssigglas“ in den Einstellungen. Die Lichtreflexe an den Kartenrändern folgen dem Mauszeiger.
 
 </div>
@@ -46,10 +46,14 @@ Aktiviere „Flüssigglas“ in den Einstellungen. Die Lichtreflexe an den Karte
 ## ✨ Funktionen
 
 - **Transparenz und Unschärfe** · Je nach Modus verwendet ClearBar natives XAML oder Echtzeitkomposition. Beim Beenden stellt ClearBar das ursprüngliche Aussehen der Taskleiste wieder her.
+- **Acryl ohne Färbung** · Aktiviere die Option, um den Hintergrund ohne zusätzliche Farbe weichzuzeichnen. Schaltest du sie aus, gelten wieder deine gespeicherte Farbe und Transparenz.
+- **Fenster und Taskleiste** · Wähle auf der Startseite einen Taskleistenstil für maximierte Fenster. Jeder der sechs Standardmodi speichert deine Auswahl separat.
+- **Vollbild** · Für alle Modi gilt dieselbe Regel, auch bei randlosem Vollbild. Du kannst die Effekte beibehalten, die Darstellung pausieren und die Wiedergabeposition speichern oder die Darstellung stoppen und Ressourcen freigeben.
 - **Farben der Taskleiste** · Wähle die Systemfarbe, Schwarz oder Weiß für den Text. Für Bilder und Animationen kannst du den Hintergrund jeweils auf Transparent oder Acryl stellen.
 - **Mehrere Bildschirme** · Die Darstellung passt sich an die Taskleiste jedes Bildschirms an. Skalierung und horizontale Position werden für Bilder und Animationen getrennt gespeichert.
-- **12 Sprachen** · Öffne **Einstellungen** und wähle im Menü links von **Updates suchen** deine Sprache. Hier kannst du auch die Fenstertransparenz, den Start bei der Anmeldung und den Neustart nach einem Absturz einstellen.
-- **Updates und Mitteilungen** · Beide Benachrichtigungen lassen sich einzeln ein- und ausschalten. Installiere Updates direkt in der App oder lade sie von GitHub herunter. Bei genügend Platz zeigt die Startseite Mitteilungen und Versionsstatus. Nach dem Update startet nur ClearBar neu.
+- **12 Sprachen** · Öffne die **Einstellungen** und wähle im Menü **Sprache** die gewünschte Sprache aus. Hier kannst du auch die Fenstertransparenz, den Start bei der Anmeldung und den Neustart nach einem Absturz einstellen.
+- **Updates und Mitteilungen** · Beide Benachrichtigungen lassen sich einzeln ein- und ausschalten. Installiere Updates direkt in der App oder lade sie von GitHub herunter. Scrolle auf der Startseite nach unten, um Mitteilungen zu lesen und nach Updates zu suchen. Nach dem Update startet nur ClearBar neu.
+- **Zur vorigen stabilen Version** · Wähle auf der Update-Seite „Zur vorigen Version“ und bestätige den Wechsel. In der älteren Version können aktuelle Fehlerbehebungen fehlen. Einstellungen, die es nur in der neueren Version gibt, können verloren gehen.
 - **Feedback** · Unter **Einstellungen → Feedback** siehst du die beigefügten Diagnosedaten vor dem Senden. Bei ausgeschalteter Protokollierung wird nur der aktuelle Zustand angehängt.
 
 - **Datenschutz und Deinstallation** · Die freiwillige Zählung sendet nur eine Zufalls-ID. Die Deinstallation auf der Feedbackseite erfordert zwei Bestätigungen. Eigene Medien bleiben erhalten.

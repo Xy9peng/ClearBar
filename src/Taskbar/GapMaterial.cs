@@ -256,9 +256,20 @@ namespace ClearBar
         }
 
         /// <summary>隐藏此前材质，解除实时模糊并保留空闲窗口供下次使用。无参数及返回值。</summary>
+        internal void Park()
+        {
+            if(motion!=null && !motion.Suspend(true)) StopMedia();
+            HideSurfaces();
+        }
+
         internal void Hide()
         {
             StopMedia();
+            HideSurfaces();
+        }
+
+        void HideSurfaces()
+        {
             if(current>0)
             {
                 foreach(var surface in surfaces.Values)
@@ -270,6 +281,31 @@ namespace ClearBar
         }
 
         internal IReadOnlyDictionary<IntPtr,Segments.Layout> SplitAreas {get;set;}
+        internal int SplitApplied {get;private set;}
+        internal int SplitTotal {get;private set;}
+        internal bool HasSplit(IntPtr bar){return surfaces.ContainsKey(bar);}
+
+        // 扫描和提交分属两个时刻。句柄复用、缩放和移屏都可能让旧边界失效。
+        internal static Segments.Layout SplitClip(IReadOnlyDictionary<IntPtr,Segments.Layout> scan,
+            IntPtr bar,Segments.Layout frame,int left,int top)
+        {
+            Segments.Layout clip;
+            if(scan==null || frame==null || !scan.TryGetValue(bar,out clip) || clip==null ||
+                clip.Owner==0 || clip.Content==IntPtr.Zero || clip.Owner!=frame.Owner || clip.Content!=frame.Content ||
+                clip.Width!=frame.Width || clip.Height!=frame.Height || clip.Left!=left || clip.Top!=top ||
+                clip.Height<28 || clip.Height>180 || clip.Width<8*clip.Height ||
+                clip.Start<clip.Height || clip.End>clip.Width-clip.Height || clip.End<=clip.Start ||
+                clip.End-clip.Start<2*clip.Height) return null;
+            return clip;
+        }
+
+        void DropSurface(IntPtr bar)
+        {
+            Surface surface;
+            if(!surfaces.TryGetValue(bar,out surface)) return;
+            surfaces.Remove(bar);
+            surface.Dispose();
+        }
 
         /// <summary>在原生透明背景后放置 style 的自有材质，返回是否成功。保留系统图标和点击范围。</summary>
         internal bool BehindNative(int style)
@@ -282,7 +318,12 @@ namespace ClearBar
                 foreach(var bar in probe.Read())
                 {
                     Bounds box;
-                    if(!GetWindowRect(bar,out box)){return false;}
+                    if(!GetWindowRect(bar,out box))
+                    {
+                        if(style!=Engine.Split) return false;
+                        areas[bar]=null;
+                        continue;
+                    }
                     int width=box.Right-box.Left;
                     areas[bar]=new Segments.Layout{Width=width,End=width,Height=box.Bottom-box.Top,
                         Owner=probe.Owner(bar),Content=probe.Content(bar)};
@@ -296,6 +337,9 @@ namespace ClearBar
         internal bool Update(IReadOnlyDictionary<IntPtr,Segments.Layout> layouts,int style,bool warm=false)
         {
             bool split=style==Engine.Split;
+            SplitTotal=split?layouts.Count:0;
+            SplitApplied=0;
+            bool picture=style==Engine.Picture;
             bool hasMedia=Engine.IsMedia(style);
             style=split?1:Engine.Material(style);
             if(!warm && style==0 && !hasMedia)
@@ -320,7 +364,8 @@ namespace ClearBar
             {
                 if(hasMedia)
                 {
-                    if(motion==null){motion=new Motion(MediaChanged);}
+                    if(motion==null){motion=new Motion(MediaChanged,picture);}
+                    else if(!motion.Suspend(false)){return false;}
                     motion.Prune(layouts);
                 }
                 else{StopMedia();}
@@ -335,8 +380,7 @@ namespace ClearBar
                 {
                     if(!layouts.ContainsKey(bar) || layouts[bar]==null)
                     {
-                        surfaces[bar].Dispose();
-                        surfaces.Remove(bar);
+                        DropSurface(bar);
                     }
                 }
                 foreach(var item in layouts)
@@ -351,7 +395,15 @@ namespace ClearBar
                     if(probe.Owner(bar)!=gap.Owner || probe.Content(bar)!=gap.Content || !IsWindowVisible(bar) ||
                         !GetWindowRect(bar,out box) || box.Right-box.Left!=gap.Width || box.Bottom-box.Top!=gap.Height)
                     {
+                        if(split){DropSurface(bar);continue;}
                         return false;
+                    }
+                    Segments.Layout clip=split?SplitClip(SplitAreas,bar,gap,box.Left,box.Top):null;
+                    if(split && clip==null)
+                    {
+                        // 只撤下该屏旧材质，避免缺失坐标被当作整条磨砂或影响其他屏。
+                        DropSurface(bar);
+                        continue;
                     }
                     int x=box.Left+gap.Start,y=box.Top,w=gap.End-gap.Start,h=gap.Height;
                     IntPtr front=gap.Front==IntPtr.Zero?bar:gap.Front;
@@ -364,26 +416,33 @@ namespace ClearBar
                         if(style==0){continue;}
                         front=motion.WindowFor(bar);
                     }
-                    Surface surface;
-                    bool added=!surfaces.TryGetValue(bar,out surface);
-                    if(added)
+                    try
                     {
-                        surface=new Surface();
-                        surfaces.Add(bar,surface);
-                        surface.Create(this,w,h);
+                        Surface surface;
+                        bool added=!surfaces.TryGetValue(bar,out surface);
+                        if(added)
+                        {
+                            surface=new Surface();
+                            surfaces.Add(bar,surface);
+                            surface.Create(this,w,h);
+                        }
+                        if(added || current!=style) surface.SetMode(compositor,style);
+                        if(!surface.Clip(clip) || (!warm && !surface.Place(front,x,y,w,h)))
+                        {
+                            if(split){DropSurface(bar);continue;}
+                            return false;
+                        }
                     }
-                    if(added || current!=style)
+                    catch(Exception error)
                     {
-                        surface.SetMode(compositor,style);
+                        // 只隔离本屏窗口和合成目标的可恢复错误。公共合成器异常仍走整体恢复。
+                        if(!split || !(error is COMException || error is System.ComponentModel.Win32Exception ||
+                            error is InvalidOperationException || error is ArgumentException)) throw;
+                        DropSurface(bar);
+                        TaskbarGuard.Log("split surface",error);
+                        continue;
                     }
-                    Segments.Layout clip=null;
-                    if(split && (SplitAreas==null || !SplitAreas.TryGetValue(bar,out clip) || clip==null ||
-                        clip.Width!=gap.Width || clip.Height!=gap.Height)){return false;}
-                    if(!surface.Clip(clip)){return false;}
-                    if(!warm && !surface.Place(front,x,y,w,h))
-                    {
-                        return false;
-                    }
+                    if(split && !warm) SplitApplied++;
                 }
                 current=style;
                 success=true;
@@ -403,6 +462,21 @@ namespace ClearBar
         public void Dispose()
         {
             StopMedia();
+            ReleaseSurfaces();
+        }
+
+        internal void ParkForDisplayChange()
+        {
+            if(motion!=null)
+            {
+                if(motion.Suspend(true)) motion.DetachTargets();
+                else StopMedia();
+            }
+            ReleaseSurfaces();
+        }
+
+        void ReleaseSurfaces()
+        {
             foreach(var surface in surfaces.Values)
             {
                 surface.Dispose();

@@ -27,6 +27,22 @@ namespace ClearBar
         internal static int PicturePosition=50,PictureScale=100;
         internal const uint DefaultTint=0x21354D;
         internal static uint Tint=DefaultTint;
+        internal static bool AutoAcrylic;
+        // 只记住用户选择的常规样式和全屏策略，运行时的临时切换不写入常规样式。
+        internal static FullscreenAction Fullscreen;
+        // 按首页的常规模式索引。临时显示的样式不会再次触发其他模式的规则。
+        static readonly int[] maximizedStyles=Array.ConvertAll(Modes,mode=>-1);
+        internal static int MaximizedFor(int normal){return maximizedStyles[normal];}
+        internal static void SetMaximized(int normal,int target)
+        {
+            maximizedStyles[normal]=target>=0 && target<Modes.Length?target:-1;
+        }
+        internal static bool WatchWindows(int normal)
+        {
+            int target=MaximizedFor(normal);
+            return Fullscreen!=FullscreenAction.Keep || (target>=0 && target!=normal);
+        }
+        internal static string MediaFile(int mode){return mode==Picture?PicturePath:MediaPath;}
         internal static bool SplitGlass,Notices;
         internal static readonly int[] Intervals={10,30,120,360,1440};
         internal static int ReleaseMinutes=360;
@@ -123,6 +139,19 @@ namespace ClearBar
             Logging=lines.Length<26 || lines[25]=="1";
             int days=Percent(lines,26,1,7);
             KeepDays=Array.IndexOf(Retention,days)<0?7:days;
+            // 仅显式启用无着色磨砂。旧版默认色、手动配色及透明度均保持原样。
+            AutoAcrylic=lines.Length>27 && lines[27]=="1";
+            Fullscreen=lines.Length>28 && lines[28]=="1"?FullscreenAction.Pause:
+                lines.Length>28 && lines[28]=="2"?FullscreenAction.Stop:FullscreenAction.Keep;
+            // 早期 .12 只有一个全局目标，首次读取时继承到六种模式。新版逐项容错。
+            string[] targets=lines.Length>30?lines[30].Split(','):null;
+            for(int mode=0;mode<Modes.Length;mode++)
+            {
+                string value=targets==null?(lines.Length>29?lines[29]:null):
+                    (mode<targets.Length?targets[mode]:null);
+                int target;
+                SetMaximized(mode,int.TryParse(value,out target)?target:-1);
+            }
             PictureSelected=false;
             PanelTransparency=55;
             BarTransparency=60;
@@ -160,7 +189,9 @@ namespace ClearBar
                 NativePreferred?"1":"0",PicturePath,PicturePosition.ToString(),PictureScale.ToString(),Tint.ToString("X6"),
                 SplitGlass?"1":"0",Notices?"1":"0",Unlocked.ToString(),Theme.ToString(),ReleaseMinutes.ToString(),SeasonChoice.ToString(),
                 DarkTint.ToString("X6"),MotionGlass?"1":"0",PictureGlass?"1":"0",LetterMode.ToString(),
-                ClearGlass?"1":"0",Logging?"1":"0",KeepDays.ToString()};
+                ClearGlass?"1":"0",Logging?"1":"0",KeepDays.ToString(),AutoAcrylic?"1":"0",
+                // 旧候选版仍可读回最后一次常规模式对应的选择。
+                ((int)Fullscreen).ToString(),MaximizedFor(i).ToString(),string.Join(",",maximizedStyles)};
         }
 
         /// <summary>在澄栏目录内原子写入 path 的各行 lines。写入失败清理本次临时文件，无返回值。</summary>
@@ -202,6 +233,7 @@ namespace ClearBar
             {
                 return 0xff000000|((DarkTint&255)<<16)|(DarkTint&0xff00)|(DarkTint>>16);
             }
+            if(i==1 && AutoAcrylic){return 0;}
             uint alpha=(uint)((255*(100-BarTransparency)+50)/100);
             return (alpha<<24)|((Tint&255)<<16)|(Tint&0xff00)|(Tint>>16);
         }

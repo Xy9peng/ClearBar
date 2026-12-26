@@ -89,7 +89,8 @@ namespace ClearBar
     internal sealed class Updates
     {
         internal const string Page="https://github.com/Xy9peng/ClearBar/releases/latest";
-        const string Endpoint="https://api.github.com/repos/Xy9peng/ClearBar/releases/latest";
+        const string Releases="https://api.github.com/repos/Xy9peng/ClearBar/releases";
+        const string Endpoint=Releases+"/latest";
         const int Limit=256*1024;
         const string Backup="https://api.github.com/repos/Xy9peng/ClearBar/contents/NOTICE.txt?ref=main";
 
@@ -134,6 +135,7 @@ namespace ClearBar
         internal string Notice="",Id="",Notes="";
         internal bool NewVersion,ReleaseRead,NoticeRead,NoticeUnchanged;
         internal bool WebOnly,BackupTried;
+        internal bool PreviousVersion {get;private set;}
         internal string ReleaseHeading
         {
             get { return !ReleaseRead?"Check":NewVersion?"Update":"Current"; }
@@ -196,6 +198,55 @@ namespace ClearBar
             value=Regex.Replace(value,@"(?m)^#{1,6} +","").Replace("**","").Replace("`","");
             result.Notes=value.Trim();
             return result;
+        }
+
+        // 仅在用户点击回滚时读取正式发布列表。按版本比较，不能假定第二项就是本机的上一版。
+        // 查不全、版本歧义或上一版附件无效时停止，不能无提示地跳到更旧的版本。
+        internal static Updates Previous(string local,Func<string,int,byte[]> read)
+        {
+            const int pageSize=50, maxPages=4, maxBytes=2*1024*1024;
+            var installed=ParseVersion(local);
+            Version best=null;
+            Updates candidate=null;
+            bool ambiguous=false;
+            for(int page=1;page<=maxPages;page++)
+            {
+                string url=Releases+"?per_page=50&page="+page.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                var json=read(url,maxBytes);
+                if(json==null || json.Length>maxBytes){throw new InvalidDataException();}
+                Updates[] entries;
+                using(var stream=new MemoryStream(json,false))
+                    entries=(Updates[])new DataContractJsonSerializer(typeof(Updates[])).ReadObject(stream);
+                if(entries==null || entries.Length>pageSize){throw new InvalidDataException();}
+                foreach(var entry in entries)
+                {
+                    if(entry==null || entry.draft || entry.preview){continue;}
+                    Version value;
+                    try{value=ParseVersion(entry.Tag);}
+                    catch(InvalidDataException){continue;}
+                    if(value>=installed || (best!=null && value<best)){continue;}
+                    if(value==best){ambiguous=true;continue;}
+                    best=value;
+                    candidate=entry;
+                    ambiguous=false;
+                }
+                if(entries.Length==pageSize){continue;}
+                if(ambiguous){throw new InvalidDataException();}
+                if(candidate==null){return null;}
+                candidate.PreviousVersion=true;
+                Upgrade.SelectPrevious(candidate,local);
+                return candidate;
+            }
+            throw new InvalidDataException();
+        }
+
+        internal static Updates FetchPrevious(string local)
+        {
+            return Previous(local,delegate(string url,int limit)
+            {
+                string unused;
+                return Diagnostics.Measure(Step.Release,()=>Download(url,limit,null,out unused),200);
+            });
         }
 
         /// <summary>用上次公告 oldId 检查新正文，enabled 控制联查更新。无副作用。</summary>

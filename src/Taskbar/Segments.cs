@@ -348,7 +348,8 @@ namespace ClearBar
                     {
                         continue;
                     }
-                    var layout=new Layout{Content=bridge,Owner=probe.Owner(window),Width=bounds.Right-bounds.Left,Height=bounds.Bottom-bounds.Top};
+                    var layout=new Layout{Content=bridge,Owner=probe.Owner(window),Left=bounds.Left,Top=bounds.Top,
+                        Width=bounds.Right-bounds.Left,Height=bounds.Bottom-bounds.Top};
                     var native=ReadNative(window,bridge,bounds);
                     IntPtr site=Probe.FindWindowEx(bridge,IntPtr.Zero,"Windows.UI.Input.InputSite.WindowClass",null);
                     if(native==null || site==IntPtr.Zero)
@@ -395,6 +396,9 @@ namespace ClearBar
                     }
                     catch(ElementNotAvailableException) { continue; }
                     catch(COMException) { continue; }
+                    // 单个窗口的自动化提供程序在枚举期间失效，保留其他屏本次扫描结果。
+                    catch(InvalidOperationException) { cache.Remove(window); }
+                    catch(ArgumentException) { cache.Remove(window); }
                 }
                 return result;
             }
@@ -713,8 +717,11 @@ namespace ClearBar
                             scan[window]=active[window];
                             applied++;
                         }
-                        else if(scan.ContainsKey(window))
+                        else
                         {
+                            // 这轮提交时布局已过期，及时撤回该屏的旧剪裁。新发现的任务栏也计入总数。
+                            if(layout!=null && active.TryGetValue(window,out previousLayout) &&
+                                previousLayout.Content==layout.Content && !Change(window,null)) failed++;
                             scan[window]=null;
                         }
                     }
