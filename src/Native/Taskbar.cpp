@@ -259,6 +259,4 @@ STDAPI DllGetClassObject(REFCLSID clsid, REFIID id, void** result) {
 STDAPI DllCanUnloadNow() {
     return winrt::get_module_lock() ? S_FALSE : S_OK;
 }
-#else
-#include "Tests.h"
 #endif

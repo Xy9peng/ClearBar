@@ -1,6 +1,7 @@
+# 2026/12/27 18:42:43  Xy9peng  将原生测试入口改为独立编译，支持仅编译和链接的自动检查。
 # 2026/12/25 09:43:43  Xy9peng  原生组件从 src 读取，仅测试构建引入独立宿主和测试头文件。
 # MSVC x64 + Windows 11 SDK (C++/WinRT). Run from an x64 developer shell.
-param([switch]$Test,[switch]$Fixture)
+param([switch]$Test,[switch]$Fixture,[switch]$CompileTestsOnly)
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent $PSScriptRoot
 $oldPath=$env:Path
@@ -8,6 +9,7 @@ $oldInclude=$env:INCLUDE
 $oldLib=$env:LIB
 Push-Location $root
 try {
+    if($CompileTestsOnly -and ($Test -or $Fixture)){throw 'CompileTestsOnly cannot be combined with Test or Fixture'}
     # Local toolsets are opt-in. Never run a compiler from an untrusted checkout.
     if($env:CLEARBAR_TOOLSET){
         $local=(Resolve-Path -LiteralPath $env:CLEARBAR_TOOLSET).Path
@@ -48,13 +50,19 @@ try {
         '/D_WIN32_WINNT=0x0A00','/DNTDDI_VERSION=0x0A00000C')
     $libs=@('/link','/MACHINE:X64','/DYNAMICBASE','/NXCOMPAT','/GUARD:CF','/OPT:REF','/OPT:ICF','/INCREMENTAL:NO',
         'WindowsApp.lib','User32.lib','Ole32.lib','OleAut32.lib','RuntimeObject.lib')
-    & cl.exe @opt /LD src\Native\Taskbar.cpp /Foobj\Taskbar.obj /Febin\ClearBar.Xaml.dll @libs /DEF:src\Native\Taskbar.def /IMPLIB:obj\ClearBar.Xaml.lib
-    if($LASTEXITCODE){throw 'Taskbar XAML build failed'}
-    if($Test){
-        & cl.exe @opt /DCLEARBAR_TEST /Itests\Native src\Native\Taskbar.cpp /Foobj\NativeTests.obj /Feobj\NativeTests.exe @libs /MANIFEST:EMBED /MANIFESTINPUT:src\app.manifest
+    if(!$CompileTestsOnly){
+        & cl.exe @opt /LD src\Native\Taskbar.cpp /Foobj\Taskbar.obj /Febin\ClearBar.Xaml.dll @libs /DEF:src\Native\Taskbar.def /IMPLIB:obj\ClearBar.Xaml.lib
+        if($LASTEXITCODE){throw 'Taskbar XAML build failed'}
+    }
+    if($Test -or $CompileTestsOnly){
+        # Keep test objects separate. Hosted runners compile and link the tests without opening a desktop.
+        [void][IO.Directory]::CreateDirectory("$root\obj\NativeTests")
+        & cl.exe @opt /DCLEARBAR_TEST src\Native\Taskbar.cpp tests\Native\Tests.cpp /Foobj\NativeTests\ /Feobj\NativeTests.exe @libs /MANIFEST:EMBED /MANIFESTINPUT:src\app.manifest
         if($LASTEXITCODE){throw 'Native test build failed'}
-        & .\obj\NativeTests.exe
-        if($LASTEXITCODE){throw 'Native taskbar brush tests failed'}
+        if($Test){
+            & .\obj\NativeTests.exe
+            if($LASTEXITCODE){throw 'Native taskbar brush tests failed'}
+        }
     }
     if($Fixture){
         & cl.exe @opt /LD /DCLEARBAR_FIXTURE src\Native\Taskbar.cpp /Foobj\Fixture.obj /Feobj\Fixture.dll @libs /DEF:tests\Native\Fixture.def /IMPLIB:obj\Fixture.lib

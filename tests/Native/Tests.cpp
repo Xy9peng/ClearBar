@@ -1,6 +1,13 @@
 // 2026/12/24 14:09:53  Xy9peng  验证时钟文字颜色、未命名控件与系统主题的恢复。
 // Tests use only local XAML islands. No Explorer connection or installed instance needed.
+#include "../../src/Native/Brushes.h"
+#include <cstdio>
+#include <cstring>
 #include <stdexcept>
+
+// Link the same target check used by the extension. The test host never connects to Explorer.
+namespace clearbar { bool localTaskbar(HWND bar); }
+
 static void verify(bool ok, char const* label) {
     if (!ok) throw std::runtime_error(label);
     printf("OK %s\n", label);

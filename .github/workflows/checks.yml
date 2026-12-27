@@ -1,0 +1,53 @@
+name: ClearBar checks
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Run untrusted PRs on fresh hosted runners without release configuration or write access.
+permissions:
+  contents: read
+
+concurrency:
+  group: clearbar-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  desktop:
+    name: Windows x64 desktop tests
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run desktop regressions without release settings
+        shell: pwsh
+        run: .\build.ps1 -CandidateOnly
+
+      - name: Compile the native test executable without starting XAML
+        shell: pwsh
+        run: .\build\native.ps1 -CompileTestsOnly
+
+      - name: Run offline feedback tests
+        shell: pwsh
+        run: node .\services\Feedback.test.js
+
+  store:
+    name: Windows x64 Store tests
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - name: Check out the revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Run Store regressions without packaging or publishing
+        shell: pwsh
+        run: .\build.ps1 -Msix
