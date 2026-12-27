@@ -1,5 +1,3 @@
-<!-- 2026/12/24 14:37:12  Xy9peng  说明问题报告中可预览的诊断及关闭历史记录的行为。 -->
-<!-- 2026/12/24 13:12:45  Xy9peng  说明安全问题的非公开报告渠道和脱敏要求。 -->
 # 澄栏 ClearBar 安全策略
 
 [English](#english) · [README](README.md) · [License](LICENSE)

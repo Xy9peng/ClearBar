@@ -1,7 +1,3 @@
-<!-- 2026/12/25 12:13:22  Xy9peng  同步 .11 首页信息和升级提示。 -->
-<!-- 2026/12/25 10:30:00  Xy9peng  同步 .10 安装统计与卸载说明。 -->
-<!-- 2026/12/24 15:21:18  Xy9peng  ClearBar .07 · en-GB · 界面预览、配色与反馈诊断。 -->
-<!-- 2026/12/24 13:13:01  Xy9peng  ClearBar · English (UK) · README -->
 <div align="center">
 
 <img src="../../docs/media/logo.png" width="104" height="104" alt="ClearBar">
@@ -100,7 +96,7 @@ Each clip shows four seconds of the primary monitor’s taskbar at 60 fps. The f
 
 <div align="center">
 
-[Publishing guide](../../docs/RELEASING.md)　·　[Release notes](https://github.com/Xy9peng/ClearBar/releases)　·　[Security policy](../../SECURITY.md#english)　·　[Contact](https://github.com/Xy9peng)
+[Updates and announcements](../../docs/RELEASING.md)　·　[Release notes](https://github.com/Xy9peng/ClearBar/releases)　·　[Security policy](../../SECURITY.md#english)　·　[Contact](https://github.com/Xy9peng)
 
 <sub>ClearBar · © 2026 Xy9peng</sub>
 

@@ -1,5 +1,4 @@
-# 2026/12/25 10:16:42  Xy9peng  排除本地统计选择与构建地址。
-# 2026/12/25 09:42:33  Xy9peng  本地记录、反馈配置和测试产物不参与分发。
+# 发行配置和本地数据
 /local/
 ClearBar-config/
 *.release.json
@@ -90,6 +89,8 @@ credentials.json
 .vscode/
 .idea/
 .codex/
+AGENTS.md
+AGENTS.override.md
 *.user
 *.suo
 Thumbs.db

@@ -1,11 +1,3 @@
-<!-- 2026/12/25 12:13:22  Xy9peng  同步 .11 消息卡、断线重试、固定窗口和反馈交互。 -->
-<!-- 2026/12/25 10:28:39  Xy9peng  说明 .10 的自愿安装统计和卸载范围，保留原下载量徽章。 -->
-<!-- 2026/12/25 09:48:08  Xy9peng  从首页导航直达源码与工程目录。 -->
-<!-- 2026/12/24 15:21:18  Xy9peng  ClearBar .07 · zh-CN · 界面预览、配色与反馈诊断。 -->
-<!-- 2026/12/24 14:08:48  Xy9peng  仓库展示名统一为 ClearBar / 澄栏。 -->
-<!-- 2026/12/24 13:13:01  Xy9peng  增加多语言切换与本地化面板预览，许可和安全策略独立展示。 -->
-<!-- 2026/12/24 12:58:16  Xy9peng  重录前四种模式，每段只展示一种稳定的任务栏外观。 -->
-<!-- 2026/12/24 12:51:25  Xy9peng  更新仓库首页，补充面板预览、下载入口与六种模式实录导航。 -->
 <div align="center">
 
 <img src="docs/media/logo.png" width="104" height="104" alt="ClearBar">
@@ -109,7 +101,7 @@
 
 <div align="center">
 
-[公告与发布指南](docs/RELEASING.md)　·　[更新记录](https://github.com/Xy9peng/ClearBar/releases)　·　[安全策略](SECURITY.md)　·　[联系维护者](https://github.com/Xy9peng)
+[更新与公告](docs/RELEASING.md)　·　[更新记录](https://github.com/Xy9peng/ClearBar/releases)　·　[安全策略](SECURITY.md)　·　[联系维护者](https://github.com/Xy9peng)
 
 <sub>澄栏 ClearBar · © 2026 Xy9peng</sub>
 

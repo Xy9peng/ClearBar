@@ -1,7 +1,3 @@
-<!-- 2026/12/25 12:13:22  Xy9peng  同步 .11 首页信息和升级提示。 -->
-<!-- 2026/12/25 10:30:00  Xy9peng  同步 .10 安装统计与卸载说明。 -->
-<!-- 2026/12/24 15:21:18  Xy9peng  ClearBar .07 · pl-PL · 界面预览、配色与反馈诊断。 -->
-<!-- 2026/12/24 13:13:01  Xy9peng  ClearBar · Polski · README -->
 <div align="center">
 
 <img src="../../docs/media/logo.png" width="104" height="104" alt="ClearBar">
@@ -101,7 +97,7 @@ Każde nagranie pokazuje pasek zadań głównego monitora przez 4 sekundy przy 6
 
 <div align="center">
 
-[Przewodnik publikacji](../../docs/RELEASING.md)　·　[Historia wersji](https://github.com/Xy9peng/ClearBar/releases)　·　[Zasady bezpieczeństwa](../../SECURITY.md#english)　·　[Kontakt](https://github.com/Xy9peng)
+[Aktualizacje i ogłoszenia](../../docs/RELEASING.md)　·　[Historia wersji](https://github.com/Xy9peng/ClearBar/releases)　·　[Zasady bezpieczeństwa](../../SECURITY.md#english)　·　[Kontakt](https://github.com/Xy9peng)
 
 <sub>ClearBar · © 2026 Xy9peng</sub>
 

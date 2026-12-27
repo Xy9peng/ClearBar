@@ -1,7 +1,3 @@
-<!-- 2026/12/25 12:13:22  Xy9peng  同步 .11 首页信息和升级提示。 -->
-<!-- 2026/12/25 10:30:00  Xy9peng  同步 .10 安装统计与卸载说明。 -->
-<!-- 2026/12/24 15:21:18  Xy9peng  ClearBar .07 · ru-RU · 界面预览、配色与反馈诊断。 -->
-<!-- 2026/12/24 13:13:01  Xy9peng  ClearBar · Русский · README -->
 <div align="center">
 
 <img src="../../docs/media/logo.png" width="104" height="104" alt="ClearBar">
@@ -101,7 +97,7 @@
 
 <div align="center">
 
-[Руководство по публикации](../../docs/RELEASING.md)　·　[История версий](https://github.com/Xy9peng/ClearBar/releases)　·　[Политика безопасности](../../SECURITY.md#english)　·　[Связаться с автором](https://github.com/Xy9peng)
+[Обновления и объявления](../../docs/RELEASING.md)　·　[История версий](https://github.com/Xy9peng/ClearBar/releases)　·　[Политика безопасности](../../SECURITY.md#english)　·　[Связаться с автором](https://github.com/Xy9peng)
 
 <sub>ClearBar · © 2026 Xy9peng</sub>
 

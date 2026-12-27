@@ -1,7 +1,3 @@
-<!-- 2026/12/25 12:13:22  Xy9peng  同步 .11 首页信息和升级提示。 -->
-<!-- 2026/12/25 10:30:00  Xy9peng  同步 .10 安装统计与卸载说明。 -->
-<!-- 2026/12/24 15:21:18  Xy9peng  ClearBar .07 · vi-VN · 界面预览、配色与反馈诊断。 -->
-<!-- 2026/12/24 13:13:01  Xy9peng  ClearBar · Tiếng Việt · README -->
 <div align="center">
 
 <img src="../../docs/media/logo.png" width="104" height="104" alt="ClearBar">
@@ -101,7 +97,7 @@ Mỗi đoạn ghi lại 4 giây trên thanh tác vụ của màn hình chính �
 
 <div align="center">
 
-[Hướng dẫn phát hành](../../docs/RELEASING.md)　·　[Lịch sử phiên bản](https://github.com/Xy9peng/ClearBar/releases)　·　[Chính sách bảo mật](../../SECURITY.md#english)　·　[Liên hệ](https://github.com/Xy9peng)
+[Cập nhật và thông báo](../../docs/RELEASING.md)　·　[Lịch sử phiên bản](https://github.com/Xy9peng/ClearBar/releases)　·　[Chính sách bảo mật](../../SECURITY.md#english)　·　[Liên hệ](https://github.com/Xy9peng)
 
 <sub>ClearBar · © 2026 Xy9peng</sub>
 

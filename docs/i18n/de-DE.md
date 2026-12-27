@@ -1,7 +1,3 @@
-<!-- 2026/12/25 12:13:22  Xy9peng  同步 .11 首页信息和升级提示。 -->
-<!-- 2026/12/25 10:30:00  Xy9peng  同步 .10 安装统计与卸载说明。 -->
-<!-- 2026/12/24 15:21:18  Xy9peng  ClearBar .07 · de-DE · 界面预览、配色与反馈诊断。 -->
-<!-- 2026/12/24 13:13:01  Xy9peng  ClearBar · Deutsch · README -->
 <div align="center">
 
 <img src="../../docs/media/logo.png" width="104" height="104" alt="ClearBar">
@@ -101,7 +97,7 @@ Die Aufnahmen zeigen die Taskleiste des Hauptbildschirms für jeweils 4 Sekunden
 
 <div align="center">
 
-[Anleitung zur Veröffentlichung](../../docs/RELEASING.md)　·　[Versionsverlauf](https://github.com/Xy9peng/ClearBar/releases)　·　[Sicherheitsrichtlinie](../../SECURITY.md#english)　·　[Kontakt](https://github.com/Xy9peng)
+[Updates und Ankündigungen](../../docs/RELEASING.md)　·　[Versionsverlauf](https://github.com/Xy9peng/ClearBar/releases)　·　[Sicherheitsrichtlinie](../../SECURITY.md#english)　·　[Kontakt](https://github.com/Xy9peng)
 
 <sub>ClearBar · © 2026 Xy9peng</sub>
 
