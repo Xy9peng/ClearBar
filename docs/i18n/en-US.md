@@ -36,23 +36,25 @@
 
 <br>
 
-<img src="en-US/panel.png" width="46%" alt="Home · Window rules in Clear mode">　<img src="en-US/console.png" width="46%" alt="Console · English (US)">
+<img src="en-US/panel.png" width="31%" alt="Home · Animated"> <img src="en-US/presets.png" width="31%" alt="Animation presets"> <img src="en-US/console.png" width="31%" alt="Console · English (US)">
 
-[**Interface preview · 1.0.20261226.12**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261226.12)<br>
-Enable Liquid Glass in Console to see highlights follow your pointer along the edges of each card.
+[**Interface preview · 1.0.20261227.13**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261227.13)<br>
+In Image or Animated mode, open **Presets** to pick a recent file by its thumbnail.
 
 </div>
 
 ## ✨ Features
 
 - **Transparency and blur** · ClearBar uses native XAML or real-time compositing, depending on the mode. Exit ClearBar to restore the Windows taskbar.
+- **Image and animation presets** · ClearBar remembers the paths of up to 30 recent files per mode. Removing an entry leaves the original file in place.
+- **Tooltips** · Hover over an option for half a second to see what it does.
 - **Untinted acrylic** · Turn this on to blur the background without adding a color tint. Turn it off to use your saved tint and transparency again.
 - **Window rules** · On Home, choose a taskbar style for maximized windows. Each of the six normal modes remembers its own choice.
 - **Fullscreen** · One rule applies to all modes, including when an app runs in borderless fullscreen. Keep effects running, pause rendering to keep your playback position, or stop rendering to free resources.
 - **Taskbar colors** · Use system, black or white text. Choose a clear or acrylic background separately for images and animations.
 - **Multiple displays** · Content fits the taskbar on each monitor. ClearBar remembers the scale and horizontal position of images and animations separately.
 - **12 interface languages** · Choose your language in **Console → Language**. You can also adjust panel transparency, launch at sign-in, and restart after a crash.
-- **Updates and announcements** · Turn each notification on or off independently. Install new versions in the app or download them from GitHub. Scroll down on Home to see announcements and check for updates. Updates reopen only ClearBar. Your PC stays on.
+- **Updates and announcements** · Turn each notification on or off independently. Install new versions in the app or download them from GitHub. Scroll down on Home to see announcements and check for updates. Updates reopen only ClearBar. Your PC stays on. Announcements open on the latest post. Expand the list to read earlier ones.
 - **Previous stable release** · On the update screen, select **Roll back one version** and confirm the change. The older release may lack recent fixes and may discard settings introduced in the newer version.
 - **Feedback** · Preview the diagnostics attached to each report under **Console → Feedback**. With logging off, only the current snapshot is attached.
 

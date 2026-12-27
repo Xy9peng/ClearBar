@@ -403,6 +403,7 @@ namespace ClearBar
         /// <summary>切换到编号 next 所指的面板，保留未提交的反馈并避免页外按键触发彩蛋，无返回值。</summary>
         void Navigate(int next)
         {
+            if(mediaChooser!=null) mediaChooser.Close();
             if(palette!=null && palette.Visibility==Visibility.Visible){OpenPalette(false);}
             int previous=page;
             page=next;
@@ -550,17 +551,17 @@ namespace ClearBar
             {
                 var row=new DockPanel{Margin=new Thickness(0,6,0,0)};
                 var remove=new Button{Content="×",FontSize=16,Padding=new Thickness(8,3,8,3)};
-                remove.SetResourceReference(ToolTipProperty,"CBRemoveFile");
+                HelpTips.Set(remove,"RemoveFile");
                 remove.SetResourceReference(System.Windows.Automation.AutomationProperties.NameProperty,"CBRemoveFile");
                 remove.Click+=delegate{feedbackFiles.Remove(file);ShowAttachments(panel);};
                 DockPanel.SetDock(remove,Dock.Right);
                 row.Children.Add(remove);
                 if(file.Thumbnail!=null) row.Children.Add(new Image{Source=file.Thumbnail,Width=44,Height=36});
-                var size=new TextBlock{Text=((file.Bytes.Length+1023)/1024)+" KB",FontSize=12,Margin=new Thickness(4),
+                var size=new TextBlock{Text=((file.Bytes.Length+1023)/1024)+" KB",FontSize=14,Margin=new Thickness(4),
                     VerticalAlignment=VerticalAlignment.Center};
                 DockPanel.SetDock(size,Dock.Right);
                 row.Children.Add(size);
-                row.Children.Add(new TextBlock{Text=file.Name,TextTrimming=TextTrimming.CharacterEllipsis,FontSize=12,
+                row.Children.Add(new TextBlock{Text=file.Name,TextTrimming=TextTrimming.CharacterEllipsis,FontSize=14,
                     VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(5,0,0,0)});
                 list.Children.Add(row);
             }
@@ -608,6 +609,7 @@ namespace ClearBar
             ((Border)panel.FindName("DropArea")).IsEnabled=false;
             progress.Visibility=Visibility.Visible;
             submit.SetResourceReference(ContentControl.ContentProperty,"CBCancelSend");
+            HelpTips.Set(submit,"CancelSendHint");
             state.SetResourceReference(TextBlock.TextProperty,"CBSending");
             string originalTitle=title.Text,originalBody=body.Text,originalContact=contact.Text;
             bool ok=false;
@@ -626,6 +628,7 @@ namespace ClearBar
                 progress.Visibility=Visibility.Collapsed;
                 ((Border)panel.FindName("DropArea")).IsEnabled=true;
                 submit.SetResourceReference(ContentControl.ContentProperty,"CBSubmit");
+                HelpTips.Set(submit,"FeedbackPrivacy");
             }
             if(quitting){return;}
             if(ok && originalTitle==title.Text && originalBody==body.Text && originalContact==contact.Text &&

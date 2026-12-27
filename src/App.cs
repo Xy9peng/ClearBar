@@ -38,8 +38,8 @@ using Forms=System.Windows.Forms;
 
 [assembly: AssemblyTitle("澄栏 ClearBar")]
 [assembly: AssemblyProduct("ClearBar")]
-[assembly: AssemblyVersion("1.0.12.0")]
-[assembly: AssemblyInformationalVersion("1.0.20261226.12")]
+[assembly: AssemblyVersion("1.0.13.0")]
+[assembly: AssemblyInformationalVersion("1.0.20261227.13")]
 [assembly: AssemblyCompany("Xy9peng")]
 
 namespace ClearBar {
@@ -151,7 +151,9 @@ namespace ClearBar {
             };
             IsVisibleChanged+=delegate
             {
-                ShowPreview();
+                if(!IsVisible && mediaChooser!=null) mediaChooser.Close();
+                if(IsVisible && Engine.IsMedia(normalStyle)) ShowMediaSettings();
+                else ShowPreview();
                 if(!IsVisible && swatch!=null)
                 {
                     swatch.Close();
@@ -279,6 +281,7 @@ namespace ClearBar {
             menu.Items.Add(Locale.Text("History"),null,delegate{if(!downloading){Reveal();OpenNotices();}});
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add(Locale.Text("Quit"),null,delegate{Quit();});
+            HelpTips.BindTray(menu);
             tray.Icon=icon;tray.Text="澄栏 ClearBar";tray.ContextMenuStrip=menu;
             tray.MouseClick+=delegate(object o,Forms.MouseEventArgs e){if(e.Button==Forms.MouseButtons.Left)Reveal();};
             SetupControls(panel);
@@ -468,8 +471,8 @@ namespace ClearBar {
                 // 注册失败后只回读，不自动重试，也不改成另一种启动入口。
                 quickLogin.IsEnabled=current.Available;
                 quickLogin.Opacity=current.Available?1:.55;
-                login.SetResourceReference(ToolTipProperty,"CBLogin");
-                quickLogin.SetResourceReference(ToolTipProperty,current.Available?"CBQuickHint":"CBLoginError");
+                HelpTips.Set(login,current.Available?"LoginHint":"LoginError");
+                HelpTips.Set(quickLogin,current.Available?"QuickHint":"LoginError");
                 if(changeError!=null)
                 {
                     ShowLoginError(current.ChangeErrorKey(requested.Value),changeError);
@@ -484,8 +487,8 @@ namespace ClearBar {
                 TaskbarGuard.Log("login query",ex);
                 startup=null;
                 login.IsChecked=quickLogin.IsChecked=null;
-                login.SetResourceReference(ToolTipProperty,"CBLoginError");
-                quickLogin.SetResourceReference(ToolTipProperty,"CBLoginError");
+                HelpTips.Set(login,"LoginError");
+                HelpTips.Set(quickLogin,"LoginError");
                 ShowLoginError("LoginUnknown",ex);
             }
             finally { loginBusy=false; }
@@ -501,7 +504,8 @@ namespace ClearBar {
         int releaseGeneration,noticeGeneration,historyPage=1;
         long lastReleaseCheck=-30000;
         bool checkingRelease,checkingNotice,checkingPrevious;
-        bool historyLoaded,historyFailed,noticeFailed,loadingHistory;
+        bool historyLoaded,historyFailed,noticeFailed,loadingHistory,noticeChecked;
+        NoticeReader reader;
         /// <summary>连接 panel 上的通知开关和检查按钮，托盘通知仅在用户点击时显示详情。无返回值。</summary>
         void SetupNews(Grid panel)
         {
@@ -523,14 +527,23 @@ namespace ClearBar {
             {
                 if(cancelDownload!=null){cancelDownload.Cancel();}
             };
+            reader=new NoticeReader(panel,delegate
+            {
+                if(reader.Expanded && !historyLoaded && !loadingHistory) LoadHistory();
+                else RenderNotices();
+            });
             ((Button)panel.FindName("MoreHistory")).Click+=delegate{LoadHistory();};
             ((Button)panel.FindName("RefreshNotice")).Click+=delegate
             {
+                if(loadingHistory || checkingNotice) return;
                 historyPage=1;
+                historyLoaded=historyFailed=false;
                 CheckNotice(true);
-                LoadHistory();
+                if(reader.Expanded) LoadHistory();
             };
-            ((Button)panel.FindName("Official")).Click+=delegate{OpenReleases();};
+            var official=(Button)panel.FindName("Official");
+            if(!Upgrade.SupportsUpdate) official.SetResourceReference(ContentControl.ContentProperty,"CBRelease");
+            official.Click+=delegate{OpenReleases();};
             ((Button)panel.FindName("OpenManual")).Click+=delegate{ShowWarning(false);OpenReleases();};
             ((Button)panel.FindName("DismissUpgrade")).Click+=delegate{ShowWarning(false);};
             ((Button)panel.FindName("Install")).Click+=delegate{BeginUpgrade(!Upgrade.Installed);};
@@ -607,7 +620,7 @@ namespace ClearBar {
             {
                 double free=home.ActualHeight-settings.ActualHeight;
                 card.Height=Math.Max(64,Math.Min(104,free-16));
-                ((TextBlock)panel.FindName("HomeSummary")).MaxHeight=card.Height>=85?36:18;
+                ((TextBlock)panel.FindName("HomeSummary")).MaxHeight=card.Height>=85?40:20;
             };
             home.SizeChanged+=arrange;
             settings.SizeChanged+=arrange;
@@ -662,9 +675,9 @@ namespace ClearBar {
             }
             var snippet=(TextBlock)panel.FindName("HomeSummary");
             snippet.Text=summary.Length==0?Locale.Text(noticeFailed?"HistoryOffline":checkingNotice?"Checking":
-                lastNotice==null && noticeETag!=null?"NoNotice":"History"):
+                noticeChecked?"NoNotice":"Notice"):
+                (lastNotice==null || noticeFailed?Locale.Text("CachedNotice")+" · ":"")+
                 System.Text.RegularExpressions.Regex.Replace(summary,@"\s+"," ").Trim();
-            snippet.ToolTip=new TextBlock{Text=summary.Length>0?summary:snippet.Text,MaxWidth=320,TextWrapping=TextWrapping.Wrap};
             ((TextBlock)panel.FindName("HomeReleaseState")).Text=Locale.Text(available?"Update":
                 checkingRelease?"Checking":lastRelease==null || !Engine.Notifications?"Check":"Current");
             ((TextBlock)panel.FindName("HomeVersion")).Text=available?lastRelease.Tag:Forms.Application.ProductVersion;
@@ -672,8 +685,9 @@ namespace ClearBar {
             ((FrameworkElement)panel.FindName("HomeReleaseDot")).Visibility=hasRelease?Visibility.Visible:Visibility.Collapsed;
             var inbox=(Button)panel.FindName("Inbox");
             inbox.Visibility=(hasRelease || hasNotice || available) && !downloading?Visibility.Visible:Visibility.Collapsed;
-            inbox.ToolTip=(hasRelease || (!hasNotice && available))?Locale.Text("Update"):Locale.Text("Notice");
-            System.Windows.Automation.AutomationProperties.SetName(inbox,(string)inbox.ToolTip);
+            bool releaseInbox=hasRelease || (!hasNotice && available);
+            HelpTips.Set(inbox,releaseInbox?HelpTips.UpdateKey:"NoticeHint");
+            System.Windows.Automation.AutomationProperties.SetName(inbox,Locale.Text(releaseInbox?"Update":"Notice"));
             var menu=tray.ContextMenuStrip.Items;
             menu[menu.Count-4].Text=(hasRelease?"●  ":"")+Locale.Text(hasRelease || available?"Update":"Check");
             menu[menu.Count-3].Text=(hasNotice?"●  ":"")+Locale.Text("History");
@@ -881,7 +895,7 @@ namespace ClearBar {
         {
             if(quitting) return;
             if(Reading(4) && displayed!=null && displayed.NewVersion) ReadAlert(alertsQueue.Release,displayed.Tag);
-            if(Reading(6) && alertsQueue.Notice.Unread && history.Items.Exists(x=>x.Id==alertsQueue.Notice.Id))
+            if(Reading(6) && alertsQueue.Notice.Unread && reader!=null && reader.VisibleId==alertsQueue.Notice.Id)
                 ReadAlert(alertsQueue.Notice,alertsQueue.Notice.Id);
         }
 
@@ -1001,11 +1015,10 @@ namespace ClearBar {
 
         void OpenNotices()
         {
+            reader.SetExpanded(false);
             Navigate(6);
-            ((ScrollViewer)((Grid)Content).FindName("HistoryScroll")).ScrollToTop();
             RenderNotices();
             CheckNotice(true);
-            if(!historyLoaded) LoadHistory();
         }
 
         async void CheckNotice(bool manual)
@@ -1017,6 +1030,7 @@ namespace ClearBar {
             string etag=manual?null:noticeETag;
             string oldId=alertsQueue.Notice.Id;
             RefreshNews();
+            if(page==6) RenderNotices();
             try
             {
                 bool backup=schedule.AllowBackup(launch.ElapsedMilliseconds);
@@ -1025,6 +1039,7 @@ namespace ClearBar {
                 schedule.NoticeResult(launch.ElapsedMilliseconds,result.NoticeRead,result.BackupTried);
                 noticeFailed=!result.NoticeRead;
                 if(!result.NoticeRead) return;
+                noticeChecked=true;
                 noticeETag=result.NoticeETag;
                 if(result.NoticeUnchanged) return;
                 lastNotice=result.Id.Length==0?null:result;
@@ -1052,7 +1067,7 @@ namespace ClearBar {
 
         async void LoadHistory()
         {
-            if(loadingHistory || quitting || historyPage>NoticeHistory.Capacity/NoticeHistory.PageSize) return;
+            if(!reader.Expanded || page!=6 || loadingHistory || quitting || historyPage>NoticeHistory.Capacity/NoticeHistory.PageSize) return;
             loadingHistory=true;
             RenderNotices();
             try
@@ -1063,9 +1078,9 @@ namespace ClearBar {
                 history.Merge(batch);
                 if(batch.Items.Count!=0) StoreHistory();
                 historyFailed=batch.Incomplete;
-                if(!historyFailed || batch.More)
+                historyLoaded=!historyFailed || (batch.More && batch.Items.Count>0);
+                if(historyLoaded)
                 {
-                    historyLoaded=true;
                     historyPage=batch.More?number+1:1+NoticeHistory.Capacity/NoticeHistory.PageSize;
                 }
             }
@@ -1078,27 +1093,8 @@ namespace ClearBar {
 
         void RenderNotices()
         {
-            var panel=(Grid)Content;
-            var list=(StackPanel)panel.FindName("Bulletins");
-            list.Children.Clear();
-            var status=(TextBlock)panel.FindName("HistoryState");
-            status.Text=loadingHistory || checkingNotice?Locale.Text("Checking"):
-                historyFailed || noticeFailed?Locale.Text("HistoryOffline"):history.Items.Count==0?Locale.Text("NoNotice"):"";
-            var more=(Button)panel.FindName("MoreHistory");
-            more.Visibility=historyPage<=NoticeHistory.Capacity/NoticeHistory.PageSize?Visibility.Visible:Visibility.Collapsed;
-            more.IsEnabled=!loadingHistory;
-            more.Content=Locale.Text(historyFailed && !historyLoaded?"Refresh":"Older");
-            ((Button)panel.FindName("RefreshNotice")).IsEnabled=!checkingNotice && !loadingHistory;
-            foreach(var entry in history.Items)
-            {
-                var item=new StackPanel();
-                item.Children.Add(new TextBlock{Text=(entry.Received?"≈ ":"")+entry.Time.ToLocalTime().ToString("yyyy-MM-dd  HH:mm"),
-                    FontSize=12,Foreground=Brushes.SteelBlue,FontWeight=FontWeights.SemiBold});
-                item.Children.Add(new TextBlock{Text=entry.Text,TextWrapping=TextWrapping.Wrap,FontSize=13,
-                    LineHeight=20,Margin=new Thickness(0,5,0,0)});
-                list.Children.Add(new Border{Background=Brushes.White,CornerRadius=new CornerRadius(14),
-                    Padding=new Thickness(14),Margin=new Thickness(0,0,4,10),Child=item});
-            }
+            reader.Render(history,alertsQueue.Notice.Id,lastNotice,checkingNotice,noticeFailed,
+                loadingHistory,historyFailed,historyPage<=NoticeHistory.Capacity/NoticeHistory.PageSize,historyFailed && !historyLoaded);
             ReadVisibleNews();
         }
         /// <summary>按所选语言刷新面板、托盘和状态文字。无参数、无返回值，不重启媒体。</summary>
@@ -1125,6 +1121,7 @@ namespace ClearBar {
             }
             menu[2+styles.Length].Text=Locale.Text("Apply");
             menu[menu.Count-1].Text=Locale.Text("Quit")+" · ClearBar";
+            HelpTips.TranslateTray(menu);
             tray.Text=Title;
             windowSettings.SelectMode(normalStyle);
             RefreshRuleHint();
@@ -1133,17 +1130,29 @@ namespace ClearBar {
         }
 
         /// <summary>显示文件名、比例和文件不可用提示，保留完整路径在本地工具提示中。无参数和返回值。</summary>
-        void ShowMediaSettings()
+        async void ShowMediaSettings()
         {
             var panel=(Grid)Content;
             var title=(TextBlock)panel.FindName("FileName");
             ShowPreview();
             string path=Engine.CurrentPath;
-            title.ToolTip=path;
-            title.Text=path.Length==0?Locale.Text(normalStyle==Engine.Picture?"MissingImage":"Missing"):
-                style==normalStyle && gaps.MediaFailed?Locale.Text("MediaError"):path.Substring(path.LastIndexOf('\\')+1);
+            string removed=mediaChooser==null?null:mediaChooser.RemovedName(normalStyle);
+            bool failed=style==normalStyle && gaps.MediaFailed;
+            if(path.Length==0 && !string.IsNullOrEmpty(removed))
+            {
+                title.Text=Locale.Text("MediaRemoved")+" "+removed;
+                HelpTips.Show(title,title.Text);
+            }
+            else
+            {
+                if(path.Length==0) HelpTips.Set(title,"PlansHint");
+                else HelpTips.Show(title,path);
+                title.Text=path.Length==0?Locale.Text(normalStyle==Engine.Picture?"MissingImage":"Missing"):
+                    failed?Locale.Text("MediaError"):path.Substring(path.LastIndexOf('\\')+1);
+            }
             ((TextBlock)panel.FindName("PositionValue")).Text=Engine.CurrentPosition+"%";
             ((TextBlock)panel.FindName("SizeValue")).Text=Engine.CurrentScale+"%";
+            if(!quitting && failed && IsVisible && page==0 && mediaChooser!=null) await mediaChooser.VerifyFailure(normalStyle);
         }
 
         /// <summary>面板可见时复用任务栏的同一帧源，按预览条尺寸独立限幅。隐藏时解除引用，无参数和返回值。</summary>
@@ -1161,6 +1170,7 @@ namespace ClearBar {
             Canvas.SetTop(image,103+area.Top);
         }
 
+        MediaChooser mediaChooser;
         /// <summary>为 panel 绑定语言选择、媒体文件、水平位置和等比缩放。只在用户操作时保存，无返回值。</summary>
         void SetupControls(Grid panel)
         {
@@ -1175,6 +1185,7 @@ namespace ClearBar {
             {
                 Locale.Index=languages.SelectedIndex;
                 SetLanguage();
+                HelpTips.Refresh(panel);
                 DelaySave();
                 Try(Check);
             };
@@ -1198,27 +1209,25 @@ namespace ClearBar {
                 gaps.ArrangeMedia();
                 DelaySave();
             };
-            ((Button)panel.FindName("Browse")).Click+=delegate
+            mediaChooser=new MediaChooser(panel,delegate(int mode,bool reload)
             {
-                bool picture=normalStyle==Engine.Picture;
-                var dialog=new Microsoft.Win32.OpenFileDialog
+                if(quitting) return;
+                Try(delegate
                 {
-                    Title=Locale.Text(picture?"MissingImage":"Missing"),Filter=picture?"PNG · JPEG · BMP|*.png;*.jpg;*.jpeg;*.bmp":"GIF · MP4 · M4V · WMV|*.gif;*.mp4;*.m4v;*.wmv",CheckFileExists=true
-                };
-                if(dialog.ShowDialog(this)==true)
-                {
-                    if(!Motion.Local(dialog.FileName,picture) || (normalStyle==Engine.Picture)!=picture || !Engine.IsMedia(normalStyle))
-                    {
-                        MessageBox.Show(this,Locale.Text("MediaError"),"ClearBar");
-                        return;
-                    }
-                    if(picture){Engine.PicturePath=dialog.FileName;}
-                    else{Engine.MediaPath=dialog.FileName;}
-                    if(style==normalStyle) gaps.StopMedia();
-                    Try(Check);
                     DelaySave();
-                }
+                    // 最大化规则可能正在显示另一种样式，不能影响它的媒体播放。
+                    if(reload && style==mode)
+                    {
+                        gaps.StopMedia();
+                        Check();
+                    }
+                });
+            });
+            ((Button)panel.FindName("Browse")).Click+=async delegate
+            {
+                await mediaChooser.Open(normalStyle);
             };
+            HelpTips.Bind(panel);
             SetupNews(panel);
         }
 
@@ -1282,6 +1291,8 @@ namespace ClearBar {
                 Foreground=Brushes.White,Background=Brushes.Transparent,BorderThickness=new Thickness(0),ToolTip=Locale.Text("End")};
             close.Click+=delegate{view.Close();};
             var header=new Grid{Height=34,Background=new SolidColorBrush(Color.FromRgb(28,53,79)),VerticalAlignment=VerticalAlignment.Top};
+            HelpTips.Set(close,"DismissHint");
+            close.FocusVisualStyle=(Style)((Grid)Content).Resources["KeyboardFocus"];
             header.Children.Add(label);
             header.Children.Add(close);
             header.MouseLeftButtonDown+=delegate{view.DragMove();};
@@ -1339,8 +1350,8 @@ namespace ClearBar {
             status.Text=text;
             dot.Fill=ok?Brushes.MediumSeaGreen:Brushes.DarkOrange;
             detail.Text=more;
-            detail.ToolTip=more;
-            badge.ToolTip=more;
+            HelpTips.Show(detail,more);
+            HelpTips.Show(badge,more);
             tray.Text="ClearBar · "+text;
             // 只记录本次启动首次完成检查，区分进程启动和真正接管任务栏。
             if(ok && !Suspended && !readyLogged)
@@ -1797,6 +1808,7 @@ namespace ClearBar {
         void Choose(int i)
         {
             generation++;
+            if(mediaChooser!=null) mediaChooser.Close();
             if(palette!=null && palette.Visibility==Visibility.Visible){OpenPalette(false);}
             // 首页与托盘只改常规样式，最大化的临时选择由控制台单独管理。
             if(Engine.IsMedia(i) && swatch!=null){swatch.Close();}
@@ -1890,7 +1902,7 @@ namespace ClearBar {
         bool ExitBlocked()
         {
             if(quitting || downloading || pending!=null || sending || addingFile ||
-                feedbackFiles.Count!=0 || ComponentDispatcher.IsThreadModal) return true;
+                feedbackFiles.Count!=0 || ComponentDispatcher.IsThreadModal || (mediaChooser!=null && mediaChooser.IsOpen)) return true;
 #if !MSIX
             if(changingLogin || removal!=null) return true;
 #endif
@@ -1933,6 +1945,7 @@ namespace ClearBar {
                 return;
             }
             exitStarted=true;
+            if(mediaChooser!=null) mediaChooser.Close();
             windows.Dispose();
             StopScenes();
             if(cancelDownload!=null){cancelDownload.Cancel();}
@@ -1974,6 +1987,7 @@ namespace ClearBar {
                 }
             }
             tray.Visible=false;
+            if(tray.ContextMenuStrip!=null) tray.ContextMenuStrip.Dispose();
             tray.Dispose();
             base.OnClosing(e);
         }

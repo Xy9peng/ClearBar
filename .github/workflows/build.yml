@@ -51,13 +51,13 @@ jobs:
           {
               throw 'Installer compilation failed'
           }
-          $version = (Get-Item .\bin\ClearBar.exe).VersionInfo.ProductVersion.Trim()
-          $setupPath = "bin/ClearBar-$version-win-x64-Setup.exe"
+          $version = (Get-Item .\artifacts\github\bin\ClearBar.exe).VersionInfo.ProductVersion.Trim()
+          $setupPath = "artifacts/github/bin/ClearBar-$version-win-x64-Setup.exe"
           if ((Get-Item -LiteralPath $setupPath).VersionInfo.ProductVersion.Trim() -cne $version)
           {
               throw 'Installer version mismatch'
           }
-          Get-FileHash -LiteralPath @('bin/ClearBar.exe', $setupPath, 'LICENSE') | Format-List
+          Get-FileHash -LiteralPath @('artifacts/github/bin/ClearBar.exe', $setupPath, 'LICENSE') | Format-List
           "path=$setupPath" >> $env:GITHUB_OUTPUT
 
       - name: Upload unsigned build for review
@@ -66,6 +66,6 @@ jobs:
           name: ClearBar-win-x64-unsigned
           if-no-files-found: error
           path: |
-            bin/ClearBar.exe
+            artifacts/github/bin/ClearBar.exe
             ${{ steps.installer.outputs.path }}
             LICENSE

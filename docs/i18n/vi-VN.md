@@ -36,16 +36,19 @@
 
 <br>
 
-<img src="vi-VN/panel.png" width="46%" alt="Trang chủ · Cửa sổ và thanh tác vụ ở chế độ Trong suốt">　<img src="vi-VN/console.png" width="46%" alt="Điều khiển · Tiếng Việt">
+<img src="vi-VN/panel.png" width="31%" alt="Trang chủ · Động"> <img src="vi-VN/presets.png" width="31%" alt="Mẫu ảnh động"> <img src="vi-VN/console.png" width="31%" alt="Điều khiển · Tiếng Việt">
 
-[**Xem trước giao diện · 1.0.20261226.12**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261226.12)<br>
-Bật Kính lỏng trong mục Điều khiển để ánh sáng trên viền thẻ di chuyển theo con trỏ.
+[**Xem trước giao diện · 1.0.20261227.13**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261227.13)<br>
+Trong chế độ Ảnh hoặc Động, mở **Chọn mẫu** để chọn tệp gần đây qua hình thu nhỏ.
 
 </div>
 
 ## ✨ Tính năng
 
 - **Trong suốt và kính mờ** · Tùy chế độ, ClearBar dùng XAML gốc hoặc kết hợp hình ảnh theo thời gian thực. Khi bạn thoát ứng dụng, thanh tác vụ trở về giao diện ban đầu.
+- **Ảnh và ảnh động** · Mỗi chế độ ghi nhớ đường dẫn của tối đa 30 tệp gần nhất. Xóa mục khỏi danh sách không làm mất tệp gốc.
+- **Chú giải** · Di chuột lên một tùy chọn trong khoảng nửa giây để xem giải thích.
+- **Lịch sử thông báo** · Ban đầu chỉ hiện thông báo mới nhất. Mở rộng danh sách để đọc các thông báo trước.
 - **Acrylic không nhuộm màu** · Bật tùy chọn này để làm mờ nền mà không phủ thêm màu. Khi bạn tắt, ứng dụng dùng lại màu và độ trong suốt đã lưu.
 - **Cửa sổ và thanh tác vụ** · Trên Trang chủ, chọn kiểu thanh tác vụ khi phóng to cửa sổ. Mỗi chế độ trong sáu chế độ thông thường sẽ ghi nhớ lựa chọn riêng.
 - **Toàn màn hình** · Tất cả các chế độ dùng chung một quy tắc, kể cả khi ứng dụng chạy toàn màn hình không viền. Bạn có thể giữ hiệu ứng, tạm dừng vẽ để giữ vị trí phát hoặc dừng vẽ để giải phóng tài nguyên.

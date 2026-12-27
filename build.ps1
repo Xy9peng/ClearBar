@@ -10,19 +10,27 @@
 # 2026/12/23 10:33:11  Xy9peng  使用系统 UI 自动化库检查任务栏按钮边界。
 # 2026/12/23 10:18:56  Xy9peng  支持只生成候选文件与 MSIX 专用构建。
 # 2026/12/23 09:53:15  Xy9peng  仅依赖本机 .NET Framework，先测试候选文件再替换现有程序。
-param([switch]$CandidateOnly,[switch]$Msix,[switch]$TestXaml,[switch]$CompositeOnly,[switch]$TestDiagnostics)
+param([switch]$CandidateOnly,[switch]$Msix,[switch]$TestXaml,[switch]$CompositeOnly,[switch]$TestDiagnostics,
+      [switch]$UseLocalConfig)
 $ErrorActionPreference='Stop'
 Push-Location $PSScriptRoot
 try {
-    [void][IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot 'bin'))
-    [void][IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot 'obj'))
+    if(($Msix -or $CompositeOnly) -and ($TestXaml -or $TestDiagnostics)){
+        throw 'Native tests require the GitHub native build.'
+    }
+    . .\build\release-config.ps1
+    $settings=Get-ClearBarReleaseConfig -Msix:$Msix -UseLocalConfig:$UseLocalConfig
+    $bin="artifacts\$($settings.channel)\bin"
+    $obj="artifacts\$($settings.channel)\obj"
+    [void][IO.Directory]::CreateDirectory("$PSScriptRoot\$bin")
+    [void][IO.Directory]::CreateDirectory("$PSScriptRoot\$obj")
     $renderer=@()
     if(!$Msix -and !$CompositeOnly){
         & .\build\native.ps1 -Test:($TestXaml -or $TestDiagnostics) -Fixture:$TestDiagnostics
-        $renderer=@('/resource:bin\ClearBar.Xaml.dll,ClearBar.Xaml.dll','/define:TASKBAR_XAML')
+        $renderer=@("/resource:$bin\ClearBar.Xaml.dll,ClearBar.Xaml.dll",'/define:TASKBAR_XAML')
     }
     # 桌面程序与测试共用一份压缩语言表，无需部署外部资源。
-    $output=[IO.File]::Create("$PSScriptRoot\bin\Languages.gz")
+    $output=[IO.File]::Create("$PSScriptRoot\$obj\Languages.gz")
     try {
         $zip=[IO.Compression.GZipStream]::new($output,[IO.Compression.CompressionMode]::Compress)
         try {
@@ -31,9 +39,9 @@ try {
         } finally { $zip.Dispose() }
     } finally { $output.Dispose() }
     $csc = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
-    & $csc /nologo /codepage:65001 /out:obj\Icon.exe build\Icon.cs
+    & $csc /nologo /codepage:65001 "/out:$obj\Icon.exe" build\Icon.cs
     if($LASTEXITCODE){throw 'Icon build failed'}
-    & .\obj\Icon.exe
+    & ".\$obj\Icon.exe"
     if($LASTEXITCODE){throw 'Icon generation failed'}
     $wpf = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\WPF"
     $flavor=if($Msix){'/define:MSIX'}else{'/define:PORTABLE'}
@@ -41,33 +49,36 @@ try {
     $composition=@("/lib:$env:windir\System32\WinMetadata",
         '/reference:Windows.Foundation.winmd,Windows.UI.winmd,Windows.System.winmd,Windows.Graphics.winmd',
         '/reference:System.Numerics.dll,System.Numerics.Vectors.dll,System.Runtime.dll,System.Runtime.WindowsRuntime.dll,System.Runtime.InteropServices.WindowsRuntime.dll')
-    $endpoint=@()
-    if($env:CLEARBAR_FEEDBACK_URL){
-        if($env:CLEARBAR_FEEDBACK_URL -cnotmatch '^https://script\.google\.com/macros/s/[A-Za-z0-9_-]+/exec$'){throw 'Invalid feedback endpoint'}
-        [IO.File]::WriteAllText("$PSScriptRoot\bin\Feedback.url",$env:CLEARBAR_FEEDBACK_URL)
-        $endpoint=@('/resource:bin\Feedback.url,Feedback.url')
-    }
-    if($env:CLEARBAR_COUNT_URL -and !$Msix){
-        if($env:CLEARBAR_COUNT_URL -cnotmatch '\Ahttps://script\.google\.com/macros/s/[A-Za-z0-9_-]+/exec\z' -or
-           $env:CLEARBAR_COUNT_URL -ceq $env:CLEARBAR_FEEDBACK_URL){throw 'Invalid count endpoint'}
-        [IO.File]::WriteAllText("$PSScriptRoot\obj\Count.url",$env:CLEARBAR_COUNT_URL)
-        $endpoint+='/resource:obj\Count.url,Count.url'
-    }
     # 显式列出应用与测试共用的模块，避免把本地实验、测试宿主和生成器编入主程序。
     $shared=@(
-        'src\Engine.cs','src\ExitCommand.cs','src\LoginStartup.cs','src\Taskbar\WindowPolicy.cs',
-        'src\UI\Locale.cs','src\UI\Scenes.cs','src\UI\WindowSettings.cs',
+        'src\Engine.cs','src\MediaHistory.cs','src\ExitCommand.cs','src\LoginStartup.cs','src\Taskbar\WindowPolicy.cs',
+        'src\UI\Locale.cs','src\UI\Scenes.cs','src\UI\WindowSettings.cs','src\UI\MediaChooser.cs','src\UI\MediaCovers.cs','src\UI\HelpTips.cs','src\UI\NoticeReader.cs',
         'src\Taskbar\NativeTaskbar.cs','src\Taskbar\Probe.cs','src\Taskbar\Recovery.cs',
         'src\Taskbar\Segments.cs','src\Taskbar\GapMaterial.cs','src\Taskbar\TaskbarLayer.cs',
         'src\Taskbar\TaskbarGuard.cs','src\Taskbar\Motion.cs',
         'src\Updates\Upgrade.cs','src\Updates\NoticeHistory.cs','src\Updates\Updates.cs','src\Updates\NewsAlerts.cs',
         'src\Feedback\Participation.cs','src\Feedback\Diagnostics.cs','src\Feedback\Feedback.cs','src\Feedback\Attachments.cs',
-        '/resource:bin\Languages.gz,Languages.gz','/resource:src\UI\Panel.xaml,Panel.xaml',
+        "/resource:$obj\Languages.gz,Languages.gz",'/resource:src\UI\Panel.xaml,Panel.xaml',
         '/reference:PresentationCore.dll,PresentationFramework.dll,System.Xaml.dll'
     )
     $ui=@('src\App.cs','src\UI\Console.cs','src\UI\Appearance.cs','src\UI\WindowBehavior.cs')
-    & $csc /nologo /codepage:65001 /utf8output $flavor /lib:$wpf $desktop @composition @renderer /target:winexe /platform:x64 /optimize+ /out:bin\ClearBar.exe /win32icon:obj\ClearBar.ico /win32manifest:src\app.manifest @ui @endpoint @shared
-    if($LASTEXITCODE){throw 'ClearBar build failed'}
+    $endpoint=@()
+    $tempFiles=@()
+    try {
+        $resources=@{'Feedback.url'=$settings.feedbackUrl}
+        if(!$Msix){$resources['Count.url']=$settings.countUrl}
+        foreach($item in $resources.GetEnumerator()){
+            if(!$item.Value){continue}
+            $file="$PSScriptRoot\$obj\$($item.Key)"
+            $tempFiles+=$file
+            [IO.File]::WriteAllText($file,$item.Value)
+            $endpoint+="/resource:$obj\$($item.Key),$($item.Key)"
+        }
+        & $csc /nologo /codepage:65001 /utf8output $flavor /lib:$wpf $desktop @composition @renderer /target:winexe /platform:x64 /optimize+ "/out:$bin\ClearBar.exe" "/win32icon:$obj\ClearBar.ico" /win32manifest:src\app.manifest @ui @endpoint @shared
+        if($LASTEXITCODE){throw 'ClearBar build failed'}
+    } finally {
+        foreach($file in $tempFiles){[IO.File]::Delete($file)}
+    }
     $native=@()
     if($TestXaml) {
         $native=@('/define:NATIVE_XAML','/win32manifest:src\app.manifest',"/lib:$env:windir\System32\WinMetadata",
@@ -75,22 +86,21 @@ try {
             '/reference:System.Runtime.dll,System.Runtime.WindowsRuntime.dll,System.Runtime.WindowsRuntime.UI.Xaml.dll,System.Runtime.InteropServices.WindowsRuntime.dll',
             'tests\Native\XamlAppearance.cs')
     }
-    & $csc /nologo /codepage:65001 /utf8output /lib:$wpf $desktop /platform:x64 /out:obj\Tests.exe @composition @renderer @shared tests\Tests.cs @native
+    & $csc /nologo /codepage:65001 /utf8output /lib:$wpf $desktop /platform:x64 "/out:$obj\Tests.exe" @composition @renderer @shared tests\Tests.cs tests\PanelTests.cs @native
     if($LASTEXITCODE){throw 'Test build failed'}
-    if($TestXaml) {
-        & .\obj\Tests.exe --candidate --native
-    } else {
-        & .\obj\Tests.exe --candidate
-    }
+    $testArgs=@('--candidate')
+    if($TestXaml){$testArgs+='--native'}
+    if($Msix){$testArgs+='--store'}
+    & ".\$obj\Tests.exe" @testArgs
     if($LASTEXITCODE){throw 'Tests failed'}
     if($TestDiagnostics){
         if(!$renderer.Count){throw 'Diagnostics tests require the native desktop build'}
-        & $csc /nologo /codepage:65001 /utf8output /lib:$wpf $desktop /platform:x64 /out:obj\Fixture.exe @composition @shared tests\Native\Fixture.cs
+        & $csc /nologo /codepage:65001 /utf8output /lib:$wpf $desktop /platform:x64 "/out:$obj\Fixture.exe" @composition @shared tests\Native\Fixture.cs
         if($LASTEXITCODE){throw 'Diagnostics fixture build failed'}
-        & .\obj\Fixture.exe
+        & ".\$obj\Fixture.exe"
         if($LASTEXITCODE){throw "Owned island diagnostics failed ($LASTEXITCODE)"}
     }
-    $candidate=Join-Path $PSScriptRoot 'bin\ClearBar.exe'
+    $candidate=Join-Path $PSScriptRoot "$bin\ClearBar.exe"
     if($CandidateOnly -or $Msix) {
         Get-FileHash -Algorithm SHA256 $candidate
         return

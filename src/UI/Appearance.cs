@@ -165,8 +165,9 @@ namespace ClearBar
             var presets=(UniformGrid)panel.FindName("Presets");
             foreach(uint rgb in new uint[]{0x101318,0x264363,0x267784,0x1774DB,0x764BD4,0xDD627E,0xF3B359,0xFFFFFF})
             {
-                var item=new Button{ToolTip="#"+rgb.ToString("X6"),Background=new SolidColorBrush(Rgb(rgb)),
+                var item=new Button{Background=new SolidColorBrush(Rgb(rgb)),
                     Width=28,Height=28,Padding=new Thickness(0)};
+                HelpTips.Show(item,"#"+rgb.ToString("X6"));
                 item.Click+=delegate{SelectColor(rgb,true);};
                 presets.Children.Add(item);
             }
@@ -313,14 +314,14 @@ namespace ClearBar
                     // 入射角控制透射率和两道相对的反光。只处理底材，前景字体保持原始分辨率。
                     double angle=(nx*.55+ny*.84)/Math.Max(1,length);
                     double light=Math.Max(0,1-depth/3)*Math.Abs(angle);
-                    double clear=.28+.54*bend*bend;
+                    double clear=.18+.64*bend*bend;
                     double shade=1-.075*Math.Max(0,1-Math.Abs(depth-4)/4)*(.6+.4*angle);
                     double gain=clear*(1-light)*shade*255/Math.Max(1,(int)((uint)p>>24));
                     double white=255*(light+(1-light)*(1-clear)*shade);
                     int r=Math.Min(255,(int)(((p>>16)&255)*gain+white));
                     int g=Math.Min(255,(int)(((p>>8)&255)*gain+white));
                     int b=Math.Min(255,(int)((p&255)*gain+white));
-                    int alpha=(int)(192+60*bend);
+                    int alpha=(int)(212+40*bend);
                     output[y*width+x]=(alpha<<24)|(r<<16)|(g<<8)|b;
                 }
             }

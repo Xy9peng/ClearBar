@@ -7,9 +7,21 @@ param(
     [string]$Identity,
     [string]$Publisher,
     [string]$PublisherDisplayName,
-    [switch]$TestSignature
+    [switch]$TestSignature,
+    [switch]$UseLocalConfig
 )
 $ErrorActionPreference='Stop'
+if($UseLocalConfig) {
+    if($PSBoundParameters.ContainsKey('Identity') -or $PSBoundParameters.ContainsKey('Publisher') -or
+       $PSBoundParameters.ContainsKey('PublisherDisplayName') -or $TestSignature) {
+        throw 'Cannot mix the Store release profile with identity overrides or test signing.'
+    }
+    . "$PSScriptRoot\release-config.ps1"
+    $store=Get-ClearBarReleaseConfig -Msix -UseLocalConfig
+    $Identity=$store.identity
+    $Publisher=$store.publisher
+    $PublisherDisplayName=$store.publisherDisplayName
+}
 $tool=(Resolve-Path -LiteralPath $MakeAppx).Path
 $signature=Get-AuthenticodeSignature -LiteralPath $tool
 if($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '^CN=Microsoft Corporation,' -or
@@ -127,12 +139,14 @@ $root=Split-Path -Parent $PSScriptRoot
 Push-Location $root
 try {
     # 每次只打包显式列举的文件，避免带入测试程序、旧文件和用户配置。
-    & .\build.ps1 -Msix
-    $version=[Reflection.AssemblyName]::GetAssemblyName("$root\bin\ClearBar.exe").Version.ToString()
-    $stage=Join-Path $root ('bin\msix-'+[Guid]::NewGuid().ToString('N'))
+    & .\build.ps1 -Msix -UseLocalConfig:$UseLocalConfig
+    $bin="$root\artifacts\store\bin"
+    $obj="$root\artifacts\store\obj"
+    $version=[Reflection.AssemblyName]::GetAssemblyName("$bin\ClearBar.exe").Version.ToString()
+    $stage=Join-Path $obj ('msix-'+[Guid]::NewGuid().ToString('N'))
     [void][IO.Directory]::CreateDirectory($stage)
-    Copy-Item -LiteralPath .\bin\ClearBar.exe,.\LICENSE -Destination $stage
-    & .\obj\Icon.exe $stage
+    Copy-Item -LiteralPath "$bin\ClearBar.exe",.\LICENSE -Destination $stage
+    & "$obj\Icon.exe" $stage
     if($LASTEXITCODE){throw 'Logo generation failed'}
     [xml]$manifest=@'
 <?xml version="1.0" encoding="utf-8"?>
@@ -165,7 +179,7 @@ try {
     $manifest.Package.Properties.PublisherDisplayName=$PublisherDisplayName
     $manifest.Save("$stage\AppxManifest.xml")
     $kind=if($local){'LocalTest'}else{'Partner'}
-    $package="$root\bin\ClearBar-$version-$kind-unsigned.msix"
+    $package="$bin\ClearBar-$version-$kind-unsigned.msix"
     & $tool pack /d $stage /p $package /o
     if($LASTEXITCODE){throw 'MSIX validation or packaging failed'}
     Get-FileHash -Algorithm SHA256 $package

@@ -36,16 +36,19 @@
 
 <br>
 
-<img src="de-DE/panel.png" width="46%" alt="Startseite · Fenster und Taskleiste im Modus „Transparent“">　<img src="de-DE/console.png" width="46%" alt="Einstellungen · Deutsch">
+<img src="de-DE/panel.png" width="31%" alt="Startseite · Animiert"> <img src="de-DE/presets.png" width="31%" alt="Animationsauswahl"> <img src="de-DE/console.png" width="31%" alt="Einstellungen · Deutsch">
 
-[**Vorschau · 1.0.20261226.12**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261226.12)<br>
-Aktiviere „Flüssigglas“ in den Einstellungen. Die Lichtreflexe an den Kartenrändern folgen dem Mauszeiger.
+[**Vorschau · 1.0.20261227.13**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261227.13)<br>
+Öffne im Modus „Bild“ oder „Animiert“ die „Auswahl“, um eine zuletzt verwendete Datei am Vorschaubild zu erkennen.
 
 </div>
 
 ## ✨ Funktionen
 
 - **Transparenz und Unschärfe** · Je nach Modus verwendet ClearBar natives XAML oder Echtzeitkomposition. Beim Beenden stellt ClearBar das ursprüngliche Aussehen der Taskleiste wieder her.
+- **Bilder und Animationen** · ClearBar merkt sich pro Modus die Pfade der letzten 30 Dateien. Wenn du einen Eintrag entfernst, bleibt die Datei erhalten.
+- **Kurzinfos** · Lass den Mauszeiger eine halbe Sekunde auf einer Option stehen, um ihre Funktion zu sehen.
+- **Mitteilungen** · Zunächst siehst du die neueste Mitteilung. Klappe die Liste auf, um frühere Beiträge zu lesen.
 - **Acryl ohne Färbung** · Aktiviere die Option, um den Hintergrund ohne zusätzliche Farbe weichzuzeichnen. Schaltest du sie aus, gelten wieder deine gespeicherte Farbe und Transparenz.
 - **Fenster und Taskleiste** · Wähle auf der Startseite einen Taskleistenstil für maximierte Fenster. Jeder der sechs Standardmodi speichert deine Auswahl separat.
 - **Vollbild** · Für alle Modi gilt dieselbe Regel, auch bei randlosem Vollbild. Du kannst die Effekte beibehalten, die Darstellung pausieren und die Wiedergabeposition speichern oder die Darstellung stoppen und Ressourcen freigeben.

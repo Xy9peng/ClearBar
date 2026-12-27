@@ -24,6 +24,7 @@ namespace ClearBar
         internal const int Split=3,Motion=4,Picture=5;
         internal static readonly string[] Modes={"Clear","Acrylic","Dark","Split","Motion","Picture"};
         internal static string MediaPath="",PicturePath="";
+        internal static readonly MediaHistory RecentMedia=new MediaHistory();
         internal static int PicturePosition=50,PictureScale=100;
         internal const uint DefaultTint=0x21354D;
         internal static uint Tint=DefaultTint;
@@ -43,6 +44,21 @@ namespace ClearBar
             return Fullscreen!=FullscreenAction.Keep || (target>=0 && target!=normal);
         }
         internal static string MediaFile(int mode){return mode==Picture?PicturePath:MediaPath;}
+        internal static void SelectMedia(int mode,string path)
+        {
+            if(!IsMedia(mode) || !RecentMedia.Remember(path,mode==Picture)) return;
+            if(mode==Picture) PicturePath=path; else MediaPath=path;
+        }
+
+        // 仅移除路径。只有移除当前项才需要释放对应的渲染器。
+        internal static bool ForgetMedia(int mode,string path)
+        {
+            if(!IsMedia(mode)) return false;
+            RecentMedia.Remove(path,mode==Picture);
+            if(!string.Equals(MediaFile(mode),path,StringComparison.OrdinalIgnoreCase)) return false;
+            if(mode==Picture) PicturePath=""; else MediaPath="";
+            return true;
+        }
         internal static bool SplitGlass,Notices;
         internal static readonly int[] Intervals={10,30,120,360,1440};
         internal static int ReleaseMinutes=360;
@@ -110,6 +126,7 @@ namespace ClearBar
             NativePreferred=lines.Length<10 || lines[9]=="1";
             // 旧配置保留前十行。公告继承原总开关，单独关闭更新后仍可保留公告。
             PicturePath=lines.Length>10?lines[10]:"";
+            RecentMedia.Read(lines,MediaPath,PicturePath);
             PicturePosition=Percent(lines,11,0,50);
             PictureScale=Percent(lines,12,5,100);
             if(lines.Length<=13 || lines[13].Length!=6 || !uint.TryParse(lines[13],
@@ -184,7 +201,7 @@ namespace ClearBar
 
         internal static string[] Encode(int i,bool restartOnCrash)
         {
-            return new[]{PanelTransparency.ToString(),BarTransparency.ToString(),i.ToString(),restartOnCrash?"1":"0",
+            var fields=new[]{PanelTransparency.ToString(),BarTransparency.ToString(),i.ToString(),restartOnCrash?"1":"0",
                 Locale.Codes[Locale.Index],MediaPath,Position.ToString(),Scale.ToString(),Notifications?"1":"0",
                 NativePreferred?"1":"0",PicturePath,PicturePosition.ToString(),PictureScale.ToString(),Tint.ToString("X6"),
                 SplitGlass?"1":"0",Notices?"1":"0",Unlocked.ToString(),Theme.ToString(),ReleaseMinutes.ToString(),SeasonChoice.ToString(),
@@ -192,6 +209,7 @@ namespace ClearBar
                 ClearGlass?"1":"0",Logging?"1":"0",KeepDays.ToString(),AutoAcrylic?"1":"0",
                 // 旧候选版仍可读回最后一次常规模式对应的选择。
                 ((int)Fullscreen).ToString(),MaximizedFor(i).ToString(),string.Join(",",maximizedStyles)};
+            return RecentMedia.Append(fields,MediaPath,PicturePath);
         }
 
         /// <summary>在澄栏目录内原子写入 path 的各行 lines。写入失败清理本次临时文件，无返回值。</summary>

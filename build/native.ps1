@@ -42,8 +42,10 @@ try {
     if(!(Get-Command cl.exe -ErrorAction SilentlyContinue)){
         throw 'Open an x64 VS developer shell with a Windows 11 SDK or use -CompositeOnly.'
     }
-    [void][IO.Directory]::CreateDirectory("$root\obj")
-    [void][IO.Directory]::CreateDirectory("$root\bin")
+    $obj='artifacts\github\obj'
+    $bin='artifacts\github\bin'
+    [void][IO.Directory]::CreateDirectory("$root\$obj")
+    [void][IO.Directory]::CreateDirectory("$root\$bin")
     $opt=@('/nologo','/std:c++20','/EHsc','/utf-8','/permissive-','/W4','/MT','/O1','/Gy',
         # Do not embed the SDK or developer's absolute source paths in the DLL.
         '/DWINRT_NO_SOURCE_LOCATION','/DUNICODE','/D_UNICODE','/DWIN32_LEAN_AND_MEAN','/DNOMINMAX','/guard:cf',
@@ -51,21 +53,21 @@ try {
     $libs=@('/link','/MACHINE:X64','/DYNAMICBASE','/NXCOMPAT','/GUARD:CF','/OPT:REF','/OPT:ICF','/INCREMENTAL:NO',
         'WindowsApp.lib','User32.lib','Ole32.lib','OleAut32.lib','RuntimeObject.lib')
     if(!$CompileTestsOnly){
-        & cl.exe @opt /LD src\Native\Taskbar.cpp /Foobj\Taskbar.obj /Febin\ClearBar.Xaml.dll @libs /DEF:src\Native\Taskbar.def /IMPLIB:obj\ClearBar.Xaml.lib
+        & cl.exe @opt /LD src\Native\Taskbar.cpp "/Fo$obj\Taskbar.obj" "/Fe$bin\ClearBar.Xaml.dll" @libs /DEF:src\Native\Taskbar.def "/IMPLIB:$obj\ClearBar.Xaml.lib"
         if($LASTEXITCODE){throw 'Taskbar XAML build failed'}
     }
     if($Test -or $CompileTestsOnly){
         # Keep test objects separate. Hosted runners compile and link the tests without opening a desktop.
-        [void][IO.Directory]::CreateDirectory("$root\obj\NativeTests")
-        & cl.exe @opt /DCLEARBAR_TEST src\Native\Taskbar.cpp tests\Native\Tests.cpp /Foobj\NativeTests\ /Feobj\NativeTests.exe @libs /MANIFEST:EMBED /MANIFESTINPUT:src\app.manifest
+        [void][IO.Directory]::CreateDirectory("$root\$obj\NativeTests")
+        & cl.exe @opt /DCLEARBAR_TEST src\Native\Taskbar.cpp tests\Native\Tests.cpp "/Fo$obj\NativeTests\" "/Fe$obj\NativeTests.exe" @libs /MANIFEST:EMBED /MANIFESTINPUT:src\app.manifest
         if($LASTEXITCODE){throw 'Native test build failed'}
         if($Test){
-            & .\obj\NativeTests.exe
+            & ".\$obj\NativeTests.exe"
             if($LASTEXITCODE){throw 'Native taskbar brush tests failed'}
         }
     }
     if($Fixture){
-        & cl.exe @opt /LD /DCLEARBAR_FIXTURE src\Native\Taskbar.cpp /Foobj\Fixture.obj /Feobj\Fixture.dll @libs /DEF:tests\Native\Fixture.def /IMPLIB:obj\Fixture.lib
+        & cl.exe @opt /LD /DCLEARBAR_FIXTURE src\Native\Taskbar.cpp "/Fo$obj\Fixture.obj" "/Fe$obj\Fixture.dll" @libs /DEF:tests\Native\Fixture.def "/IMPLIB:$obj\Fixture.lib"
         if($LASTEXITCODE){throw 'XAML test fixture build failed'}
     }
 } finally {

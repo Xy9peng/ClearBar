@@ -31,7 +31,7 @@ using NativeBrush=Windows.UI.Xaml.Media.SolidColorBrush;
 using NativeRectangle=Windows.UI.Xaml.Shapes.Rectangle;
 #endif
 
-class Tests
+partial class Tests
 {
     static int failures;
 
@@ -673,6 +673,98 @@ class Tests
                     Math.Abs(((p>>16)&255)-27)<=2,"half-covered muted icon "+mid+" direction "+step);
             }
         }
+        // 渐变、浅灰底板及图案内的细线不能被当成透明边。只使用合成色块。
+        foreach(int mid in new[]{33,217,235})
+        {
+            int[] source=new int[w*h],dest=new int[w*h];
+            for(int i=0;i<source.Length;i++) source[i]=mid*0x010101;
+            int origin=18*w+420;
+            for(int y=0;y<14;y++)
+            {
+                int row=origin+y*w;
+                for(int x=0;x<14;x++)
+                {
+                    int offset=x+y-12;
+                    source[row+x]=((62-offset)<<16)|((193-offset)<<8)|(247-offset/2);
+                    source[row+32+x]=0xf1f2f3;
+                    source[row+64+x]=0x3676c2;
+                    source[row+96+x]=0x999999;
+                }
+                source[row+38]=0x383a3d;
+                source[row+39]=0x717375;
+                for(int a=0;a<256;a++)
+                    source[row+128+a]=((mid*(255-a)+127)/255)*0x010101+(a<<8);
+                for(int x=0;x<2;x++)
+                {
+                    int a=x==0?192:64;
+                    source[row+78+x]=((54*a+mid*(255-a)+127)/255<<16)|
+                        ((118*a+mid*(255-a)+127)/255<<8)|((194*a+mid*(255-a)+127)/255);
+                }
+            }
+            Assert(BarImage.Separate(source,w,h,new int[256],output:dest),"gradient foreground "+mid);
+            bool exact=true,ramp=true;
+            for(int y=2;y<12;y++)
+            {
+                int row=origin+y*w;
+                for(int x=2;x<12;x++)
+                {
+                    foreach(int index in new[]{row+x,row+32+x})
+                        exact&=dest[index]==(source[index]|unchecked((int)0xff000000));
+                }
+                for(int a=0;a<256;a++)
+                    ramp&=Math.Abs((int)((uint)dest[row+128+a]>>24)-a)<=4;
+            }
+            Assert(exact,"opaque gradient and near-neutral tile keep original RGB "+mid);
+            Assert(ramp,"2D saturated alpha ramp stays continuous "+mid);
+            int edge=origin+6*w+78;
+            Assert(Math.Abs((int)((uint)dest[edge]>>24)-192)<=2 && Math.Abs((int)((uint)dest[edge+1]>>24)-64)<=2,
+                "two-pixel muted fringe retains fractional alpha "+mid);
+            Assert((uint)dest[origin+6*w+102]>>24<255,"neutral hover backing stays translucent "+mid);
+        }
+    }
+
+    // 已知圆心和半径，可直接对照每个弧形边缘的覆盖率。样本不含用户截图或应用图标。
+    static void CheckCurvedEdges()
+    {
+        const int w=256,h=64;
+        var data=new int[w*h];
+        var output=new int[w*h];
+        var expected=new int[w*h];
+        var histogram=new int[256];
+        foreach(int mid in new[]{33,217,235})
+        foreach(int rgb in new[]{0x3676c2,0x1cb35a,0x459fba,0x90b1d3,0x7b6b60,0xf1f2f3,0x323130,0x88ee02,0x00d34d,0x1c96ff,0x3690d0})
+        {
+            int background=mid*0x010101|unchecked((int)0xff000000);
+            for(int i=0;i<data.Length;i++) data[i]=background;
+            int cx=32;
+            foreach(int size in new[]{16,20,24,32,36})
+            {
+                for(int y=-size/2-1;y<=size/2+1;y++)
+                for(int x=-size/2-1;x<=size/2+1;x++)
+                {
+                    double dx=x+.35,dy=y+.8;
+                    int a=Math.Max(0,Math.Min(255,(int)Math.Round((size/2.0+.5-Math.Sqrt(dx*dx+dy*dy))*255)));
+                    int index=(h/2+y)*w+cx+x;
+                    expected[index]=a;
+                    int color=unchecked((int)0xff000000);
+                    for(int shift=0;shift<24;shift+=8)
+                        color|=((((rgb>>shift)&255)*a+(255-a)*mid+127)/255)<<shift;
+                    data[index]=color;
+                }
+                cx+=48;
+            }
+            bool valid=BarImage.Separate(data,w,h,histogram,output:output);
+            int largest=0;
+            for(int i=0;i<data.Length;i++)
+            {
+                int alpha=(int)((uint)output[i]>>24);
+                if(expected[i]==255) valid&=output[i]==data[i];
+                else if(expected[i]==0) valid&=output[i]==0;
+                else largest=Math.Max(largest,Math.Abs(alpha-expected[i]));
+                for(int shift=0;shift<24;shift+=8) valid&=((output[i]>>shift)&255)<=alpha;
+            }
+            Assert(valid && largest<=16,"16-36px round icons "+rgb.ToString("X6")+" matte="+mid+" max edge error="+largest);
+        }
     }
 
     // 可选内存压测。复用两屏缓冲区，计时不含取帧、窗口和系统合成，不采集真实屏幕。
@@ -882,11 +974,13 @@ class Tests
                 app.Resources["CB"+row.Key]=Locale.Text(row.Key);
             }
             var panel=(System.Windows.Controls.Grid)System.Windows.Markup.XamlReader.Parse(template);
+            HelpTips.Bind(panel);
             CheckWindowControls(panel);
             ((FrameworkElement)panel.FindName("MediaOptions")).Visibility=Visibility.Visible;
             panel.Measure(new Size(464,double.PositiveInfinity));
             panel.Arrange(new Rect(panel.DesiredSize));
             panel.UpdateLayout();
+            CheckHelp(panel,template);
             for(int i=0;i<Engine.Modes.Length;i++)
             {
                 var button=(System.Windows.Controls.RadioButton)panel.FindName("Style"+i);
@@ -991,6 +1085,7 @@ class Tests
                 panel.UpdateLayout();
                 Assert(panel.DesiredSize.Width==464 && panel.DesiredSize.Height==716 &&
                     foot.TranslatePoint(new Point(),panel).Y==footerTop,"stable footer "+name+" "+Locale.Codes[index]);
+                if(name=="NoticesPage") CheckBulletins(panel,footerTop);
                 if(name=="FeedbackPage")
                 {
                     var scroller=(System.Windows.Controls.ScrollViewer)panel.FindName("FeedbackScroll");
@@ -1011,6 +1106,7 @@ class Tests
                     (string)control.Content==Locale.Text(name=="FeedbackPage"?"Attach":"Refresh"),name+" "+Locale.Codes[index]);
                 view.Visibility=Visibility.Collapsed;
             }
+            CheckMediaPanel(panel);
         }
         Assert(Locale.Detect("zh-MO")==2 && Locale.Detect("zh-Hant")==1 && Locale.Detect("fr-FR")==4,"locale fallback");
     }
@@ -1841,7 +1937,7 @@ class Tests
     static void CheckUpgrade(string path)
     {
         CheckRollback();
-        const string next="1.0.20261226.12",before="1.0.20261225.11";
+        const string next="1.0.20261227.13",before="1.0.20261226.12";
         string name="ClearBar-"+next+"-win-x64-Setup.exe";
         string url="https://github.com/Xy9peng/ClearBar/releases/download/"+next+"/"+name;
         var file=new ReleaseFile{Name=name,State="uploaded",Url=url,Size=new FileInfo(path).Length};
@@ -1884,7 +1980,7 @@ class Tests
         finally
         {
             foreach(string temp in Directory.GetFiles(staging,"ClearBar.exe*")){File.Delete(temp);}
-            Directory.Delete(staging);
+            RemoveTestDirectory(staging);
         }
         Assert(Upgrade.TrustedAsset(new Uri("https://release-assets.githubusercontent.com/example")) &&
             !Upgrade.TrustedAsset(new Uri("http://release-assets.githubusercontent.com/test")) &&
@@ -2142,7 +2238,7 @@ class Tests
         {
             Engine.Logging=logging;
             foreach(string path in new[]{events,legacy,personal}) if(File.Exists(path)) File.Delete(path);
-            folder.Delete();
+            RemoveTestDirectory(folder.FullName);
         }
     }
 
@@ -2284,8 +2380,7 @@ class Tests
 #endif
     }
 
-#if TASKBAR_XAML
-    // Windows may keep the test DLL pending deletion briefly. Only retry the
+    // Windows may keep test files pending deletion briefly. Only retry the
     // original empty directory, never remove unexpected children.
     static void RemoveTestDirectory(string path)
     {
@@ -2300,8 +2395,6 @@ class Tests
             }
         }
     }
-#endif
-
     /// <summary>在释放回调中再次请求关闭，检查同一句柄只处置一次。无参数、无返回值，不启动真实进程。</summary>
     static void CheckRepeatedClose()
     {
@@ -2665,6 +2758,7 @@ class Tests
         CheckIteration();
         CheckFeedbackAndHistory();
         CheckLogAttachment();
+        CheckRecentMedia();
         CheckLanguages();
         CheckUntintedPreview();
         CheckRecovery();
@@ -2672,7 +2766,8 @@ class Tests
         CheckForeground();
         CheckColorEdges();
         CheckSolidIcons();
-        // 构建时从 obj 回到工程根目录校验 bin。单独验包时仍读取与测试程序同目录的文件。
+        CheckCurvedEdges();
+        // 构建时只取同渠道 bin 下的程序。单独验包时仍读取与测试程序同目录的文件。
         var folder=new DirectoryInfo(AppDomain.CurrentDomain.BaseDirectory);
         string root=folder.FullName;
         if(folder.Name.Equals("obj",StringComparison.OrdinalIgnoreCase) && folder.Parent!=null)
@@ -2690,6 +2785,8 @@ class Tests
             return failures;
         }
         // Scan the complete candidate, including the embedded native component.
+        if(folder.Parent!=null && folder.Parent.Parent!=null && folder.Parent.Parent.Name=="artifacts" &&
+            folder.Parent.Parent.Parent!=null) root=folder.Parent.Parent.Parent.FullName;
         var image=File.ReadAllBytes(path);
         Assert(!ContainsLocalPath(System.Text.Encoding.UTF8.GetString(image),root) &&
             !ContainsLocalPath(System.Text.Encoding.Unicode.GetString(image),root) &&
@@ -2697,6 +2794,9 @@ class Tests
             "no local profile or workspace path in executable");
         var app=Assembly.ReflectionOnlyLoadFrom(path);
         var resources=app.GetManifestResourceNames();
+        if(Array.IndexOf(args,"--store")>=0)
+            Assert(Array.IndexOf(resources,"Count.url")<0 && Array.IndexOf(resources,"ClearBar.Xaml.dll")<0,
+                "store excludes desktop count endpoint and native extension");
         int channels=(Array.IndexOf(resources,"Feedback.url")>=0?1:0)+(Array.IndexOf(resources,"Count.url")>=0?1:0);
         Assert(Array.IndexOf(resources,"Panel.xaml")>=0 && Array.IndexOf(resources,"Languages.gz")>=0,"panel and compressed languages embedded");
 #if TASKBAR_XAML
@@ -2706,8 +2806,8 @@ class Tests
 #endif
         CheckUpgrade(path);
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.0.12.0","candidate version");
-        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261226.12","release product version");
+        Assert(app.GetName().Version.ToString()=="1.0.13.0","candidate version");
+        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261227.13","release product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||

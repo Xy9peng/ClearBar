@@ -92,7 +92,7 @@ namespace ClearBar
         [DataContract] sealed class Metadata { [DataMember] internal Stamp committer { get; set; } }
         [DataContract] sealed class Stamp { [DataMember] internal string date { get; set; } }
 
-        // 用户打开公告页后才回溯。每页至多十条，只取固定仓库、通过校验的提交中的 NOTICE.txt。
+        // 用户主动展开历史后才回溯。每页至多十条，只取固定仓库、通过校验的提交中的 NOTICE.txt。
         internal static NoticeHistory Load(int page,Func<string,int,byte[]> read)
         {
             if(page<1 || page>Capacity/PageSize) throw new ArgumentOutOfRangeException("page");

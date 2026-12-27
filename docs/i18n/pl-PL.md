@@ -36,16 +36,19 @@
 
 <br>
 
-<img src="pl-PL/panel.png" width="46%" alt="Ekran główny · Ustawienia okien i paska zadań w trybie „Przezroczysty”">　<img src="pl-PL/console.png" width="46%" alt="Ustawienia · Polski">
+<img src="pl-PL/panel.png" width="31%" alt="Ekran główny · Animacja"> <img src="pl-PL/presets.png" width="31%" alt="Zapisane animacje"> <img src="pl-PL/console.png" width="31%" alt="Ustawienia · Polski">
 
-[**Podgląd interfejsu · 1.0.20261226.12**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261226.12)<br>
-Włącz opcję „Płynne szkło” w ustawieniach. Refleksy na krawędziach kart będą podążać za wskaźnikiem.
+[**Podgląd interfejsu · 1.0.20261227.13**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261227.13)<br>
+W trybie „Obraz” lub „Animacja” otwórz „Zestawy”, aby wybrać ostatnio używany plik na podstawie miniatury.
 
 </div>
 
 ## ✨ Funkcje
 
 - **Przezroczystość i rozmycie** · Zależnie od trybu ClearBar korzysta z natywnego XAML lub kompozycji w czasie rzeczywistym. Zamknięcie programu przywraca pierwotny wygląd paska zadań.
+- **Obrazy i animacje** · ClearBar zapamiętuje ścieżki do 30 ostatnich plików w każdym trybie. Usunięcie wpisu z listy nie usuwa pliku.
+- **Podpowiedzi** · Zatrzymaj wskaźnik na opcji przez pół sekundy, aby zobaczyć jej opis.
+- **Ogłoszenia** · Najpierw widać najnowsze ogłoszenie. Rozwiń listę, aby przeczytać wcześniejsze wpisy.
 - **Akryl bez zabarwienia** · Włącz tę opcję, aby rozmyć tło bez dodawania koloru. Po jej wyłączeniu wrócą zapisany kolor i poziom przezroczystości.
 - **Okna i pasek zadań** · Na ekranie głównym wybierz styl paska zadań po zmaksymalizowaniu okna. Każdy z sześciu podstawowych trybów zapamiętuje ten wybór osobno.
 - **Pełny ekran** · Jedna reguła obowiązuje we wszystkich trybach, również na pełnym ekranie bez ramek. Możesz pozostawić efekty włączone, wstrzymać renderowanie z zachowaniem pozycji odtwarzania lub zatrzymać je i zwolnić zasoby.

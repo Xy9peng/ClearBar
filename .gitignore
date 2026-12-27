@@ -1,6 +1,16 @@
 # 2026/12/25 10:16:42  Xy9peng  排除本地统计选择与构建地址。
 # 2026/12/25 09:42:33  Xy9peng  本地记录、反馈配置和测试产物不参与分发。
 /local/
+ClearBar-config/
+*.release.json
+*.release.json.*
+*.private.json
+Package.StoreAssociation.xml
+*.publishsettings
+*.pubxml
+*.pubxml.user
+*.appinstaller
+*.p7x
 /handoff-pilot/
 /checkpoints/
 Feedback.url

@@ -4,7 +4,7 @@
 ; 2026/12/24 11:58:33  Xy9peng  便携更新不创建卸载项和快捷方式，不改动所在目录的许可证文件。
 ; 2026/12/23 18:18:21  Xy9peng  安装向导复用编译器提供的本地语言，程序内可独立切换十二种界面。
 ; 2026/12/23 15:00:08  Xy9peng  澄栏首发安装包，仅安装到当前用户，沿用主程序版本和图标。
-#define Program AddBackslash(SourcePath) + "..\bin\ClearBar.exe"
+#define Program AddBackslash(SourcePath) + "..\artifacts\github\bin\ClearBar.exe"
 #define ReleaseVersion GetStringFileInfo(Program, "ProductVersion")
 #define BuildVersion GetVersionNumbersString(Program)
 
@@ -23,14 +23,14 @@ ArchitecturesInstallIn64BitMode=x64os
 MinVersion=10.0.22000
 DisableProgramGroupPage=yes
 WizardStyle=modern dynamic
-SetupIconFile=..\obj\ClearBar.ico
+SetupIconFile=..\artifacts\github\obj\ClearBar.ico
 UninstallDisplayIcon={app}\ClearBar.exe
 UninstallDisplayName=澄栏 ClearBar {#ReleaseVersion}
 VersionInfoVersion={#BuildVersion}
 VersionInfoTextVersion={#ReleaseVersion}
 VersionInfoProductTextVersion={#ReleaseVersion}
 VersionInfoDescription=澄栏 ClearBar 安装程序
-OutputDir=..\bin
+OutputDir=..\artifacts\github\bin
 OutputBaseFilename=ClearBar-{#ReleaseVersion}-win-x64-Setup
 CloseApplications=no
 RestartApplications=no

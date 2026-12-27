@@ -393,21 +393,93 @@ namespace ClearBar
             return false;
         }
 
-        // 用边缘内侧同色的二维色块估计非饱和图标本色。要求三个通道都能由同一覆盖率解释，
-        // 避免拿相邻文字或另一枚图标的颜色补边。只推算覆盖率，不平均相邻像素。
+        // 单一灰底只能反推覆盖率下界。图标内部的渐变、浅色底板及其分界已是最终 RGB，
+        // 再扣除灰底会让桌面颜色穿进实心部分。只用相邻像素判断位置，不对图像做平滑。
+        static bool Ink(int p,int mid)
+        {
+            if(p==0) return false;
+            int r=(p>>16)&255,g=(p>>8)&255,b=p&255;
+            int high=Math.Max(r,Math.Max(g,b)),low=Math.Min(r,Math.Min(g,b));
+            int distance=Math.Max(high-mid,mid-low);
+            // 中性的系统悬停底板仍需透出背景，带有轻微色调的浅灰图标则可作为实心参照。
+            return high-low>=12 || distance>=56 || (high!=low && distance>=8);
+        }
+
+        static bool Similar(int p,int mid,int r,int g,int b)
+        {
+            return Math.Abs(((p>>16)&255)-r)<=8 && Math.Abs(((p>>8)&255)-g)<=8 &&
+                Math.Abs((p&255)-b)<=8 && Ink(p,mid);
+        }
+
+        static bool Tinted(int p){return ((p^(p>>8))&0xffff)!=0;}
+
+        // 一条水平或垂直的细线不足以确定原色，要求它至少组成一个 2×2 的同色块。
+        static bool SolidBlock(int[] source,int i,int w,int p)
+        {
+            bool left=source[i-1]==p,right=source[i+1]==p;
+            if(!left && !right) return false;
+            return (source[i-w]==p && ((left && source[i-w-1]==p) || (right && source[i-w+1]==p))) ||
+                (source[i+w]==p && ((left && source[i+w-1]==p) || (right && source[i+w+1]==p)));
+        }
+
+        static bool FilledSide(int[] source,int i,int step,int mid)
+        {
+            int p=source[i+step];
+            // 浅色底板上的深色图案会经过接近灰底的过渡色，仅跨过一个仍有色调的中间像素。
+            return Ink(p,mid) || (Tinted(p) && Ink(source[i+2*step],mid));
+        }
+
+        static bool SaturatedEdge(int p,int mid)
+        {
+            int r=(p>>16)&255,g=(p>>8)&255,b=p&255;
+            int low=Math.Min(r,Math.Min(g,b));
+            return (mid*(255-Math.Max(r,Math.Max(g,b))+low)+127)/255==low;
+        }
+
+        static bool Interior(int[] source,int i,int w,int mid,int r,int g,int b)
+        {
+            if(FilledSide(source,i,-1,mid) && FilledSide(source,i,1,mid) &&
+               FilledSide(source,i,-w,mid) && FilledSide(source,i,w,mid)) return true;
+            // 靠近轮廓时，至少要有向内延伸的二维色块。单行文字和抗锯齿过渡仍走覆盖率估计。
+            if(!Ink(source[i],mid)) return false;
+            int dx=Similar(source[i-1],mid,r,g,b)?-1:Similar(source[i+1],mid,r,g,b)?1:0;
+            if(dx==0) return false;
+            return (Similar(source[i-w],mid,r,g,b) && Similar(source[i-w+dx],mid,r,g,b)) ||
+                   (Similar(source[i+w],mid,r,g,b) && Similar(source[i+w+dx],mid,r,g,b));
+        }
+
+        // 边缘用内侧颜色推算覆盖率，三个通道均需符合相同覆盖率。
         static int ColorCoverage(int[] source,int i,int step,int cross,int mid,int r,int g,int b,int minimum)
         {
-            int sample=source[i+step];
-            if(sample!=source[i+2*step] || (sample!=source[i+step+cross] && sample!=source[i+step-cross])) return 256;
+            // 只在边缘外侧能找到底色时才扣底。跨两像素采样，避免把第一层半透明边当成底板。
+            int outside=source[i-2*step];
+            if(outside!=0 && (outside&0xffffff)!=mid*0x010101) return 256;
+            // 内部细线与外部灰底之间若还隔着另一种颜色，就不能把灰底当作这条细线的背景。
+            int adjacent=source[i-step];
+            if(adjacent!=0 && (Math.Abs(((adjacent>>16)&255)-mid)>Math.Abs(r)+1 ||
+                Math.Abs(((adjacent>>8)&255)-mid)>Math.Abs(g)+1 || Math.Abs((adjacent&255)-mid)>Math.Abs(b)+1))
+                return 256;
+            int sample=source[i+2*step];
+            if(sample!=source[i+2*step+cross] && sample!=source[i+2*step-cross]) return 256;
             int dr=((sample>>16)&255)-mid,dg=((sample>>8)&255)-mid,db=(sample&255)-mid;
-            int chroma=Math.Max(dr,Math.Max(dg,db))-Math.Min(dr,Math.Min(dg,db));
-            if(chroma<=32) return 256;
+            // 浅灰图标的饱和度可能很低，只要求内侧参照有色调并且与底色有足够的距离。
+            // 完全中性的参照可能是悬停底板或文字，此时不推断它原本不透明。
+            if(dr==dg && dg==db) return 256;
             int length=dr*dr+dg*dg+db*db;
+            if(length<100) return 256;
             int a=((r*dr+g*dg+b*db)*255+length/2)/length;
             if(a<0 || a>255 || Math.Abs(255*r-a*dr)>255 || Math.Abs(255*g-a*dg)>255 ||
                 Math.Abs(255*b-a*db)>255) return 256;
-            // 低色度参考逐步减弱，避免在灰阶抗锯齿附近增加新的硬阈值。
-            return minimum+(Math.Max(0,a-minimum)*Math.Min(64,chroma-32)+32)/64;
+            return Math.Max(minimum,a);
+        }
+
+        static int EdgeCoverage(int[] source,int i,int w,int mid,int r,int g,int b,int minimum)
+        {
+            int horizontal=Math.Min(ColorCoverage(source,i,1,w,mid,r,g,b,minimum),
+                ColorCoverage(source,i,-1,w,mid,r,g,b,minimum));
+            int vertical=Math.Min(ColorCoverage(source,i,w,1,mid,r,g,b,minimum),
+                ColorCoverage(source,i,-w,1,mid,r,g,b,minimum));
+            return Math.Min(horizontal,vertical);
         }
 
         /// <summary>从 data 分离预乘前景。w、h 为物理尺寸，hist 统计中性底色，split 仅在首次接手分段时给出。实时采样复用独立的输出缓冲区。</summary>
@@ -488,12 +560,20 @@ namespace ClearBar
                 }
                 int p=data[i],r=(p>>16)&255,g=(p>>8)&255,b=p&255;
                 int high=Math.Max(Math.Max(r,g),b),low=Math.Min(Math.Min(r,g),b);
-                if(i<skip || p==0 || (Math.Max(high-mid,mid-low)<=5 && high-low<=3))
+                if(i<skip || p==0 || (high==mid && low==mid))
                 {
                     output[i]=0;
                     continue;
                 }
-                foreground++;
+                bool inside=i>=2*w && i<data.Length-2*w && i>=rowEnd-w+2 && i<rowEnd-2;
+                bool noise=Math.Max(high-mid,mid-low)<=5 && high-low<=3;
+                if(noise && (!inside || (i>=start && i<end) ||
+                    (high==low && !Tinted(data[i-2]) && !Tinted(data[i+2]) && !Tinted(data[i-2*w]) && !Tinted(data[i+2*w]))))
+                {
+                    output[i]=0;
+                    continue;
+                }
+                if(!noise) foreground++;
                 if(i>=start && i<end)
                 {
                     // 在时钟的小字号文字内合并 ClearType 三个通道的覆盖率，避免明暗背景切换时留下红蓝轮廓。
@@ -510,22 +590,25 @@ namespace ClearBar
                 // 色差就是饱和图标的覆盖率，避免用接近 0 的分母放大取整误差。
                 int alpha=high-low;
                 int basePart=(mid*(255-alpha)+127)/255;
-                if(basePart!=low)
+                bool colored=inside && alpha>0 && alpha<255;
+                if(colored && !noise && SolidBlock(data,i,w,p))
                 {
-                    // 其它颜色与灰阶按两端通道反解，不再按色差阈值把边缘强制变为实心。
-                    alpha=Math.Max((high-mid)*255/(255-mid),(mid-low)*255/mid);
-                    if(high-low>3 && alpha<255 && i>=2*w && i<data.Length-2*w && i>=rowEnd-w+2 && i<rowEnd-2)
-                    {
-                        int dr=r-mid,dg=g-mid,db=b-mid;
-                        int horizontal=Math.Min(ColorCoverage(data,i,1,w,mid,dr,dg,db,alpha),
-                            ColorCoverage(data,i,-1,w,mid,dr,dg,db,alpha));
-                        int vertical=Math.Min(ColorCoverage(data,i,w,1,mid,dr,dg,db,alpha),
-                            ColorCoverage(data,i,-w,1,mid,dr,dg,db,alpha));
-                        int inferred=Math.Min(horizontal,vertical);
-                        if(inferred<=255) alpha=inferred;
-                    }
-                    basePart=(mid*(255-alpha)+127)/255;
+                    output[i]=p|unchecked((int)0xff000000);
+                    continue;
                 }
+                bool saturated=basePart==low && !noise;
+                if(!saturated) alpha=Math.Max((high-mid)*255/(255-mid),(mid-low)*255/mid);
+                if(inside && alpha<255)
+                {
+                    int inferred=EdgeCoverage(data,i,w,mid,r-mid,g-mid,b-mid,alpha);
+                    if(inferred<=255) alpha=inferred;
+                    // 单点满足饱和色方程，也可能只是渐变中的一次取整。两侧同样满足才保留连续斜坡。
+                    else if(colored && Interior(data,i,w,mid,r,g,b) && (!saturated ||
+                        (!(SaturatedEdge(data[i-1],mid) && SaturatedEdge(data[i+1],mid)) &&
+                         !(SaturatedEdge(data[i-w],mid) && SaturatedEdge(data[i+w],mid))))) alpha=255;
+                    else if(noise){output[i]=0;continue;}
+                }
+                basePart=(mid*(255-alpha)+127)/255;
                 output[i]=(alpha<<24)|(Math.Min(alpha,Math.Max(r-basePart,0))<<16)|
                     (Math.Min(alpha,Math.Max(g-basePart,0))<<8)|Math.Min(alpha,Math.Max(b-basePart,0));
             }

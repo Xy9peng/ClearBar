@@ -63,10 +63,12 @@ namespace ClearBar
         }
 
         /// <summary>验证 path 为本机磁盘的 图片、GIF 或视频，不接受网络地址、设备路径和播放列表。无写入。</summary>
-        internal static bool Local(string path,bool picture=false)
+        internal static bool SupportedPath(string path,bool picture)
         {
-            if(string.IsNullOrEmpty(path) || path.Length<4 || !char.IsLetter(path[0]) || path[1]!=':' ||
-                path[2]!='\\' || path.IndexOfAny(Path.GetInvalidPathChars())>=0 || path.IndexOf(':',2)>=0)
+            if(string.IsNullOrEmpty(path) || path.Length<4 || path.Length>32767 ||
+                !((path[0]>='A' && path[0]<='Z') || (path[0]>='a' && path[0]<='z')) || path[1]!=':' ||
+                path[2]!='\\' || path.IndexOfAny(Path.GetInvalidPathChars())>=0 || path.IndexOf(':',2)>=0 ||
+                path.IndexOfAny(new[]{'*','?','/'})>=0)
             {
                 return false;
             }
@@ -75,6 +77,12 @@ namespace ClearBar
             {
                 return false;
             }
+            return true;
+        }
+
+        internal static bool Local(string path,bool picture=false)
+        {
+            if(!SupportedPath(path,picture)) return false;
             var type=new DriveInfo(path.Substring(0,3)).DriveType;
             return type==DriveType.Fixed || type==DriveType.Removable;
         }
@@ -159,18 +167,26 @@ namespace ClearBar
         /// <summary>读取用户选择的本机图片 path，限制输入和解码尺寸，返回与文件脱离的静态帧。失败时抛出格式异常。</summary>
         internal static BitmapSource LoadStill(string path)
         {
-            if(!Local(path,true)){throw new InvalidDataException();}
+            return ReadFrame(path,0);
+        }
+
+        // 小图和实际播放共用文件类型及像素上限。仅小图允许读取 GIF 的首帧。
+        internal static BitmapSource ReadFrame(string path,int edge)
+        {
+            bool gif=edge>0 && Path.GetExtension(path).Equals(".gif",StringComparison.OrdinalIgnoreCase);
+            if(!Local(path,!gif)){throw new InvalidDataException();}
             using(var file=File.OpenRead(path))
             {
                 if(file.Length>32*1024*1024){throw new InvalidDataException();}
+                if(gif) CheckGif(file);
                 var decoder=BitmapDecoder.Create(file,BitmapCreateOptions.DelayCreation|BitmapCreateOptions.IgnoreColorProfile,BitmapCacheOption.None);
-                if(!(decoder is PngBitmapDecoder || decoder is JpegBitmapDecoder || decoder is BmpBitmapDecoder))
+                if(gif?!(decoder is GifBitmapDecoder):!(decoder is PngBitmapDecoder || decoder is JpegBitmapDecoder || decoder is BmpBitmapDecoder))
                 {
                     throw new InvalidDataException();
                 }
                 var frame=decoder.Frames[0];
                 int w=frame.PixelWidth,h=frame.PixelHeight;
-                if(w<1 || h<1 || (long)w*h>64000000){throw new InvalidDataException();}
+                if(w<1 || h<1 || (long)w*h>(gif?4194304:64000000)){throw new InvalidDataException();}
                 // 按长宽比选一条限制边，避免把竖图放大，也不保留原始大图。
                 file.Position=0;
                 var output=new BitmapImage();
@@ -178,11 +194,39 @@ namespace ClearBar
                 output.StreamSource=file;
                 output.CacheOption=BitmapCacheOption.OnLoad;
                 output.CreateOptions=BitmapCreateOptions.IgnoreColorProfile;
-                if(w>32*h){output.DecodePixelWidth=Math.Min(8192,w);}
+                if(edge>0)
+                {
+                    if(w>=h) output.DecodePixelWidth=Math.Min(w,edge);
+                    else output.DecodePixelHeight=Math.Min(h,edge);
+                }
+                else if(w>32*h){output.DecodePixelWidth=Math.Min(8192,w);}
                 else{output.DecodePixelHeight=Math.Min(256,h);}
                 output.EndInit();
                 output.Freeze();
                 return output;
+            }
+        }
+
+        static void CheckGif(Stream data)
+        {
+            var raw=new byte[13];
+            if(data.Length>24*1024*1024 || data.Read(raw,0,raw.Length)!=raw.Length ||
+                raw[0]!=71 || raw[1]!=73 || raw[2]!=70 ||
+                (long)BitConverter.ToUInt16(raw,6)*BitConverter.ToUInt16(raw,8)>4194304)
+                throw new InvalidDataException();
+            data.Position=0;
+        }
+
+        // 校验视频容器头，避免将改名的播放列表交给系统播放器或缩略图处理程序。
+        internal static void CheckVideo(string path)
+        {
+            using(var stream=File.OpenRead(path))
+            using(var reader=new BinaryReader(stream))
+            {
+                uint first=reader.ReadUInt32(),second=reader.ReadUInt32();
+                bool wmv=Path.GetExtension(path).Equals(".wmv",StringComparison.OrdinalIgnoreCase);
+                if(wmv?(first!=0x75B22630 || second!=0x11CF668E):second!=0x70797466)
+                    throw new InvalidDataException();
             }
         }
 
@@ -207,14 +251,7 @@ namespace ClearBar
                 {
                     // 限制解码输入，复用一个按任务栏尺寸缩小的帧缓存，不保留全尺寸帧列表。
                     data=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete);
-                    var raw=new byte[13];
-                    if(data.Length>24*1024*1024 || data.Read(raw,0,raw.Length)!=raw.Length ||
-                        raw[0]!=71 || raw[1]!=73 || raw[2]!=70 ||
-                        (long)BitConverter.ToUInt16(raw,6)*BitConverter.ToUInt16(raw,8)>4194304)
-                    {
-                        throw new InvalidDataException();
-                    }
-                    data.Position=0;
+                    CheckGif(data);
                     gif=Drawing.Image.FromStream(data,false,false);
                     if(gif.RawFormat.Guid!=ImageFormat.Gif.Guid){throw new InvalidDataException();}
                     width=gif.Width;
@@ -230,17 +267,7 @@ namespace ClearBar
                     changed();
                     return;
                 }
-                // 校验视频容器头，避免误将改名的播放列表交给系统播放器。
-                using(var stream=File.OpenRead(path))
-                using(var reader=new BinaryReader(stream))
-                {
-                    uint first=reader.ReadUInt32(),second=reader.ReadUInt32();
-                    bool wmv=Path.GetExtension(path).Equals(".wmv",StringComparison.OrdinalIgnoreCase);
-                    if(wmv?(first!=0x75B22630 || second!=0x11CF668E):second!=0x70797466)
-                    {
-                        throw new InvalidDataException();
-                    }
-                }
+                CheckVideo(path);
                 player=new MediaPlayer{IsMuted=true,Volume=0};
                 player.MediaFailed+=delegate(object sender,ExceptionEventArgs e){Fail(e.ErrorException);};
                 player.MediaOpened+=delegate(object sender,EventArgs e)
