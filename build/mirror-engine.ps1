@@ -1,0 +1,191 @@
+#requires -Version 7.5
+# 同步对象仅来自已确认的 GitHub 稳定发行或 NOTICE.txt。此文件自身不发出请求。
+. "$PSScriptRoot\mirror-transport.ps1"
+. "$PSScriptRoot\publisher-store.ps1"
+. "$PSScriptRoot\delivery-content.ps1"
+
+function Get-ClearBarMirrorTarget([switch]$Msix) {
+    $desktop=Get-ClearBarReleaseConfig -UseLocalConfig
+    $store=Get-ClearBarReleaseConfig -UseLocalConfig -Msix
+    if(!$desktop.ContainsKey('delivery') -or !$store.ContainsKey('delivery')){throw 'Both delivery profiles are required.'}
+    $address,$publicKey,$features=$desktop.delivery.Split('|')
+    if($store.delivery -cne "$address|$publicKey|n" -or !$features.Contains('n')){
+        throw 'The two profiles must use the same notice source and verification key.'
+    }
+    $profile=if($Msix){$store}else{$desktop}
+    return @{Origin=$address;Modulus=$publicKey;Feeds=$profile.delivery.Split('|')[2];Channel=$profile.channel}
+}
+
+function Get-ClearBarPlanDigest($Target,[string]$Kind,[int]$Days,$Objects) {
+    # 预览与执行可以相隔数秒。只忽略本次生成的签署时间和有效期起点。
+    $records=[Collections.Generic.List[string]]::new()
+    $records.Add(('ClearBar-1',$Target.Origin,$Target.Modulus,$Target.Channel,$Target.Feeds,$Kind,$Days -join '|'))
+    foreach($entry in $Objects.GetEnumerator()){
+        $key=$entry.Key -creplace '\Av1/notices/[0-9]+/','v1/notices/'
+        $bytes=$entry.Value
+        if($key.EndsWith('.json')){
+            $data=ConvertFrom-Json -InputObject $encoding.GetString($bytes) -AsHashtable -DateKind String -Depth 12
+            $data.Remove('serial')
+            $data.Remove('expires')
+            $bytes=$encoding.GetBytes((ConvertTo-Json -InputObject $data -Compress -Depth 12))
+        }
+        $records.Add($key+'|'+(Get-ClearBarCloudHash $bytes))
+    }
+    return Get-ClearBarCloudHash $encoding.GetBytes(($records -join "`n"))
+}
+
+function New-ClearBarMirrorPlan($Target,[string]$Kind,[int]$Days,[string]$Installer,[bool]$IncludeHistory,[bool]$Withdraw) {
+    if($Days -lt 1 -or $Days -gt 31 -or $Kind -cnotin 'Release','Notice'){throw 'Invalid plan type or lifetime.'}
+    $serial=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $expires=$serial+86400L*$Days
+    $planOnly=$true
+    $files=[ordered]@{}
+    $feeds=$Target.Feeds
+    if($Kind -ceq 'Release'){
+        if($Target.Channel -cne 'github' -or !$feeds.Contains('r') -or !$Installer -or $IncludeHistory -or $Withdraw){
+            throw 'Only the desktop release channel can mirror installers.'
+        }
+        New-ClearBarReleaseSnapshot
+        $pointer='v1/desktop/latest.json'
+    } else {
+        if(!$feeds.Contains('n') -or $Installer){throw 'Invalid notice options.'}
+        New-ClearBarNoticeSnapshot
+        $pointer='v1/notices/current.json'
+    }
+    $data=ConvertFrom-Json -InputObject $encoding.GetString($files[$pointer]) -AsHashtable -DateKind String -Depth 12
+    if($Kind -ceq 'Notice' -and $data.withdrawn -ne $Withdraw){throw 'Explicit withdrawal must match the current notice.'}
+    foreach($entry in $files.GetEnumerator()){
+        if($entry.Key.EndsWith('.json') -and (4*[math]::Ceiling($entry.Value.Length/3)+560) -gt 256KB){
+            throw 'Signed feed would exceed the client limit.'
+        }
+    }
+    return @{Kind=$Kind;Serial=$serial;Pointer=$pointer;Data=$data;Objects=$files
+        Digest=(Get-ClearBarPlanDigest $Target $Kind $Days $files)}
+}
+
+function Read-ClearBarCloudFeed($Session,$Target,[string]$Key,[string]$Kind) {
+    if($Session.Origin -cne $Target.Origin){throw 'Source mismatch.'}
+    $response=Invoke-ClearBarCos $Session GET $Key
+    if($response.Status -eq 404){return $null}
+    if($response.Status -ne 200){throw "Cannot read the previous feed (HTTP $($response.Status))."}
+    $rsa=[Security.Cryptography.RSA]::Create()
+    try {
+        $params=[Security.Cryptography.RSAParameters]::new()
+        $params.Modulus=[Convert]::FromBase64String($Target.Modulus)
+        $params.Exponent=[byte[]](1,0,1)
+        $rsa.ImportParameters($params)
+        $envelope=ConvertFrom-Json -InputObject $encoding.GetString($response.Bytes) -AsHashtable -DateKind String -Depth 3
+        $payload=[Convert]::FromBase64String($envelope.payload)
+        $sig=[Convert]::FromBase64String($envelope.signature)
+        if(!$rsa.VerifyData($payload,$sig,[Security.Cryptography.HashAlgorithmName]::SHA256,
+            [Security.Cryptography.RSASignaturePadding]::Pkcs1)){throw 'Bad signature.'}
+        $data=ConvertFrom-Json -InputObject $encoding.GetString($payload) -AsHashtable -DateKind String -Depth 12
+        $now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+        # 过期清单仍作为防倒退基准，不能作为新发布的有效内容。
+        if($data.schema -ne 1 -or $data.kind -cne $Kind -or $data.serial -le 0 -or $data.serial -gt $now+300 -or
+            $data.expires -le $data.serial -or $data.expires-$data.serial -gt 31L*86400){throw 'Invalid data.'}
+        if($Kind -ceq 'current'){
+            if($data.commit -cnotmatch '\A[a-f0-9]{40}\z' -or $data.changed -le 0 -or $data.changed -gt $data.serial -or
+               $data.pages -notin 0,1,2,3 -or $data.withdrawn -isnot [bool] -or $data.withdrawn -ne ($data.text.Length -eq 0)){
+                throw 'Invalid notice.'
+            }
+        } elseif($Kind -cin 'latest','releases'){
+            if(!$data.releases.Count -or $data.releases[0].tag -cnotmatch $versionPattern -or
+               ($Kind -ceq 'latest' -and $data.releases.Count -ne 1) -or
+               ($Kind -ceq 'releases' -and !$data.complete)){throw 'Invalid release.'}
+        }
+    } catch {throw 'The existing feed failed verification. No overwrite allowed.'}
+    finally {$rsa.Dispose()}
+    Confirm-ClearBarBytes (Invoke-ClearBarCos $Session GET $Key -Anonymous) $response.Bytes
+    return $data
+}
+
+function Assert-ClearBarAdvance($Plan,$Existing) {
+    if($null -eq $Existing){return}
+    if($Plan.Serial -le $Existing.serial){throw 'Signing time did not advance. Check both clocks.'}
+    if($Plan.Kind -ceq 'Release'){
+        $head=$Plan.Data.releases[0]
+        $old=$Existing.releases[0]
+        $version=[version]$head.tag.TrimStart('v')
+        $prior=[version]$old.tag.TrimStart('v')
+        if($version -lt $prior -or ($version -eq $prior -and ($old.tag -cne $head.tag -or
+            $old.sha256 -cne $head.sha256 -or $old.bytes -ne $head.bytes))){
+            throw 'Release rollback or changed installer refused.'
+        }
+    } else {
+        $next=$Plan.Data
+        if($next.changed -lt $Existing.changed -or
+            ($next.changed -eq $Existing.changed -and $next.commit -cne $Existing.commit) -or
+            ($next.commit -ceq $Existing.commit -and ($next.text -cne $Existing.text -or
+             $next.changed -ne $Existing.changed -or $next.pages -lt $Existing.pages))){
+            throw 'Stale or conflicting notice. Preserve the existing history on renewal.'
+        }
+    }
+}
+
+function Assert-ClearBarLock($Session,$Lock) {
+    $response=Invoke-ClearBarCos $Session GET $Lock.Key
+    Confirm-ClearBarBytes $response $Lock.Token
+    if(!$response.Date -or [Math]::Abs(([DateTimeOffset]::UtcNow-$response.Date).TotalSeconds) -gt 120){
+        throw 'Check the local clock against the cloud before publishing.'
+    }
+}
+
+function Write-ClearBarPublicFile($Session,$Lock,[string]$Key,[byte[]]$Bytes,[switch]$Immutable) {
+    Assert-ClearBarLock $Session $Lock
+    $res=Invoke-ClearBarCos $Session PUT $Key $Bytes -Acl public-read -CreateOnly:$Immutable
+    # 固定版本安装包只允许复用完全相同且可公开读取的文件。
+    if($res.Status -ne 200 -and !($Immutable -and $res.Status -eq 409)){
+        throw "Public upload failed (HTTP $($res.Status))."
+    }
+    Confirm-ClearBarBytes (Invoke-ClearBarCos $Session GET $Key -Anonymous -Limit $Bytes.Length) $Bytes
+}
+
+function Invoke-ClearBarMirrorPublish {
+    param($Session,$Target,$SigningKey,[string]$Kind,[string]$Digest,[scriptblock]$ReadPlan)
+    if($Kind -cnotin 'Release','Notice' -or $Session.Origin -cne $Target.Origin -or
+        $Digest -cnotmatch '\A[a-f0-9]{64}\z' -or $SigningKey.KeySize -ne 3072 -or
+        [Convert]::ToBase64String($SigningKey.ExportParameters($false).Modulus) -cne $Target.Modulus){
+        throw 'Invalid publishing target, signer or approval.'
+    }
+    $plan=& $ReadPlan
+    if($plan.Kind -cne $Kind -or $plan.Digest -cne $Digest){throw 'Preview changed. Review again.'}
+    Test-ClearBarCloudProbe $Session -GuardOnly
+    $lock=@{Key='locks/'+$Kind.ToLowerInvariant()+'.lock';Token=[Security.Cryptography.RandomNumberGenerator]::GetBytes(32)}
+    $created=Invoke-ClearBarCos $Session PUT $lock.Key $lock.Token -Acl private -CreateOnly
+    if($created.Status -eq 409){throw 'The other device is publishing or a lock needs manual inspection.'}
+    if($created.Status -ne 200){throw "Cannot acquire private lock (HTTP $($created.Status))."}
+    try {
+        Assert-ClearBarLock $Session $lock
+        if((Invoke-ClearBarCos $Session GET $lock.Key -Anonymous).Status -ne 403){throw 'Publishing lock was not private.'}
+        $plan=& $ReadPlan
+        if($plan.Kind -cne $Kind -or $plan.Digest -cne $Digest){throw 'Source changed while waiting for lock.'}
+        if($Kind -ceq 'Release'){
+            Assert-ClearBarAdvance $plan (Read-ClearBarCloudFeed $Session $Target 'v1/desktop/latest.json' 'latest')
+            Assert-ClearBarAdvance $plan (Read-ClearBarCloudFeed $Session $Target 'v1/desktop/releases.json' 'releases')
+        } else {
+            Assert-ClearBarAdvance $plan (Read-ClearBarCloudFeed $Session $Target 'v1/notices/current.json' 'current')
+        }
+        # 安装包或历史页先行。所有指向它们的稳定入口在核对后最后写入。
+        $mutable=[ordered]@{}
+        foreach($entry in $plan.Objects.GetEnumerator()){
+            if($entry.Key.EndsWith('.exe')){
+                Write-ClearBarPublicFile $Session $lock $entry.Key $entry.Value -Immutable
+            } elseif($entry.Key.EndsWith($plan.Pointer) -or $entry.Key -ceq 'v1/desktop/releases.json'){
+                $mutable.Add($entry.Key,$entry.Value)
+            } else {
+                Write-ClearBarPublicFile $Session $lock $entry.Key (New-ClearBarEnvelope $entry.Value $SigningKey) -Immutable
+            }
+        }
+        $confirmed=& $ReadPlan
+        if($confirmed.Kind -cne $Kind -or $confirmed.Digest -cne $Digest){throw 'Official content changed. Pointer unchanged.'}
+        foreach($entry in $mutable.GetEnumerator()){
+            Write-ClearBarPublicFile $Session $lock $entry.Key (New-ClearBarEnvelope $entry.Value $SigningKey)
+        }
+        return $plan.Serial
+    } finally {
+        # 不清理其他设备持有的锁。网络状态不确定时保留锁，等待人工核实。
+        Confirm-ClearBarBytes (Invoke-ClearBarCos $Session GET $lock.Key) $lock.Token
+        if((Invoke-ClearBarCos $Session DELETE $lock.Key).Status -ne 204){throw 'Verify lock cleanup before retrying.'}
+    }
+}

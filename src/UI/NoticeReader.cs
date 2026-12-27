@@ -57,7 +57,7 @@ namespace ClearBar
                 offline && latest==null?Locale.Text("Offline"):offline || (Expanded && failed)?Locale.Text("HistoryOffline"):
                 latest==null?Locale.Text(Expanded?"NoCurrent":"NoNotice"):"";
             more.Visibility=Expanded && hasMore?Visibility.Visible:Visibility.Collapsed;
-            more.IsEnabled=!loading;
+            more.IsEnabled=!loading && !checking;
             more.Content=Locale.Text(retry?(loading?"Retry":"RetryAction"):"Older");
             refresh.IsEnabled=!checking && !loading;
             list.Children.Clear();

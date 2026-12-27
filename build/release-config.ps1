@@ -19,6 +19,29 @@ function Get-ClearBarConfigDirectory {
     return $internal
 }
 
+function Assert-ClearBarCloudOrigin([string]$Origin) {
+    if($Origin -cnotmatch '\Ahttps://[a-z0-9][a-z0-9-]{0,48}-[0-9]{5,12}\.cos\.ap-shanghai\.myqcloud\.com\z'){
+        throw 'Expected a Shanghai COS HTTPS origin without a path or query.'
+    }
+}
+
+# 单独白名单解析可选的分发配置。禁止把 JSON 原文、签名私钥、查询参数和其他渠道配置嵌入程序。
+function Get-ClearBarDeliveryResource([string]$Channel,$Value) {
+    $fields=@{}
+    foreach($entry in $Value.EnumerateObject()){
+        if($entry.Name -cnotin 'origin','modulus','feeds' -or $fields.ContainsKey($entry.Name)){throw 'Invalid field'}
+        $fields[$entry.Name]=$entry.Value.GetString()
+    }
+    Assert-ClearBarCloudOrigin $fields.origin
+    if($fields.Count -ne 3 -or
+       $fields.modulus -cnotmatch '\A[A-Za-z0-9+/]{512}\z' -or
+       !$fields.feeds -or $fields.feeds -cnotmatch '\Ar?n?p?\z' -or
+       ($Channel -ceq 'store' -and $fields.feeds -cne 'n')){throw 'Invalid fields'}
+    $modulus=[Convert]::FromBase64String($fields.modulus)
+    if($modulus[0] -lt 128 -or !($modulus[-1] -band 1)){throw 'Invalid public key'}
+    return ($fields.origin,$fields.modulus,$fields.feeds -join '|')
+}
+
 function Get-ClearBarReleaseConfig([switch]$Msix,[switch]$UseLocalConfig) {
     $channel=if($Msix){'store'}else{'github'}
     if($UseLocalConfig) {
@@ -28,11 +51,19 @@ function Get-ClearBarReleaseConfig([switch]$Msix,[switch]$UseLocalConfig) {
         $keys=if($Msix){'channel','identity','publisher','publisherDisplayName','feedbackUrl'}
               else{'channel','feedbackUrl','countUrl'}
         $settings=@{}
+        $delivery=$null
         $doc=$null
         try {
             # 拒绝重复、拼错及跨渠道字段。解析失败时不将原文写入构建日志。
+            $fileInfo=Get-Item -LiteralPath $file
+            if($fileInfo.Length -gt 16384 -or $fileInfo.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Invalid file'}
             $doc=[Text.Json.JsonDocument]::Parse([IO.File]::ReadAllText($file))
             foreach($entry in $doc.RootElement.EnumerateObject()) {
+                if($entry.Name -ceq 'delivery'){
+                    if($delivery){throw 'Duplicate delivery'}
+                    $delivery=Get-ClearBarDeliveryResource -Channel $channel -Value $entry.Value
+                    continue
+                }
                 $value=$entry.Value.GetString()
                 if($entry.Name -cnotin $keys -or $settings.ContainsKey($entry.Name) -or
                    [string]::IsNullOrWhiteSpace($value) -or $value.Trim() -cne $value -or $value -match '\p{Cc}') {
@@ -41,6 +72,7 @@ function Get-ClearBarReleaseConfig([switch]$Msix,[switch]$UseLocalConfig) {
                 $settings[$entry.Name]=$value
             }
             if($settings.Count -ne $keys.Count -or $settings.channel -cne $channel){throw 'Incorrect profile'}
+            if($delivery){$settings.delivery=$delivery}
             if($Msix -and ($settings.identity -cnotmatch '\A[A-Za-z0-9.-]{3,50}\z' -or
                !$settings.publisher.StartsWith('CN=') -or $settings.publisher.Length -le 3)) {
                 throw 'Invalid package identity'
@@ -55,12 +87,12 @@ function Get-ClearBarReleaseConfig([switch]$Msix,[switch]$UseLocalConfig) {
     } else {
         $settings=@{channel='github';feedbackUrl=$env:CLEARBAR_FEEDBACK_URL;countUrl=$env:CLEARBAR_COUNT_URL}
     }
-    foreach($url in $settings.feedbackUrl,$settings.countUrl) {
+    foreach($url in $settings['feedbackUrl'],$settings['countUrl']) {
         if($url -and $url -cnotmatch '\Ahttps://script\.google\.com/macros/s/[A-Za-z0-9_-]+/exec\z') {
             throw "Invalid $channel endpoint."
         }
     }
-    if($settings.countUrl -and $settings.countUrl -ceq $settings.feedbackUrl) {
+    if($settings['countUrl'] -and $settings['countUrl'] -ceq $settings.feedbackUrl) {
         throw 'Feedback and count endpoints must differ.'
     }
     return $settings

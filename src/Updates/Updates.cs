@@ -62,6 +62,8 @@ namespace ClearBar
             if((channels&2)!=0){NoticeAt=now+1000L*NoticeSeconds;}
         }
 
+        internal bool CheckOrigin(long now){return now>=followAt || now>=confirmAt;}
+
         /// <summary>仅在真正开始请求时消费联查。now 为启动时刻，minutes 为常规周期。返回是否为联查。</summary>
         internal bool BeginRelease(long now,int minutes)
         {
@@ -78,7 +80,7 @@ namespace ClearBar
         {
             if(ready){confirmAt=long.MaxValue;}
             if(success){failures=0;return;}
-            failures=Math.Min(failures+1,3);
+            if(++failures>3){failures=0;return;}
             long retry=failures==1?60000L:failures==2?300000L:900000L;
             ReleaseAt=Math.Min(ReleaseAt,now+retry);
         }
@@ -92,7 +94,8 @@ namespace ClearBar
         const string Releases="https://api.github.com/repos/Xy9peng/ClearBar/releases";
         const string Endpoint=Releases+"/latest";
         const int Limit=256*1024;
-        const string Backup="https://api.github.com/repos/Xy9peng/ClearBar/contents/NOTICE.txt?ref=main";
+        internal const string NoticeContent="https://api.github.com/repos/Xy9peng/ClearBar/contents/NOTICE.txt?ref=";
+        const string Backup=NoticeContent+"main";
 
         /// <summary>按 UTC 分钟给公告地址 url 分组。返回同一分钟共用的地址，保留条件请求。</summary>
         internal static string MinuteUrl(string url,DateTime utc)
@@ -103,14 +106,18 @@ namespace ClearBar
         /// <summary>主路使用缓存标记 etag，backup 允许失败后读取同一仓库的原始内容。read 供网络和回归测试使用，失败不改已读状态。</summary>
         internal void FetchNotice(string etag,bool backup,Func<string,int,string,Tuple<byte[],string>> read)
         {
+            bool empty=false;
+            string emptyTag=null;
             try
             {
                 var response=read(MinuteUrl(Bulletin,DateTime.UtcNow),4096,etag);
                 if(response.Item1!=null)
                 {
                     Diagnostics.Measure(Step.Bulletin,delegate{ReadNotice(response.Item1);return true;});
+                    // 空响应也可能来自中间代理。通过独立的仓库内容接口确认撤下。
+                    if(Id.Length==0){empty=true;emptyTag=response.Item2;NoticeRead=false;throw new InvalidDataException();}
                 }
-                else if(!string.IsNullOrEmpty(etag))
+                else if(!string.IsNullOrEmpty(etag) && response.Item2==etag)
                 {
                     NoticeRead=NoticeUnchanged=true;
                 }
@@ -123,8 +130,10 @@ namespace ClearBar
                     !(error is InvalidDataException) && !(error is System.Text.DecoderFallbackException))){throw;}
                 BackupTried=true;
                 var raw=read(Backup,4096,null);
+                if(raw.Item1==null) throw new InvalidDataException();
                 ReadNotice(raw.Item1);
-                NoticeETag=null;
+                if(!empty && Id.Length==0){NoticeRead=false;throw new InvalidDataException();}
+                NoticeETag=empty && Id.Length==0?emptyTag:null;
             }
         }
 
@@ -136,6 +145,8 @@ namespace ClearBar
         internal bool NewVersion,ReleaseRead,NoticeRead,NoticeUnchanged;
         internal bool WebOnly,BackupTried;
         internal bool PreviousVersion {get;private set;}
+        internal long MirrorExpiry {get;set;}
+        internal bool Fresh {get{return MirrorExpiry==0 || MirrorExpiry>DateTimeOffset.UtcNow.ToUnixTimeSeconds();}}
         internal string ReleaseHeading
         {
             get { return !ReleaseRead?"Check":NewVersion?"Update":"Current"; }
@@ -181,6 +192,11 @@ namespace ClearBar
                 result=(Updates)new DataContractJsonSerializer(typeof(Updates)).ReadObject(stream);
             }
             if(result==null || result.draft || result.preview){throw new InvalidDataException();}
+            return NormalizeRelease(result,local);
+        }
+
+        static Updates NormalizeRelease(Updates result,string local)
+        {
             result.NewVersion=ParseVersion(result.Tag)>ParseVersion(local);
             // 反序列化时不会调用字段初始值。旧版内嵌公告不再作为新版说明或独立公告显示。
             result.Id=result.Notice="";
@@ -197,6 +213,16 @@ namespace ClearBar
             value=Regex.Replace(value,@"[\p{Cf}\x00-\x09\x0b-\x1f]"," ");
             value=Regex.Replace(value,@"(?m)^#{1,6} +","").Replace("**","").Replace("`","");
             result.Notes=value.Trim();
+            return result;
+        }
+
+#if !MSIX
+        internal static Updates FromSigned(string tag,string notes,ReleaseFile file,string local,bool previous)
+        {
+            var result=NormalizeRelease(new Updates{Tag=tag,body=notes,Assets=new[]{file},ReleaseRequested=true,
+                ReleaseRead=true,PreviousVersion=previous},local);
+            if(previous) Upgrade.SelectPrevious(result,local);
+            else Upgrade.SelectAsset(result);
             return result;
         }
 
@@ -249,12 +275,14 @@ namespace ClearBar
             });
         }
 
+#endif
         /// <summary>用上次公告 oldId 检查新正文，enabled 控制联查更新。无副作用。</summary>
         internal bool FollowNotice(bool enabled,string oldId)
         {
             return enabled && NoticeRead && Id.Length!=0 && Id!=oldId;
         }
 
+#if !MSIX
         // 版本接口不可用时，只从官方 Latest 页面验证重定向的标签，不跟随任意地址下载程序。
         internal static Updates FromLatestPage(string location,string local)
         {
@@ -285,6 +313,7 @@ namespace ClearBar
             }
             catch(Exception error){Diagnostics.Trace(Step.Latest,clock.ElapsedMilliseconds,status,error);throw;}
         }
+#endif
         internal static byte[] ReadHistory(string url,int limit)
         {
             string ignored;
@@ -293,7 +322,7 @@ namespace ClearBar
         }
 
         /// <summary>按 channels 位读取公告和正式版，与 local 版本及 oldId 比较。follow 允许新公告联查，etag 供后台条件请求。返回分通道结果。</summary>
-        internal static Updates Fetch(string local,int channels,bool follow,string oldId,string etag,bool backup=true)
+        internal static Updates Fetch(string local,int channels,bool follow,string oldId,string etag,bool backup=true,bool audit=false)
         {
             var result=new Updates{Tag=""};
             if((channels&2)!=0)
@@ -304,7 +333,7 @@ namespace ClearBar
                     {
                         string received=null;
                         var data=Diagnostics.Measure(url==Backup?Step.NoticeBackup:Step.Notice,
-                            ()=>Download(url,limit,tag,out received),200);
+                            ()=>Download(url,limit,tag,out received,false,audit),200);
                         return Tuple.Create(data,received);
                     });
                 }
@@ -314,13 +343,14 @@ namespace ClearBar
                     TaskbarGuard.Log("notice read",error);
                 }
             }
+#if !MSIX
             if((channels&1)!=0 || result.FollowNotice(follow,oldId))
             {
                 result.ReleaseRequested=true;
                 try
                 {
                     string unused;
-                    var bytes=Diagnostics.Measure(Step.Release,()=>Download(MinuteUrl(Endpoint,DateTime.UtcNow),Limit,null,out unused),200);
+                    var bytes=Diagnostics.Measure(Step.Release,()=>Download(MinuteUrl(Endpoint,DateTime.UtcNow),Limit,null,out unused,false,audit),200);
                     var release=Diagnostics.Measure(Step.Version,()=>Decode(bytes,local));
                     result.Tag=release.Tag;
                     result.Notes=release.Notes;
@@ -338,31 +368,69 @@ namespace ClearBar
                 {
                     result.FailedChannel="Update";
                     TaskbarGuard.Log("release read",error);
+                    if(audit) return result;
                     try { result.Merge(ReadLatestPage(local));result.FailedChannel=result.NoticeRead || (channels&2)==0?null:"Notice"; }
                     catch(Exception failure){TaskbarGuard.Log("release page",failure);}
                 }
             }
+#endif
             return result;
         }
 
-        /// <summary>从固定 url 读取至多 limit 字节。etag 为上一次校验标记，received 返回新标记。304 返回空引用，失败抛出异常。</summary>
-        static byte[] Download(string url,int limit,string etag,out string received)
+        /// <summary>读取一个固定镜像对象，包含响应正文在内最多等待三秒。</summary>
+        internal static Tuple<byte[],string> MirrorRead(string url,int limit,string etag)
+        {
+            string received;
+            var bytes=Download(url,limit,etag,out received,true);
+            return Tuple.Create(bytes,received);
+        }
+
+        // 每个接口独立遵守 Retry-After。只使用固定接口对应的短键，绝不保留实际 URL。
+        static readonly System.Collections.Generic.Dictionary<string,DateTime> resume=
+            new System.Collections.Generic.Dictionary<string,DateTime>();
+
+        internal static TimeSpan Cooldown(string header,DateTime now)
+        {
+            int seconds;
+            DateTime utc;
+            if(int.TryParse(header,out seconds)) return TimeSpan.FromSeconds(Math.Min(86400,Math.Max(0,seconds)));
+            if(DateTime.TryParseExact(header,"r",System.Globalization.CultureInfo.InvariantCulture,
+                System.Globalization.DateTimeStyles.AssumeUniversal|System.Globalization.DateTimeStyles.AdjustToUniversal,out utc) && utc>now)
+                return utc-now>TimeSpan.FromDays(1)?TimeSpan.FromDays(1):utc-now;
+            return TimeSpan.Zero;
+        }
+
+        static byte[] Download(string url,int limit,string etag,out string received,bool mirror=false,bool audit=false)
         {
             ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
+            bool fromContents=url.StartsWith(NoticeContent,StringComparison.Ordinal);
+            bool archiveRaw=url.StartsWith("https://raw.githubusercontent.com/",StringComparison.Ordinal) &&
+                !url.StartsWith(Bulletin+"?",StringComparison.Ordinal);
+            string lane=mirror?(url.EndsWith("/latest.json")?"latest":url.EndsWith("/current.json")?"current":
+                url.EndsWith("/releases.json")?"index":"history"):
+                url==Backup?"backup":fromContents?"archive-contents":archiveRaw?"archive-raw":
+                url.StartsWith(Bulletin+"?",StringComparison.Ordinal)?"notice":
+                url.StartsWith(Endpoint,StringComparison.Ordinal)?"github":url.StartsWith(Releases,StringComparison.Ordinal)?"previous":"archive";
+            lock(resume)
+            {
+                DateTime until;
+                if(resume.TryGetValue(lane,out until) && until>DateTime.UtcNow) throw new WebException("Retry-After");
+            }
             var request=(HttpWebRequest)WebRequest.Create(url);
             request.UserAgent="ClearBar";
-            request.Accept=url==Backup?"application/vnd.github.raw+json":url.StartsWith("https://api.github.com/",StringComparison.Ordinal)?"application/vnd.github+json":"text/plain";
+            request.Accept=mirror?"application/json":fromContents?"application/vnd.github.raw+json":url.StartsWith("https://api.github.com/",StringComparison.Ordinal)?"application/vnd.github+json":"text/plain";
             request.AllowAutoRedirect=false;
-            request.Timeout=request.ReadWriteTimeout=limit==Limit?12000:8000;
+            request.Timeout=request.ReadWriteTimeout=mirror || audit?3000:limit==Limit?12000:8000;
             request.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
             received=null;
-            bool notice=url.StartsWith(Bulletin+"?",StringComparison.Ordinal) || url==Backup;
-            if(url!=Backup && notice && !string.IsNullOrEmpty(etag))
+            bool notice=url.StartsWith(Bulletin+"?",StringComparison.Ordinal) || fromContents || archiveRaw;
+            if((mirror || (url!=Backup && notice)) && !string.IsNullOrEmpty(etag))
             {
                 request.Headers[HttpRequestHeader.IfNoneMatch]=etag;
             }
             try
             {
+                using(var timer=new System.Threading.Timer(delegate{request.Abort();},null,request.Timeout,System.Threading.Timeout.Infinite))
                 using(var response=(HttpWebResponse)request.GetResponse())
                 {
                     // .NET Framework 和不同代理可能直接返回 304，也可能通过 WebException 返回。
@@ -399,6 +467,11 @@ namespace ClearBar
             {
                 using(var response=error.Response as HttpWebResponse)
                 {
+                    if(response!=null && ((int)response.StatusCode==429 || (int)response.StatusCode==503 || (int)response.StatusCode==403))
+                    {
+                        var wait=Cooldown(response.Headers["Retry-After"],DateTime.UtcNow);
+                        if(wait>TimeSpan.Zero) lock(resume) resume[lane]=DateTime.UtcNow+wait;
+                    }
                     if(string.IsNullOrEmpty(etag) || response==null || response.StatusCode!=HttpStatusCode.NotModified){throw;}
                     received=etag;
                     return null;

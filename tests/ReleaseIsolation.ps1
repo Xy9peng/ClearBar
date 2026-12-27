@@ -28,6 +28,7 @@ function Test-ClearBarRelease([string]$Channel,[string[]]$Expected,[hashtable]$C
     $code=$LASTEXITCODE
     if($log.Contains($marker)) { throw "$Channel exposed a test credential in build output." }
     if(Get-ChildItem -LiteralPath $work -Filter '*.url' -Recurse -File -Force) { throw "$Channel left a plaintext URL file." }
+    if(Get-ChildItem -LiteralPath $work -Filter 'Delivery.public' -Recurse -File -Force) { throw "$Channel left a delivery resource." }
     $after=if(Test-Path -LiteralPath $sibling) { (Get-FileHash -LiteralPath $sibling).Hash }
     if($before -ne $after) { throw "$Channel modified the $other executable." }
     if($Reject) {
@@ -41,6 +42,12 @@ function Test-ClearBarRelease([string]$Channel,[string[]]$Expected,[hashtable]$C
         throw "$Channel $flags failed ($code) after $checks checks in $work."
     }
     $bytes=[Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe))
+    if($Config.delivery) {
+        $d=$Config.delivery
+        if(!$bytes.Contains(($d.origin,$d.modulus,$d.feeds -join '|'))){throw 'Incorrect embedded delivery profile.'}
+        $verify=& "$work\artifacts\$Channel\obj\Tests.exe" --delivery-embedded $fixture $exe 2>&1 | Out-String
+        if($LASTEXITCODE -or $verify -notmatch 'OK embedded delivery profile'){throw "Invalid signed feed in $Channel."}
+    }
     foreach($id in $urls.Keys) {
         if($bytes.Contains($urls[$id]) -ne ($id -in $Expected)) { throw "$Channel embedded the wrong endpoints ($id)." }
     }
@@ -85,6 +92,21 @@ try {
     Test-ClearBarRelease store -Config ($store+@{countUrl=$urls.localCount}) -Reject
     Test-ClearBarRelease github -Config @{channel='github';feedbackUrl=$urls.localCount;countUrl=$urls.localCount} -Reject
     Test-ClearBarRelease store -Config ($store+@{extra=$marker}) -Reject
+    # 临时 RSA 公钥只存在于本轮虚构配置。两种程序分别限制可选分流项。
+    $fixture=Join-Path $root (& "$root\build\delivery.ps1" -Kind Fixture)
+    $modulus=[IO.File]::ReadAllText("$fixture\Delivery.public").Split('|')[1]
+    $urls.gitOrigin='https://github-test-00000.cos.ap-shanghai.myqcloud.com'
+    $urls.storeOrigin='https://store-test-00000.cos.ap-shanghai.myqcloud.com'
+    $public=@{origin=$urls.gitOrigin;modulus=$modulus;feeds='rnp'}
+    $notice=@{origin=$urls.storeOrigin;modulus=$modulus;feeds='n'}
+    Test-ClearBarRelease github localFeedback,localCount,gitOrigin ($github+@{delivery=$public})
+    Test-ClearBarRelease store localStore,storeOrigin ($store+@{delivery=$notice})
+    Test-ClearBarRelease github gitFeedback,gitCount
+    $notice.feeds='rnp'
+    Test-ClearBarRelease store -Config ($store+@{delivery=$notice}) -Reject
+    Test-ClearBarRelease github -Config ($github+@{delivery=($public+@{secret=$marker})}) -Reject
+    $public.origin+='?token='+$marker
+    Test-ClearBarRelease github -Config ($github+@{delivery=$public}) -Reject
     Write-Output "Release isolation checks passed. Test outputs retained in $work"
 } finally {
     foreach($name in $saved.Keys) { Set-Item -LiteralPath "Env:$name" -Value $saved[$name] }

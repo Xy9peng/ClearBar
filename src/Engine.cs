@@ -62,6 +62,7 @@ namespace ClearBar
         internal static bool SplitGlass,Notices;
         internal static readonly int[] Intervals={10,30,120,360,1440};
         internal static int ReleaseMinutes=360;
+        internal static DeliveryMode Source;
         internal static int Theme,Unlocked,SeasonChoice;
 
         /// <summary>从本地日期 today 决定节日年份。非 12 月 24 至 26 日返回零，无副作用。</summary>
@@ -127,6 +128,10 @@ namespace ClearBar
             // 旧配置保留前十行。公告继承原总开关，单独关闭更新后仍可保留公告。
             PicturePath=lines.Length>10?lines[10]:"";
             RecentMedia.Read(lines,MediaPath,PicturePath);
+            // 追加到媒体列表尾部，旧版忽略未知行。地区只在请求时从本机读取。
+            string last=lines.Length>32?lines[lines.Length-1]:"";
+            Source=last=="delivery-v1|cloud"?DeliveryMode.PreferCloud:
+                last=="delivery-v1|github"?DeliveryMode.GitHub:DeliveryMode.Auto;
             PicturePosition=Percent(lines,11,0,50);
             PictureScale=Percent(lines,12,5,100);
             if(lines.Length<=13 || lines[13].Length!=6 || !uint.TryParse(lines[13],
@@ -209,7 +214,13 @@ namespace ClearBar
                 ClearGlass?"1":"0",Logging?"1":"0",KeepDays.ToString(),AutoAcrylic?"1":"0",
                 // 旧候选版仍可读回最后一次常规模式对应的选择。
                 ((int)Fullscreen).ToString(),MaximizedFor(i).ToString(),string.Join(",",maximizedStyles)};
-            return RecentMedia.Append(fields,MediaPath,PicturePath);
+            string[] lines=RecentMedia.Append(fields,MediaPath,PicturePath);
+            if(Source!=DeliveryMode.Auto)
+            {
+                Array.Resize(ref lines,lines.Length+1);
+                lines[lines.Length-1]=Source==DeliveryMode.PreferCloud?"delivery-v1|cloud":"delivery-v1|github";
+            }
+            return lines;
         }
 
         /// <summary>在澄栏目录内原子写入 path 的各行 lines。写入失败清理本次临时文件，无返回值。</summary>

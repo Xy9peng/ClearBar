@@ -127,7 +127,14 @@ namespace ClearBar
                     try
                     {
                         var notice=new Updates();
-                        var body=read(raw+revision.sha+"/NOTICE.txt",4096);
+                        byte[] body;
+                        try {body=read(raw+revision.sha+"/NOTICE.txt",4096);}
+                        catch(Exception error)
+                        {
+                            if(!(error is System.Net.WebException) && !(error is IOException) &&
+                                !(error is InvalidDataException)) throw;
+                            body=read(Updates.NoticeContent+revision.sha,4096);
+                        }
                         Diagnostics.Measure(Step.ArchiveText,delegate{notice.ReadNotice(body);return true;});
                         result.Add(notice,date);
                     }

@@ -23,11 +23,18 @@ namespace ClearBar
         [DataMember(Name="browser_download_url")] internal string Url {get;set;}
     }
 
+#if MSIX
+    // 商店程序不编译桌面下载器、回滚、启动安装包或操作卸载登记的实现。
+    internal static class Upgrade
+    {
+        internal static bool SupportsUpdate {get{return false;}}
+    }
+#else
     // 不接收外部命令行传入的安装路径、URL 或校验值。仅接受已选的 GitHub 正式版。
     internal sealed class Upgrade : IDisposable
     {
         const string Key=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\{BD54A542-56A1-4A5E-AFA1-C192FF39A684}_is1";
-        const string Link="https://github.com/Xy9peng/ClearBar/releases/download/";
+        internal const string Link="https://github.com/Xy9peng/ClearBar/releases/download/";
         const long MaxSize=32L*1024*1024;
         static readonly string Program=Forms.Application.ExecutablePath;
         static readonly string DirectoryName=Path.GetDirectoryName(Program);
@@ -46,17 +53,7 @@ namespace ClearBar
             setup=Path.Combine(folder,"ClearBar-Setup.exe");
         }
 
-        internal static bool SupportsUpdate
-        {
-            get
-            {
-#if MSIX
-                return false;
-#else
-                return true;
-#endif
-            }
-        }
+        internal static bool SupportsUpdate {get{return true;}}
 
         /// <summary>只读当前用户的安装登记，未安装返回空字符串；注册项损坏时拒绝推断路径。</summary>
         static string RegisteredFolder()
@@ -151,7 +148,7 @@ namespace ClearBar
             return SelectAsset(release);
         }
 
-        static ReleaseFile SelectAsset(Updates release)
+        internal static ReleaseFile SelectAsset(Updates release)
         {
             if(release.WebOnly || release.Assets==null){throw new InvalidDataException();}
             string name="ClearBar-"+release.Tag.TrimStart('v')+"-win-x64-Setup.exe";
@@ -239,39 +236,53 @@ namespace ClearBar
         /// <summary>执行下载 fetch。重试前将序号交给 retry，stop 可中断等待。成功后不再重复，不在这里执行安装或校验。</summary>
         internal static void Transfer(Action fetch,Action<int> retry,CancellationToken stop)
         {
+            TransferSources(delegate(bool cloud){fetch();},retry,stop,false);
+        }
+
+        // 两条线路共用三次机会，权限未开放、限流或文件缺失时不在同一镜像上重试。
+        internal static void TransferSources(Action<bool> fetch,Action<int> retry,CancellationToken stop,bool preferCloud)
+        {
+            bool cloud=preferCloud;
             for(int attempt=0;;attempt++)
             {
                 stop.ThrowIfCancellationRequested();
                 try
                 {
-                    fetch();
+                    fetch(cloud);
                     stop.ThrowIfCancellationRequested();
                     return;
                 }
                 catch(Exception error)
                 {
                     var web=error as WebException;
-                    bool again=attempt<2 && Temporary(error);
+                    var response=web==null?null:web.Response as HttpWebResponse;
+                    int status=response==null?0:(int)response.StatusCode;
+                    bool unavailable=cloud && web!=null && web.Status==WebExceptionStatus.ProtocolError &&
+                        (status==403 || status==404 || status==429 || status==503);
+                    if(unavailable) preferCloud=false;
+                    bool again=attempt<2 && (unavailable || Temporary(error));
                     if(web!=null && web.Response!=null){web.Response.Close();}
                     stop.ThrowIfCancellationRequested();
                     if(!again){throw;}
                     Diagnostics.Trace(Step.DownloadRetry,0,0,error);
                     retry(attempt+1);
+                    cloud=preferCloud && !cloud;
                 }
             }
         }
 
         /// <summary>下载已选 item 到本次临时位置，progress 接收百分比，stop 取消工作。最多跟随三次受信重定向，失败不运行安装器。</summary>
-        void Download(ReleaseFile item,IProgress<int> progress,CancellationToken stop)
+        void Download(ReleaseFile item,IProgress<int> progress,CancellationToken stop,DeliveryProfile mirror)
         {
-            var uri=new Uri(item.Url);
+            var uri=new Uri(mirror==null?item.Url:mirror.Installer(version,item));
             var watch=Stopwatch.StartNew();
             for(int redirects=0;redirects<=3;redirects++)
             {
                 stop.ThrowIfCancellationRequested();
                 var request=(HttpWebRequest)WebRequest.Create(uri);
                 request.UserAgent="ClearBar";
-                request.Timeout=request.ReadWriteTimeout=30000;
+                request.Timeout=mirror==null?30000:8000;
+                request.ReadWriteTimeout=30000;
                 request.CachePolicy=new System.Net.Cache.RequestCachePolicy(System.Net.Cache.RequestCacheLevel.NoCacheNoStore);
                 request.AllowAutoRedirect=false;
                 using(stop.Register(request.Abort))
@@ -280,7 +291,7 @@ namespace ClearBar
                     int code=(int)response.StatusCode;
                     if(code==301 || code==302 || code==303 || code==307 || code==308)
                     {
-                        if(!Uri.TryCreate(response.Headers["Location"],UriKind.Absolute,out uri) || !TrustedAsset(uri))
+                        if(mirror!=null || !Uri.TryCreate(response.Headers["Location"],UriKind.Absolute,out uri) || !TrustedAsset(uri))
                         {
                             throw new InvalidDataException();
                         }
@@ -315,8 +326,11 @@ namespace ClearBar
         }
 
         /// <summary>用户确认后为 release 准备安装，portable 表示保持便携，progress 报进度，stop 支持取消；返回持有安装包只读锁的事务。</summary>
-        internal static Upgrade Prepare(Updates release,bool portable,IProgress<int> progress,CancellationToken stop,bool rollback=false)
+        internal static Upgrade Prepare(Updates release,bool portable,IProgress<int> progress,CancellationToken stop,
+            bool rollback=false,DeliveryProfile mirror=null)
         {
+            if(!SupportsUpdate || (release.MirrorExpiry!=0 && release.MirrorExpiry<=DateTimeOffset.UtcNow.ToUnixTimeSeconds()))
+                throw new InvalidOperationException();
             string local=Forms.Application.ProductVersion;
             var file=Diagnostics.Measure(Step.Select,()=>rollback?SelectPrevious(release,local):Select(release,local));
             bool installed=Diagnostics.Measure(Step.State,delegate
@@ -338,11 +352,11 @@ namespace ClearBar
                 using(var deadline=CancellationTokenSource.CreateLinkedTokenSource(stop))
                 {
                     deadline.CancelAfter(180000);
-                    Transfer(delegate
+                    TransferSources(delegate(bool cloud)
                     {
-                        Diagnostics.Measure(Step.Package,delegate
+                        Diagnostics.Measure(cloud?Step.MirrorPackage:Step.Package,delegate
                         {
-                            upgrade.Download(file,progress,deadline.Token);
+                            upgrade.Download(file,progress,deadline.Token,cloud?mirror:null);
                             return true;
                         },200);
                     },delegate(int attempt)
@@ -355,9 +369,10 @@ namespace ClearBar
                             if(Linked(upgrade.setup)){throw new IOException();}
                             File.Delete(upgrade.setup);
                         }
-                    },deadline.Token);
+                    },deadline.Token,mirror!=null);
                 }
                 stop.ThrowIfCancellationRequested();
+                if(!release.Fresh) throw new InvalidDataException();
                 upgrade.verified=Diagnostics.Measure(Step.Verify,()=>Verify(upgrade.setup,file,upgrade.version));
                 return upgrade;
             }
@@ -600,7 +615,7 @@ namespace ClearBar
             if(!Directory.Exists(root)){return true;}
             if(Linked(root)){return false;}
             bool ok=true;
-            foreach(string name in new[]{"appearance.txt","notifications.txt","notice-history.txt","segments.txt",
+            foreach(string name in new[]{"appearance.txt","notifications.txt","notice-history.txt","delivery-state.txt","segments.txt",
                 "foreground.txt","diagnostics.log","recovery.log","participation.txt"})
             {
                 try
@@ -627,4 +642,5 @@ namespace ClearBar
             return ok;
         }
     }
+#endif
 }

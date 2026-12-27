@@ -105,6 +105,7 @@ namespace ClearBar
             Row(panel,"AlertsHint","Alerts");
             Row(panel,"IntervalHint","Frequency");
             Row(panel,"NewsHint","NoticeAlerts");
+            Row(panel,"DeliveryHint","DeliveryChoice");
             Row(panel,"LanguageHint","Language");
             For(panel,"ThemeHint","Stars","StarsRow","Holiday","HolidayRow");
             For(panel,"AboutHint","About");

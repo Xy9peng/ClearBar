@@ -24,6 +24,44 @@
 | GitHub | `github.release.json` | `channel=github`、`feedbackUrl`、`countUrl` | `artifacts/github/bin/` |
 | Microsoft Store | `store.release.json` | `channel=store`、`identity`、`publisher`、`publisherDisplayName`、`feedbackUrl` | `artifacts/store/bin/` |
 
+### 可选的分发配置
+
+从 `.14` 起，两个渠道的配置都可以增加 `delivery` 对象。省略时桌面版沿用 GitHub，商店版从 GitHub 读取公告，软件更新由 Microsoft Store 提供。配置只通过 `-UseLocalConfig` 引入。新对象必须恰好包含这三个字符串字段。
+
+| 字段 | 校验要求 |
+| --- | --- |
+| `origin` | 上海轻量对象存储桶的 HTTPS 源地址。仅填写主机，不附加路径、端口、身份信息、查询参数或末尾斜杠 |
+| `modulus` | 专用 RSA-3072 验签公钥的 384 字节模数，按大端序编码成 Base64，公钥指数为 65537 |
+| `feeds` | 按 `r`、`n`、`p` 的顺序组合。分别启用版本及回滚、公告及历史、安装包。至少一项，商店版只能填 `n` |
+
+这三个值在客户端中可读。切勿将私钥、云访问凭据、带签名的临时链接或证书密码放在仓库或客户端中。两个版本共用一个公告源时，应使用同一验签公钥。未配置可信源时控制台显示「仅 GitHub」，并停用来源选择。
+
+### 本地验证签名清单
+
+构建两个渠道的候选程序后，在 PowerShell 7 中运行 `./tests/SignedDelivery.ps1`。脚本用一次性密钥和虚构内容验证跨端读取、签名、版本索引、公告分页和撤下。`./tests/ReleaseIsolation.ps1` 还会将不同测试配置嵌入两个候选程序，检查来源隔离。测试不访问线上服务。
+
+`build/delivery.ps1` 将每次生成的文件放入独立的 `artifacts/delivery/` 子目录。`-Kind Fixture` 只生成离线样本。`Release` 和 `Notice` 模式以 GitHub 正式版和 `main` 的 `NOTICE.txt` 为依据，要求当前用户证书库中已有对应的签名证书，使用 `-CertificateThumbprint` 指定。脚本不导出私钥，不上传、不修改访问权限。
+
+- `-Kind Release -Installer <安装包路径>` 校验本机安装包与官方最新附件的文件名、大小、SHA-256 和产品版本。在启用 `p` 时还会匿名回读镜像安装包。生成的索引保留缺失附件的历史版本，回滚不会跳过相邻版本。
+- `-Kind Notice` 用指定提交和当前分支各自核对公告。`-IncludeHistory` 另取最近 30 次公告文件变更，按每页最多 10 条输出。只需生成当前公告时省略该选项。使用商店配置时加 `-Msix`。
+- 签名覆盖原始 UTF-8 JSON 字节，使用 RSA PKCS#1 v1.5 与 SHA-256。每类清单以签署时的 UTC 秒数递增，同一秒不可签署同类的不同正文。默认有效期为 14 天，`-ValidDays` 可设为 1 至 31 天。过期后客户端改查 GitHub。清单验签与 Windows 安装包代码签名相互独立。
+
+### 镜像工具的行为
+
+使用 Windows 和 PowerShell 7.5 或更高版本。两个发行配置的公告源和验签公钥必须一致。工具不会修改 GitHub、创建正式发行、调用商店提交接口或更改存储桶权限。
+
+| 入口 | 用途 |
+| --- | --- |
+| `build/publisher.ps1` | 在当前用户的个人证书库中管理签名身份，并用 Windows 数据保护 API 保护本机上传凭据。证书不进入受信任根 |
+| `build/mirror.ps1 -Action Check` | 默认离线核对两份配置、签名能力和本机凭据。加 `-Online` 时只读检查匿名访问、签名和有效期 |
+| `-Action Probe -Apply` | 仅在测试目录写入临时文本，检查禁止覆盖、同名覆盖、匿名读取和清理结果 |
+| `-Action Release -Installer <路径>` | 校验已公开的稳定版。先核对安装包，再生成回滚索引和最新版清单 |
+| `-Action Notice -IncludeHistory` | 按同一提交读取公告正文，历史页先于当前入口写入。撤下需要明确指定 `-Withdraw` 并确认正式正文为空 |
+
+后两项默认仅预览。实际写入需同时提供 `-Apply` 和预览对应的 `-ApprovedDigest`。摘要绑定渠道、源地址、验签公钥、有效天数、文件和正文。更新与公告分别取得独占锁，写入前再次核对来源。同一版本不得替换安装包。公开对象每次上传都显式设置公开读，随后匿名回读并核对摘要。锁与私有对照对象保持私有。异常中断时不会自动强占其他设备的锁。
+
+桌面版构建完成后可运行 `./tests/MirrorPublishing.ps1`。该测试使用两个临时身份和内存对象存储，覆盖并发、冲突、签名校验、合规路径与清理，不读取本机发行凭据。
+
 ## 使用对应渠道的配置打包
 
 ```powershell

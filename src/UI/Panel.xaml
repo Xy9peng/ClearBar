@@ -743,16 +743,15 @@
                     <CheckBox x:Name="RestartOnCrash" AutomationProperties.Name="{DynamicResource CBRestart}" HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand" Template="{StaticResource Switch}" ToolTip="{DynamicResource CBCrashHint}"/>
                 </Grid>
                 <Border Height="1" Background="#182B4966"/>
-                <Grid Height="43">
+                <Grid x:Name="AlertsRow" Height="43">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xEA8F;" Foreground="#0379F0" FontSize="17" Margin="0,2,9,0"/>
                         <TextBlock Text="{DynamicResource CBAlerts}"/>
-                        <TextBlock Text=" · GitHub" FontSize="14" Foreground="#324C65" VerticalAlignment="Center"/>
                     </StackPanel>
                     <CheckBox x:Name="Alerts" AutomationProperties.Name="{DynamicResource CBAlerts}" HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand" Template="{StaticResource Switch}" ToolTip="{DynamicResource CBPrivacy}"/>
                 </Grid>
-                <Border Height="1" Background="#182B4966"/>
-                <Grid Height="43">
+                <Border x:Name="AlertsBreak" Height="1" Background="#182B4966"/>
+                <Grid x:Name="FrequencyRow" Height="43">
                     <TextBlock Margin="26,0,160,0" Text="{DynamicResource CBFrequency}" VerticalAlignment="Center"/>
                     <ComboBox Width="151" x:Name="Frequency" VerticalAlignment="Center" HorizontalAlignment="Right" FontSize="15" AutomationProperties.Name="{DynamicResource CBFrequency}" IsEnabled="{Binding IsChecked, ElementName=Alerts}">
                         <ComboBoxItem Content="{DynamicResource CBEvery10}"/>
@@ -762,11 +761,22 @@
                         <ComboBoxItem Content="{DynamicResource CBEvery24}"/>
                     </ComboBox>
                 </Grid>
-                <Border Height="1" Background="#182B4966"/>
+                <Border x:Name="FrequencyBreak" Height="1" Background="#182B4966"/>
                 <Grid Height="43">
                     <TextBlock FontFamily="Segoe MDL2 Assets" Foreground="#0379F0" Text="&#xE789;" FontSize="17" VerticalAlignment="Center"/>
                     <TextBlock VerticalAlignment="Center" Margin="26,0,62,0" Text="{DynamicResource CBNoticeToggle}" TextWrapping="Wrap" FontSize="15"/>
                     <CheckBox x:Name="NoticeAlerts" AutomationProperties.Name="{DynamicResource CBNoticeToggle}" HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand" Template="{StaticResource Switch}" ToolTip="{DynamicResource CBPrivacy}"/>
+                </Grid>
+                <Grid Height="44">
+                    <Border Height="1" Background="#182B4966" VerticalAlignment="Top"/>
+                    <TextBlock Text="{DynamicResource CBDelivery}" Margin="26,0,197,0" VerticalAlignment="Center"
+                        FontSize="15" TextWrapping="Wrap"/>
+                    <ComboBox x:Name="DeliveryChoice" Width="190" VerticalAlignment="Center" HorizontalAlignment="Right"
+                        FontSize="15" AutomationProperties.Name="{DynamicResource CBDelivery}">
+                        <ComboBoxItem Content="{DynamicResource CBDeliveryAuto}"/>
+                        <ComboBoxItem Content="{DynamicResource CBDeliveryCloud}"/>
+                        <ComboBoxItem Content="{DynamicResource CBDeliveryGitHub}"/>
+                    </ComboBox>
                 </Grid>
                 <Border Height="1" Background="#182B4966"/>
                 <Grid Height="44">

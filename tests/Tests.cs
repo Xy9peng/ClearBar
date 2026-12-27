@@ -1046,6 +1046,17 @@ partial class Tests
             }
             Assert(fits,"login message layout "+Locale.Codes[index]+" height="+panel.DesiredSize.Height);
             var frequency=(System.Windows.Controls.ComboBox)panel.FindName("Frequency");
+            var choice=(System.Windows.Controls.ComboBox)panel.FindName("DeliveryChoice");
+            bool sources=choice.Items.Count==3;
+            int option=0;
+            foreach(var key in new[]{"DeliveryAuto","DeliveryCloud","DeliveryGitHub"})
+            {
+                var item=(System.Windows.Controls.ComboBoxItem)choice.Items[option++];
+                var label=new System.Windows.Controls.TextBlock{Text=Locale.Text(key),FontFamily=choice.FontFamily,FontSize=choice.FontSize};
+                label.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
+                sources&=Convert.ToString(item.Content)==label.Text && label.DesiredSize.Width<=choice.Width-36;
+            }
+            Assert(sources,"delivery selector fits "+Locale.Codes[index]);
             fits=frequency.Items.Count==Engine.Intervals.Length;
             string[] periods={"Every10","Every30","Every2","Every6","Every24"};
             for(int n=0;n<periods.Length;n++)
@@ -1722,9 +1733,11 @@ partial class Tests
         clock.BeginRelease(5000,360);
         clock.Follow(5100);
         clock.ReleaseResult(5800,true);
+        Assert(clock.CheckOrigin(5800),"a follow-up checks the official version even with a warm mirror");
         Assert(clock.Due(5800,true,false)==1 && clock.BeginRelease(5801,360),"notice during a pending release query queues a follow-up");
         clock.ReleaseResult(6000,true);
         Assert(clock.Due(95800,true,false)==0 && clock.Due(95801,true,false)==1,"one follow-up after stale release cache");
+        Assert(!clock.CheckOrigin(95800) && clock.CheckOrigin(95801),"the delayed confirmation also checks for mirror lag");
         Assert(!clock.BeginRelease(95801,360) && clock.Due(195801,true,false)==0,"cache retry does not loop");
         clock.Follow(195805);
         clock.Follow(195806);
@@ -1733,7 +1746,7 @@ partial class Tests
         Assert(clock.Due(295807,true,false)==0,"ready installer cancels stale cache check");
         clock.Follow(296000);
         clock.CancelFollow();
-        Assert(clock.Due(296001,true,false)==0,"turning off alerts cancels queued follow-up");
+        Assert(clock.Due(296001,true,false)==0 && !clock.CheckOrigin(296001),"turning off alerts cancels queued follow-up");
         clock.Start(10000,2,10);
         clock.NoticeResult(15500,false,true);
         Assert(clock.NoticeAt==27500 && !clock.AllowBackup(315499) && clock.AllowBackup(315500),"fast first retry with independent API cooldown");
@@ -1937,7 +1950,7 @@ partial class Tests
     static void CheckUpgrade(string path)
     {
         CheckRollback();
-        const string next="1.0.20261227.13",before="1.0.20261226.12";
+        const string next="1.0.20261228.14",before="1.0.20261227.13";
         string name="ClearBar-"+next+"-win-x64-Setup.exe";
         string url="https://github.com/Xy9peng/ClearBar/releases/download/"+next+"/"+name;
         var file=new ReleaseFile{Name=name,State="uploaded",Url=url,Size=new FileInfo(path).Length};
@@ -2151,6 +2164,17 @@ partial class Tests
             });
             Assert(!history.Incomplete && !history.More && history.Items.Count==2 && history.Items[0].Time.Day==24 &&
                 history.Items[1].Text=="second","history sorted without duplicates or blank posts");
+            int revisionReads=0;
+            var recovered=NoticeHistory.Load(1,delegate(string url,int max)
+            {
+                revisionReads++;
+                if(url.Contains("/commits?")) return utf8.GetBytes("["+entry('e',"25")+"]");
+                if(url.StartsWith("https://raw.githubusercontent.com/")) throw new System.Net.WebException();
+                if(url==Updates.NoticeContent+new string('e',40) && max==4096) return utf8.GetBytes("archived");
+                throw new InvalidDataException();
+            });
+            Assert(revisionReads==3 && !recovered.Incomplete && recovered.Items.Count==1 &&
+                recovered.Items[0].Text=="archived","history falls back to the same immutable GitHub revision");
             history.Save(path);
             File.AppendAllText(path,"20261221110000 //?\nnot a date\n");
             var cached=NoticeHistory.Read(path);
@@ -2524,6 +2548,7 @@ partial class Tests
             string legacy=Path.Combine(root,"2026.4-x64");
             Directory.CreateDirectory(legacy);
             File.WriteAllText(Path.Combine(legacy,"appearance.txt"),"old");
+            File.WriteAllText(Path.Combine(root,"delivery-state.txt"),"obsolete");
             string id;
             using(var bytes=new MemoryStream(new byte[]{1,2,3})){id=Upgrade.Hash(bytes);}
             string dll=Path.Combine(root,"Xaml",id,"ClearBar.Xaml.dll");
@@ -2677,6 +2702,8 @@ partial class Tests
     [STAThread]
     static int Main(string[] args)
     {
+        if(args.Length==3 && args[0]=="--delivery-fixtures") return CheckDeliveryFixtures(args[1],args[2]);
+        if(args.Length==3 && args[0]=="--delivery-embedded") return CheckEmbeddedFeed(args[1],args[2]);
         if(Array.IndexOf(args,"--bench")>=0) return MeasureForeground();
         if(Array.IndexOf(args,"--scheduler")>=0)
         {
@@ -2747,7 +2774,7 @@ partial class Tests
         CheckNewsAlerts();
         bool loggingBeforeDelivery=Engine.Logging;
         Engine.Logging=false;
-        try{CheckDelivery();}
+        try{CheckDelivery();CheckMirror();}
         finally{Engine.Logging=loggingBeforeDelivery;}
         CheckExpansion();
         CheckRepeatedClose();
@@ -2794,10 +2821,18 @@ partial class Tests
             "no local profile or workspace path in executable");
         var app=Assembly.ReflectionOnlyLoadFrom(path);
         var resources=app.GetManifestResourceNames();
+        bool storeBuild=Array.IndexOf(args,"--store")>=0;
+        var upgradeType=app.GetType("ClearBar.Upgrade",true);
+        const BindingFlags methods=BindingFlags.Static|BindingFlags.Instance|BindingFlags.NonPublic|BindingFlags.Public;
+        foreach(var method in new[]{"Prepare","TransferSources","Download","Apply","RemovePortable","Uninstaller"})
+            Assert((upgradeType.GetMethod(method,methods)!=null)==!storeBuild,"desktop-only installation path: "+method);
+        Assert((app.GetType("ClearBar.Updates",true).GetMethod("FetchPrevious",methods)!=null)==!storeBuild,
+            "desktop-only rollback listing");
         if(Array.IndexOf(args,"--store")>=0)
             Assert(Array.IndexOf(resources,"Count.url")<0 && Array.IndexOf(resources,"ClearBar.Xaml.dll")<0,
                 "store excludes desktop count endpoint and native extension");
-        int channels=(Array.IndexOf(resources,"Feedback.url")>=0?1:0)+(Array.IndexOf(resources,"Count.url")>=0?1:0);
+        int channels=(Array.IndexOf(resources,"Feedback.url")>=0?1:0)+(Array.IndexOf(resources,"Count.url")>=0?1:0)
+            +(Array.IndexOf(resources,"Delivery.public")>=0?1:0);
         Assert(Array.IndexOf(resources,"Panel.xaml")>=0 && Array.IndexOf(resources,"Languages.gz")>=0,"panel and compressed languages embedded");
 #if TASKBAR_XAML
         Assert(resources.Length==3+channels && Array.IndexOf(resources,"ClearBar.Xaml.dll")>=0,"fixed XAML extension embedded");
@@ -2806,8 +2841,8 @@ partial class Tests
 #endif
         CheckUpgrade(path);
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.0.13.0","candidate version");
-        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261227.13","release product version");
+        Assert(app.GetName().Version.ToString()=="1.0.14.0","candidate version");
+        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261228.14","release product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||

@@ -57,6 +57,7 @@ try {
         'src\Taskbar\Segments.cs','src\Taskbar\GapMaterial.cs','src\Taskbar\TaskbarLayer.cs',
         'src\Taskbar\TaskbarGuard.cs','src\Taskbar\Motion.cs',
         'src\Updates\Upgrade.cs','src\Updates\NoticeHistory.cs','src\Updates\Updates.cs','src\Updates\NewsAlerts.cs',
+        'src\Updates\Delivery.cs','src\Updates\SignedFeed.cs','src\Updates\DeliveryState.cs',
         'src\Feedback\Participation.cs','src\Feedback\Diagnostics.cs','src\Feedback\Feedback.cs','src\Feedback\Attachments.cs',
         "/resource:$obj\Languages.gz,Languages.gz",'/resource:src\UI\Panel.xaml,Panel.xaml',
         '/reference:PresentationCore.dll,PresentationFramework.dll,System.Xaml.dll'
@@ -66,6 +67,7 @@ try {
     $tempFiles=@()
     try {
         $resources=@{'Feedback.url'=$settings.feedbackUrl}
+        if($settings.delivery){$resources['Delivery.public']=$settings.delivery}
         if(!$Msix){$resources['Count.url']=$settings.countUrl}
         foreach($item in $resources.GetEnumerator()){
             if(!$item.Value){continue}
@@ -86,7 +88,7 @@ try {
             '/reference:System.Runtime.dll,System.Runtime.WindowsRuntime.dll,System.Runtime.WindowsRuntime.UI.Xaml.dll,System.Runtime.InteropServices.WindowsRuntime.dll',
             'tests\Native\XamlAppearance.cs')
     }
-    & $csc /nologo /codepage:65001 /utf8output /lib:$wpf $desktop /platform:x64 "/out:$obj\Tests.exe" @composition @renderer @shared tests\Tests.cs tests\PanelTests.cs @native
+    & $csc /nologo /codepage:65001 /utf8output /lib:$wpf $desktop /platform:x64 "/out:$obj\Tests.exe" @composition @renderer @shared tests\Tests.cs tests\PanelTests.cs tests\DeliveryTests.cs @native
     if($LASTEXITCODE){throw 'Test build failed'}
     $testArgs=@('--candidate')
     if($TestXaml){$testArgs+='--native'}

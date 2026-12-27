@@ -13,7 +13,8 @@ namespace ClearBar
 {
     internal enum Step { Release, Version, Latest, Notice, Bulletin, History, Revisions, Archive, ArchiveText,
         State, Display, Select, Package, Verify, Attach, Upload, Receipt, Busy, Rejected, Delivery,
-        NewVersion, UpToDate, VersionAlert, NoticeAlert, VersionShown, NoticeShown, VersionRead, NoticeRead, NoticeBackup, FollowRelease, DownloadRetry }
+        NewVersion, UpToDate, VersionAlert, NoticeAlert, VersionShown, NoticeShown, VersionRead, NoticeRead, NoticeBackup, FollowRelease, DownloadRetry,
+        MirrorRelease, MirrorNotice, MirrorIndex, MirrorArchive, MirrorPackage, MirrorState }
     internal static class Diagnostics
     {
         internal const int MaxReport=960;
@@ -24,8 +25,8 @@ namespace ClearBar
         static readonly object Gate=new object();
         static int lastMode=-1,lastState=-1,lastError,lastPreference=-1;
         static long cleanup,lastFaultTime;
-        static string lastFault,lastNotice,lastBulletin;
-        static long lastNoticeTime,lastBulletinTime;
+        static string lastFault,lastNotice,lastBulletin,lastMirror;
+        static long lastNoticeTime,lastBulletinTime,lastMirrorTime;
 
         /// <summary>查询窗口线程的 DPI 上下文。context 为物理像素模式或先前上下文，返回旧值。</summary>
         [DllImport("user32.dll")]
@@ -192,7 +193,7 @@ namespace ClearBar
                     if(purge)
                     {
                         lastMode=-1;
-                        lastFault=lastNotice=lastBulletin=null;
+                        lastFault=lastNotice=lastBulletin=lastMirror=null;
                     }
                     cleanup=now.AddHours(1).Ticks;
                     return true;
@@ -267,6 +268,8 @@ namespace ClearBar
                     RepeatedPoll(item,now,ref lastNotice,ref lastNoticeTime)) return;
                 if(item.StartsWith("# Bulletin ",StringComparison.Ordinal) &&
                     RepeatedPoll(item,now,ref lastBulletin,ref lastBulletinTime)) return;
+                if(item.StartsWith("# MirrorNotice ",StringComparison.Ordinal) &&
+                    RepeatedPoll(item,now,ref lastMirror,ref lastMirrorTime)) return;
                 if(item[0]=='!')
                 {
                     if(item==lastFault && now.Ticks-lastFaultTime<5*TimeSpan.TicksPerMinute){return;}
