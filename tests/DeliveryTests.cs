@@ -1,3 +1,4 @@
+// 2026/12/28 14:52:09  Xy9peng  验证候选版遇到旧镜像及接收后续签名更新的连续过程。
 // 2026/12/28 10:46:51  Xy9peng  检查双公钥、旧单公钥、撤销和拒绝未知签名。
 using System;
 using System.Collections.Generic;
@@ -265,6 +266,22 @@ partial class Tests
             response=SignFeed(rsa,Feed("releases",time,"\"complete\":true,\"releases\":["+Package14(Version14)+"]"));
             client.Previous(Version14,auto,()=>{audited++;return null;});
             Assert(audited==2,"an index truncated at the installed release needs an official check");
+            // 只使用临时签名。候选版比正式版新时应复核，不允许因旧清单提示降级。
+            const string installed="1.0.20261228.15",future="1.0.20261229.16";
+            var candidate=new Delivery(profile,new DeliveryState(null),read,()=>time,()=>"CN");
+            response=SignFeed(rsa,Feed("latest",time,"\"releases\":["+Package14(Version13)+"]"));
+            var stale=candidate.Release(installed,auto,false,fallback);
+            Assert(!stale.ReleaseRead && !stale.NewVersion && official==12,".15 checks GitHub for a stale .13 mirror without downgrading");
+            // 同一进程在镜像追平后不应重复回源，下一版通过镜像完成选包与摘要检查。
+            response=SignFeed(rsa,Feed("latest",++time,"\"releases\":["+Package14(installed)+"]"));
+            var equal=candidate.Release(installed,auto,false,fallback);
+            Assert(equal.ReleaseRead && !equal.NewVersion && official==12,".15 accepts a matching mirror without an alert");
+            response=SignFeed(rsa,Feed("latest",++time,"\"releases\":["+Package14(future)+"]"));
+            var update=candidate.Release(installed,auto,false,fallback);
+            var nextFile=Upgrade.Select(update,installed);
+            Assert(update.NewVersion && update.Tag==future && candidate.Permits(update) && official==12 &&
+                candidate.Installer(auto).Installer(future,nextFile)==TestOrigin+"/v1/desktop/"+future+"/"+nextFile.Name,
+                ".15 selects a later signed update and mirror installer without GitHub");
             CheckDeliveryLedger(rsa,profile);
             CheckSourceFailures(profile);
         }

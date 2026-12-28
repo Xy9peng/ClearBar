@@ -1,3 +1,4 @@
+// 2026/12/28 12:52:10  Xy9peng  分段扫描缓存逐屏隔离，原子恢复文件仍由同一个界面线程管理。
 // 2026/12/23 14:07:05  Xy9peng  明确分段恢复记录的控制进程，切换时向整条前景提供已核验的圆角边界。
 // 2026/12/23 12:50:48  Xy9peng  区分原生分段和整条显示所用的前景窗口。
 // 2026/12/23 11:59:50  Xy9peng  只调整内容子窗口的空白区域，原位恢复并兼容旧版父窗口记录。
@@ -659,7 +660,7 @@ namespace ClearBar
         }
 
         /// <summary>在界面线程应用 scan 中的布局。传空还原所有已改动的窗口。返回成功分段数，failed 返回未恢复的窗口数。</summary>
-        internal int Update(Dictionary<IntPtr,Layout> scan,out int failed)
+        internal int Update(Dictionary<IntPtr,Layout> scan,out int failed,IntPtr scope=default(IntPtr))
         {
             failed=0;
             if(recorded==null && !LoadRegions())
@@ -684,6 +685,7 @@ namespace ClearBar
                 var windows=probe.Read();
                 foreach(IntPtr window in new List<IntPtr>(active.Keys))
                 {
+                    if(scope!=IntPtr.Zero && window!=scope){continue;}
                     if(probe.Owner(window)!=active[window].Owner)
                     {
                         active.Remove(window);
@@ -708,6 +710,7 @@ namespace ClearBar
                 {
                     foreach(IntPtr window in windows)
                     {
+                        if(scope!=IntPtr.Zero && window!=scope){continue;}
                         Layout layout;
                         Layout previousLayout;
                         if(scan.TryGetValue(window,out layout) && layout!=null &&

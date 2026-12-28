@@ -1,3 +1,4 @@
+// 2026/12/28 15:06:28  Xy9peng  单屏隐藏分屏入口并恢复模式卡高度，不修改显示器偏好。
 using System;
 using System.Windows;
 using System.Windows.Controls;
@@ -8,6 +9,17 @@ namespace ClearBar
     // 下拉选项仅改对应规则，绝不把临时生效的样式保存成常规样式。
     internal sealed class WindowSettings
     {
+        /// <summary>根据活动桌面数量 count 和分屏偏好 split 调整首页 panel 的入口及模式卡布局，不修改偏好。</summary>
+        internal static void ShowDisplaySelector(Grid panel,int count,bool split)
+        {
+            // 复制屏共享一个桌面源。曾经启用分屏也不能让单屏出现不可用的入口。
+            bool multiple=count>1;
+            ((FrameworkElement)panel.FindName("DisplayRow")).Visibility=multiple?Visibility.Visible:Visibility.Collapsed;
+            ((FrameworkElement)panel.FindName("ModesGrid")).Height=multiple?110:128;
+            ((Button)panel.FindName("DisplayChoice")).IsEnabled=multiple && split;
+            ((FrameworkElement)panel.FindName("DisplayArrow")).Visibility=multiple && split?Visibility.Visible:Visibility.Hidden;
+        }
+
         /// <summary>只模糊首页静态山景的任务栏区域，图标和媒体始终位于独立的上层。</summary>
         internal static void ShowUntintedPreview(Grid panel,bool active,bool split)
         {

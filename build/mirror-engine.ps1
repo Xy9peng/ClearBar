@@ -1,4 +1,5 @@
 #requires -Version 7.5
+# 2026/12/28 14:51:10  Xy9peng  回读签名入口、历史页和安装包，核对当前公开内容及有效期。
 # 2026/12/28 10:44:53  Xy9peng  跨机回验两台设备的清单并绑定整组公钥到预览摘要。
 # 同步对象仅来自已确认的 GitHub 稳定发行或 NOTICE.txt。此文件自身不发出请求。
 . "$PSScriptRoot\mirror-transport.ps1"
@@ -107,6 +108,70 @@ function Read-ClearBarCloudFeed($Session,$Target,[string]$Key,[string]$Kind) {
     finally {$rsa.Dispose()}
     Confirm-ClearBarBytes (Invoke-ClearBarCos $Session GET $Key -Anonymous) $response.Bytes
     return $data
+}
+
+# 检查 Session 对应 Target 的全部已启用入口。只读镜像和 GitHub，输出各项结果，
+# 没有返回值。失败抛错供发布检查识别，不影响续签时读取已过期的防倒退基准。
+function Assert-ClearBarMirrorReady($Session,$Target) {
+    if((Invoke-ClearBarCos $Session GET '' -Anonymous).Status -ne 403){throw 'Anonymous bucket listing must be forbidden.'}
+    $entries=[ordered]@{current='v1/notices/current.json'}
+    if($Target.Feeds.Contains('r')){
+        $entries.latest='v1/desktop/latest.json'
+        $entries.releases='v1/desktop/releases.json'
+    }
+    $checked=@{}
+    $missing=@()
+    $now=[DateTimeOffset]::UtcNow
+    foreach($item in $entries.GetEnumerator()){
+        $feed=Read-ClearBarCloudFeed $Session $Target $item.Value $item.Key
+        if(!$feed){$missing+="$($item.Key) missing";continue}
+        $until=[DateTimeOffset]::FromUnixTimeSeconds($feed.expires)
+        if($until -le $now){$missing+="$($item.Key) expired";continue}
+        if($until -le $now.AddDays(3)){Write-Warning "$($item.Key) needs renewal."}
+        $checked[$item.Key]=$feed
+        Write-Output "$($item.Key) signed / expires UTC $($until.UtcDateTime.ToString('s'))"
+    }
+    if($missing.Count){throw "Mirror not ready: $($missing -join ', '). Clients fall back to GitHub."}
+
+    # 公告入口只能指向同一批次的完整历史页，未公开的对象会在匿名回读时失败。
+    $notice=$checked.current
+    for($i=1;$i -le $notice.pages;$i++){
+        $path="v1/notices/$($notice.serial)/$($notice.commit)/page-$i.json"
+        $page=Read-ClearBarCloudFeed $Session $Target $path 'history'
+        if(!$page -or $page.serial -ne $notice.serial -or $page.expires -ne $notice.expires -or
+           $page.commit -cne $notice.commit -or $page.page -ne $i -or $page.entries.Count -notin (1..10) -or
+           ($i -lt $notice.pages -and $page.entries.Count -ne 10)){throw "Missing or inconsistent notice history page $i."}
+    }
+    # 已签名的旧内容仍可能有效。对照 GitHub 发布状态，避免漏同步被误报为就绪。
+    $changes=Read-ClearBarMetadata 'commits?sha=main&path=NOTICE.txt&per_page=1'
+    $body=$encoding.GetString((Read-ClearBarNoticeContent 'main')).TrimStart([char]0xfeff).Replace([string][char]13,'').Trim()
+    if($changes.Count -ne 1 -or $notice.commit -cne $changes[0].sha -or $notice.text -cne $body){
+        throw 'Notice differs from GitHub. Review the Notice preview.'
+    }
+    Write-Output "OK current notice matches GitHub / history pages $($notice.pages)"
+    if(!$Target.Feeds.Contains('r') -and !$Target.Feeds.Contains('p')){return}
+    $official=Get-ClearBarPackage (Read-ClearBarMetadata 'releases/latest') -Latest
+    if($Target.Feeds.Contains('r')){
+        if($checked.latest.serial -ne $checked.releases.serial -or $checked.latest.expires -ne $checked.releases.expires){
+            throw 'Release index and latest are from different snapshots.'
+        }
+        foreach($head in $checked.latest.releases[0],$checked.releases.releases[0]){
+            if($head.tag -cne $official.tag -or $head.arch -cne $official.arch -or $head.name -cne $official.name -or
+               $head.bytes -ne $official.bytes -or $head.sha256 -cne $official.sha256){
+                throw 'Release differs from GitHub. Review the Release preview.'
+            }
+        }
+        if($checked.latest.releases[0].notes -cne $official.notes){throw 'Release notes differ from GitHub.'}
+        Write-Output "OK latest and index match GitHub $($official.tag)"
+    }
+    if($Target.Feeds.Contains('p')){
+        $key="v1/desktop/$($official.tag.TrimStart('v'))/$($official.name)"
+        $asset=Invoke-ClearBarCos $Session GET $key -Anonymous -Limit $official.bytes
+        if($asset.Status -ne 200 -or $asset.Bytes.Length -ne $official.bytes -or (Get-ClearBarCloudHash $asset.Bytes) -cne $official.sha256){
+            throw "Installer unavailable or invalid (HTTP $($asset.Status))."
+        }
+        Write-Output 'OK anonymous installer matches GitHub size and SHA-256'
+    }
 }
 
 function Assert-ClearBarAdvance($Plan,$Existing) {

@@ -1,3 +1,4 @@
+// 2026/12/28 12:52:10  Xy9peng  缺失媒体提示仅归属于触发它的屏幕。
 using System;
 using System.IO;
 using System.Threading.Tasks;
@@ -19,7 +20,7 @@ namespace ClearBar
         readonly StackPanel list;
         readonly MediaCovers covers;
         readonly Action<int,bool> changed;
-        readonly string[] removed=new string[2];
+        string[] removed {get{return Engine.Editing.Removed;}}
         string inspected;
         int mode,revision;
         bool Picture { get {return mode==Engine.Picture;} }

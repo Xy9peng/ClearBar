@@ -1,3 +1,4 @@
+# 2026/12/28 12:52:10  Xy9peng  两个渠道共用显示器设置与渲染调度。
 # 2026/12/25 10:16:42  Xy9peng  单独配置统计端点。
 # 2026/12/25 09:43:43  Xy9peng  按模块编译桌面端与测试，图标和测试程序放在 obj。
 # 2026/12/24 14:09:53  Xy9peng  在程序和测试中包含诊断、配色与过渡界面模块。
@@ -51,7 +52,7 @@ try {
         '/reference:System.Numerics.dll,System.Numerics.Vectors.dll,System.Runtime.dll,System.Runtime.WindowsRuntime.dll,System.Runtime.InteropServices.WindowsRuntime.dll')
     # 显式列出应用与测试共用的模块，避免把本地实验、测试宿主和生成器编入主程序。
     $shared=@(
-        'src\Engine.cs','src\MediaHistory.cs','src\ExitCommand.cs','src\LoginStartup.cs','src\Taskbar\WindowPolicy.cs',
+        'src\Engine.cs','src\Taskbar\DisplayProfiles.cs','src\MediaHistory.cs','src\ExitCommand.cs','src\LoginStartup.cs','src\Taskbar\WindowPolicy.cs',
         'src\UI\Locale.cs','src\UI\Scenes.cs','src\UI\WindowSettings.cs','src\UI\MediaChooser.cs','src\UI\MediaCovers.cs','src\UI\HelpTips.cs','src\UI\NoticeReader.cs',
         'src\Taskbar\NativeTaskbar.cs','src\Taskbar\Probe.cs','src\Taskbar\Recovery.cs',
         'src\Taskbar\Segments.cs','src\Taskbar\GapMaterial.cs','src\Taskbar\TaskbarLayer.cs',
@@ -62,7 +63,7 @@ try {
         "/resource:$obj\Languages.gz,Languages.gz",'/resource:src\UI\Panel.xaml,Panel.xaml',
         '/reference:PresentationCore.dll,PresentationFramework.dll,System.Xaml.dll'
     )
-    $ui=@('src\App.cs','src\UI\Console.cs','src\UI\Appearance.cs','src\UI\WindowBehavior.cs')
+    $ui=@('src\App.cs','src\Taskbar\BarSession.cs','src\UI\Displays.cs','src\UI\Console.cs','src\UI\Appearance.cs','src\UI\WindowBehavior.cs')
     $endpoint=@()
     $tempFiles=@()
     try {

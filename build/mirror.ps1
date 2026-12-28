@@ -1,4 +1,5 @@
 #requires -Version 7.5
+# 2026/12/28 14:51:10  Xy9peng  在线检查同时核验国内镜像和官方来源，缺失或失效时返回失败。
 # 默认只检查本机。Release/Notice 默认预览，写入需要 -Apply 及同一方案的 -ApprovedDigest。
 [CmdletBinding()]
 param(
@@ -27,12 +28,14 @@ try {
         $target=Get-ClearBarMirrorTarget -Msix:$Msix
         $Origin=$target.Origin
     }
-    if($publishing){
+    if($publishing -or $Online){
         $handler=[Net.Http.HttpClientHandler]::new()
         $handler.AllowAutoRedirect=$false
         $handler.UseCookies=$false
         $client=[Net.Http.HttpClient]::new($handler)
         $client.DefaultRequestHeaders.UserAgent.ParseAdd('ClearBar-Delivery')
+    }
+    if($publishing){
         $readPlan={New-ClearBarMirrorPlan $target $Action $ValidDays $Installer $IncludeHistory.IsPresent $Withdraw.IsPresent}
         if(!$Apply){
             $plan=& $readPlan
@@ -63,19 +66,7 @@ try {
         Test-ClearBarCloudProbe $session
         Write-Output 'OK private listing and control, exclusive create, anonymous access before and after overwrite, test cleanup'
     } elseif($Action -ceq 'Check'){
-        if((Invoke-ClearBarCos $session GET '' -Anonymous).Status -ne 403){throw 'Anonymous bucket listing must be forbidden.'}
-        $entries=[ordered]@{current='v1/notices/current.json'}
-        if($target.Feeds.Contains('r')){
-            $entries.latest='v1/desktop/latest.json'
-            $entries.releases='v1/desktop/releases.json'
-        }
-        foreach($item in $entries.GetEnumerator()){
-            $data=Read-ClearBarCloudFeed $session $target $item.Value $item.Key
-            if(!$data){Write-Warning "$($item.Key) missing. Fallback to GitHub.";continue}
-            $until=[DateTimeOffset]::FromUnixTimeSeconds($data.expires)
-            if($until -le [DateTimeOffset]::UtcNow.AddDays(3)){Write-Warning "$($item.Key) needs renewal."}
-            Write-Output "$($item.Key) signed / expires UTC $($until.UtcDateTime.ToString('s'))"
-        }
+        Assert-ClearBarMirrorReady $session $target
     } else {
         $signer=[Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPrivateKey($certificate)
         $stamp=Invoke-ClearBarMirrorPublish $session $target $signer $Action $ApprovedDigest $readPlan

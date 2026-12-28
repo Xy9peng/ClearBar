@@ -1,4 +1,6 @@
+// 2026/12/28 12:52:10  Xy9peng  每轮只枚举一次窗口，按显示器归属判断各自的最大化及全屏规则。
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -66,7 +68,11 @@ namespace ClearBar
         readonly Visit visit;
         readonly Probe probe=new Probe();
         readonly IntPtr[] hooks=new IntPtr[4];
-        bool enabled,maxFound,watchMaximized;
+        bool enabled,watchMaximized;
+        readonly Dictionary<IntPtr,WindowCondition> observed=new Dictionary<IntPtr,WindowCondition>();
+        readonly HashSet<IntPtr> occupied=new HashSet<IntPtr>();
+        IntPtr inspected,foregroundMonitor;
+        bool watchFullscreen;
         WindowCondition foregroundState;
         IntPtr foreground;
 
@@ -115,6 +121,7 @@ namespace ClearBar
 
         WindowCondition Inspect(IntPtr hwnd,bool checkMaximized)
         {
+            inspected=IntPtr.Zero;
             uint process;
             int hidden;
             Box rect;
@@ -126,31 +133,54 @@ namespace ClearBar
             var info=new MonitorInfo{Size=Marshal.SizeOf(typeof(MonitorInfo))};
             if(monitor==IntPtr.Zero || !GetMonitorInfo(monitor,ref info) ||
                 (Bounds(hwnd,9,out rect,16)!=0 && !GetWindowRect(hwnd,out rect))) return WindowCondition.Normal;
+            inspected=monitor;
             var state=Classify(rect,info.Screen,checkMaximized && IsZoomed(hwnd),true);
             if(state==WindowCondition.Maximized && !TaskbarVisible(monitor,info.Screen)) return WindowCondition.Normal;
             return state;
         }
 
+        /// <summary>按从上到下的顺序记录 hwnd 的可见状态。unused 保留，返回是否继续枚举。</summary>
         bool FindMaximized(IntPtr hwnd,IntPtr unused)
         {
-            if(hwnd!=foreground && IsZoomed(hwnd) && Inspect(hwnd,true)==WindowCondition.Maximized)
+            if(hwnd==foreground || (!watchFullscreen && !IsZoomed(hwnd))){return true;}
+            var state=Inspect(hwnd,watchMaximized);
+            if(inspected==IntPtr.Zero){return true;}
+            bool top=occupied.Add(inspected);
+            if(state==WindowCondition.Fullscreen && !top){return true;}
+            if(state!=WindowCondition.Normal && ForMonitor(inspected)!=WindowCondition.Fullscreen)
             {
-                maxFound=true;
-                return false;
+                observed[inspected]=state;
             }
             return true;
         }
 
-        internal WindowCondition Read(bool checkMaximized)
+        /// <summary>返回最近一轮 monitor 的状态，不查询窗口或其他屏幕。</summary>
+        internal WindowCondition ForMonitor(IntPtr monitor)
         {
-            if(!enabled) return WindowCondition.Normal;
+            WindowCondition value;
+            return observed.TryGetValue(monitor,out value)?value:WindowCondition.Normal;
+        }
+
+        /// <summary>checkMaximized 和 multipleFull 分别启用最大化及多屏全屏判断，更新本轮映射并返回总体最高状态。</summary>
+        internal WindowCondition Read(bool checkMaximized,bool multipleFull=false)
+        {
+            observed.Clear();
+            occupied.Clear();
+            if(!enabled){return WindowCondition.Normal;}
             foreground=GetForegroundWindow();
             watchMaximized=checkMaximized;
-            var state=foregroundState=Inspect(foreground,checkMaximized);
-            if(state!=WindowCondition.Normal || !checkMaximized) return state;
-            maxFound=false;
-            EnumWindows(visit,IntPtr.Zero);
-            return maxFound?WindowCondition.Maximized:WindowCondition.Normal;
+            watchFullscreen=multipleFull;
+            foregroundState=Inspect(foreground,checkMaximized);
+            foregroundMonitor=inspected;
+            if(inspected!=IntPtr.Zero)
+            {
+                occupied.Add(inspected);
+                observed[inspected]=foregroundState;
+            }
+            if(checkMaximized || multipleFull){EnumWindows(visit,IntPtr.Zero);}
+            var highest=foregroundState;
+            foreach(var value in observed.Values){if(value>highest){highest=value;}}
+            return highest;
         }
 
         void Event(IntPtr hook,uint kind,IntPtr hwnd,int obj,int child,uint thread,uint time)
@@ -160,7 +190,7 @@ namespace ClearBar
             {
                 if(hwnd!=GetForegroundWindow()) return;
                 // 普通窗口移动时也能产生大量位置事件。同类移动无需再枚举所有窗口。
-                if(hwnd==foreground && Inspect(hwnd,watchMaximized)==foregroundState) return;
+                if(hwnd==foreground && Inspect(hwnd,watchMaximized)==foregroundState && inspected==foregroundMonitor) return;
             }
             update();
         }

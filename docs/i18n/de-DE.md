@@ -32,10 +32,10 @@
 
 <br>
 
-<img src="de-DE/panel.png" width="31%" alt="Startseite · Animiert"> <img src="de-DE/presets.png" width="31%" alt="Animationsauswahl"> <img src="de-DE/console.png" width="31%" alt="Einstellungen · Deutsch">
+<img src="de-DE/panel.png" width="31%" alt="Startseite mit transparenter Taskleiste"> <img src="de-DE/displays.png" width="31%" alt="Bildschirmanordnung mit zwei Stilen"> <img src="de-DE/console.png" width="31%" alt="Automatische Quellenwahl">
 
-[**Vorschau · 1.0.20261227.13**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261227.13)<br>
-Öffne im Modus „Bild“ oder „Animiert“ die „Auswahl“, um eine zuletzt verwendete Datei am Vorschaubild zu erkennen.
+[**Vorschau · 1.0.20261228.15**](../../src/UI/Displays.cs)<br>
+Auf dem Hauptbildschirm ist die Taskleiste transparent, auf dem zweiten erscheint sie in Acryl. Wähle den Bildschirm in der Übersicht aus. ★ markiert den Hauptbildschirm.
 
 </div>
 
@@ -49,7 +49,8 @@
 - **Fenster und Taskleiste** · Wähle auf der Startseite einen Taskleistenstil für maximierte Fenster. Jeder der sechs Standardmodi speichert deine Auswahl separat.
 - **Vollbild** · Für alle Modi gilt dieselbe Regel, auch bei randlosem Vollbild. Du kannst die Effekte beibehalten, die Darstellung pausieren und die Wiedergabeposition speichern oder die Darstellung stoppen und Ressourcen freigeben.
 - **Farben der Taskleiste** · Wähle die Systemfarbe, Schwarz oder Weiß für den Text. Für Bilder und Animationen kannst du den Hintergrund jeweils auf Transparent oder Acryl stellen.
-- **Mehrere Bildschirme** · Die Darstellung passt sich an die Taskleiste jedes Bildschirms an. Skalierung und horizontale Position werden für Bilder und Animationen getrennt gespeichert.
+- **Mehrere Bildschirme** · Standardmäßig gelten die Einstellungen für alle Bildschirme. Mit „Pro Bildschirm“ legst du Modus, Bild, Animation, Position, Größe und Stil bei maximierten Fenstern getrennt fest. Bei nur einem Bildschirm ist die Auswahl ausgeblendet. Beim erneuten Anschließen bleiben die Einstellungen erhalten.
+- **Quelle** · In Festlandchina nutzt ClearBar zuerst einen regionalen Spiegelserver, andernorts GitHub. Bei Verbindungsfehlern, ungültiger Signatur oder abgelaufenen Daten wechselt ClearBar zu GitHub.
 - **12 Sprachen** · Öffne die **Einstellungen** und wähle im Menü **Sprache** die gewünschte Sprache aus. Hier kannst du auch die Fenstertransparenz, den Start bei der Anmeldung und den Neustart nach einem Absturz einstellen.
 - **Updates und Mitteilungen** · Beide Benachrichtigungen lassen sich einzeln ein- und ausschalten. Installiere Updates direkt in der App oder lade sie von GitHub herunter. Scrolle auf der Startseite nach unten, um Mitteilungen zu lesen und nach Updates zu suchen. Nach dem Update startet nur ClearBar neu.
 - **Zur vorigen stabilen Version** · Wähle auf der Update-Seite „Zur vorigen Version“ und bestätige den Wechsel. In der älteren Version können aktuelle Fehlerbehebungen fehlen. Einstellungen, die es nur in der neueren Version gibt, können verloren gehen.

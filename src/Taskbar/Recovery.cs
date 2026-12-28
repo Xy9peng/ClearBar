@@ -1,3 +1,4 @@
+// 2026/12/28 12:52:10  Xy9peng  按目标屏幕读取窗口颜色和恢复原值。
 // 2026/12/23 10:16:45  Xy9peng  按窗口代际核实还原结果，保留可重试的原值。
 // 2026/12/23 09:53:15  Xy9peng  独立窗口外观管理。先核实可还原性，再按屏幕保存和恢复原值。
 using System;
@@ -14,10 +15,11 @@ namespace ClearBar
         public int Animation;
 
         /// <summary>由 style 生成对应的窗口属性，返回透明、亚克力或纯色策略，无副作用。</summary>
-        internal static Accent ForStyle(int style)
+        internal static Accent ForStyle(int style,DisplayProfile profile=null)
         {
             // 传统窗口的亚克力策略在 alpha 全零时会禁用模糊，使用最小非零值。
-            uint color=style==1 && Engine.AutoAcrylic ? 0x01000000u : Engine.ColorValue(style);
+            profile=profile??Engine.Editing;
+            uint color=style==1 && profile.AutoAcrylic ? 0x01000000u : profile.ColorValue(style);
             return new Accent{Mode=style==0?2:style==1?4:1,Flags=2,Color=color};
         }
     }
@@ -39,7 +41,7 @@ namespace ClearBar
         }
 
         /// <summary>向系统任务栏请求 style。返回可读回新值的窗口数，total 返回总数，xaml 返回独立背景窗口数。</summary>
-        internal int Apply(int style,out int total,out int xaml)
+        internal int Apply(int style,out int total,out int xaml,DisplayProfile profile=null)
         {
             List<IntPtr> windows=probe.Read();
             total=windows.Count;
@@ -73,7 +75,7 @@ namespace ClearBar
                 {
                     saved=new Snapshot{Owner=owner,Original=current};
                 }
-                Accent requested=Accent.ForStyle(style);
+                Accent requested=Accent.ForStyle(style,profile);
                 if(!requested.Equals(current))
                 {
                     if(probe.Owner(window)!=owner || !probe.Access(window,ref requested,true))

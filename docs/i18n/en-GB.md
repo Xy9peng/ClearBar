@@ -32,10 +32,10 @@
 
 <br>
 
-<img src="en-GB/panel.png" width="31%" alt="Home · Animated"> <img src="en-GB/presets.png" width="31%" alt="Animation presets"> <img src="en-GB/console.png" width="31%" alt="Console · English (UK)">
+<img src="en-GB/panel.png" width="31%" alt="Home with a clear primary taskbar"> <img src="en-GB/displays.png" width="31%" alt="Display map with Clear and Acrylic on different screens"> <img src="en-GB/console.png" width="31%" alt="Console with automatic source selection">
 
-[**Interface preview · 1.0.20261227.13**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261227.13)<br>
-In Image or Animated mode, open **Presets** to pick a recent file by its thumbnail.
+[**Interface preview · 1.0.20261228.15**](../../src/UI/Displays.cs)<br>
+Use Clear on the main display and Acrylic on the other. Select a screen on the map to edit it. ★ marks the main display.
 
 </div>
 
@@ -48,7 +48,8 @@ In Image or Animated mode, open **Presets** to pick a recent file by its thumbna
 - **Window rules** · On Home, choose a taskbar style for maximised windows. Each of the six normal modes remembers its own choice.
 - **Full screen** · One rule applies to all modes, including when an app runs in borderless full screen. Keep effects running, pause rendering to keep your playback position or stop rendering to free resources.
 - **Taskbar colours** · Use system, black or white text. Choose a clear or acrylic background separately for images and animations.
-- **Multiple displays** · Content fits the taskbar on each monitor. ClearBar remembers the scale and horizontal position of images and animations separately.
+- **Multiple displays** · Displays share settings by default. Turn on **Per display** to choose a mode, image, animation, size, position, and maximised window style for each screen. The selector hides on one display and remembers your settings when you reconnect.
+- **Update source** · ClearBar tries a regional mirror first in mainland China and uses GitHub elsewhere. If the mirror is unreachable or its signed feed is invalid or expired, ClearBar checks GitHub.
 - **12 interface languages** · Choose your language in **Console → Language**. You can also adjust panel transparency, launch at sign-in and restart after a crash.
 - **Updates and announcements** · Turn each notification on or off independently. Install new versions in the app or download them from GitHub. Scroll down on Home to see announcements and check for updates. Updates reopen only ClearBar. Your PC stays on. Announcements open on the latest post. Expand the list to read earlier ones.
 - **Previous stable release** · On the update screen, select **Roll back one version** and confirm the change. The older release may lack recent fixes and may discard settings introduced in the newer version.

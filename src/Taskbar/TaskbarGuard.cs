@@ -1,3 +1,4 @@
+// 2026/12/28 12:52:10  Xy9peng  合并多屏保护记录，退出一屏合成时保留其他屏幕和崩溃恢复能力。
 // 2026/12/24 14:09:53  Xy9peng  遵守日志开关，恢复任务栏所需的撤销记录保持独立。
 // 2026/12/24 09:21:44  Xy9peng  先取走保护进程句柄，再通知和等待，避免重入时释放同一实例。
 // 2026/12/23 16:27:55  Xy9peng  恢复外观后再核对用户的自动重启偏好。
@@ -20,7 +21,7 @@ namespace ClearBar
         static readonly string Journal=Path.Combine(Path.GetDirectoryName(Engine.Regions),"foreground.txt");
         readonly Probe probe=new Probe();
         Process monitor;
-        bool armed;
+        readonly Dictionary<IntPtr,string> registered=new Dictionary<IntPtr,string>();
 
         /// <summary>零等待查询自己启动的恢复进程。handle 为子进程安全句柄，milliseconds 为等待上限。返回等待状态。</summary>
         [DllImport("kernel32.dll")]
@@ -80,8 +81,8 @@ namespace ClearBar
             return Available(window);
         }
 
-        /// <summary>按已记录的桌面、进程、窗口及精确属性恢复。expected 为监护的澄栏进程号，0 表示启动时回收。成功删除记录并返回真。</summary>
-        internal static bool Recover(int expected)
+        /// <summary>按已记录的桌面、进程、窗口及精确属性恢复。expected 为监护的澄栏进程号，0 表示启动时回收。按 scope 保留未参与的窗口，成功时返回真。</summary>
+        internal static bool Recover(int expected,IntPtr scope=default(IntPtr))
         {
             try
             {
@@ -94,6 +95,7 @@ namespace ClearBar
                 var windows=new Probe();
                 var bars=windows.Read();
                 bool complete=true;
+                var remaining=new List<string>{entries[0]};
                 for(int i=1;i<entries.Length;i++)
                 {
                     string[] parts=entries[i].Split(' ');
@@ -106,6 +108,11 @@ namespace ClearBar
                     }
                     var bar=new IntPtr(barId);
                     var child=new IntPtr(childId);
+                    if(scope!=IntPtr.Zero && bar!=scope)
+                    {
+                        remaining.Add(entries[i]);
+                        continue;
+                    }
                     if(windows.Owner(bar)!=owner)
                     {
                         continue;
@@ -124,7 +131,8 @@ namespace ClearBar
                 }
                 if(complete)
                 {
-                    File.Delete(Journal);
+                    if(remaining.Count==1){File.Delete(Journal);}
+                    else{Engine.WriteSettings(Journal,remaining.ToArray());}
                 }
                 return complete;
             }
@@ -318,24 +326,26 @@ namespace ClearBar
         /// <summary>登记 layouts 的系统原始窗口，验证保护仍有效后启用前景合成，返回是否全部成功。</summary>
         internal bool Start(Dictionary<IntPtr,Segments.Layout> layouts)
         {
-            if(armed || layouts.Count==0 || !EnsureMonitor() || !Recover(0))
+            if(layouts.Count==0 || !EnsureMonitor() || (registered.Count==0 && !Recover(0)))
             {
                 return false;
             }
             int process=Process.GetCurrentProcess().Id;
-            var records=new List<string>{process.ToString()};
+            var entries=new Dictionary<IntPtr,string>(registered);
             foreach(var pair in layouts)
             {
                 var item=pair.Value;
-                if(!Available(pair.Key) || !Available(item.Content) || probe.Content(pair.Key)!=item.Content ||
+                if(entries.ContainsKey(pair.Key) || !Available(pair.Key) || !Available(item.Content) || probe.Content(pair.Key)!=item.Content ||
                     probe.Owner(pair.Key)!=item.Owner || probe.Owner(item.Content)!=item.Owner)
                 {
                     return false;
                 }
-                records.Add(string.Join(" ",pair.Key.ToInt64(),item.Content.ToInt64(),item.Owner));
+                entries.Add(pair.Key,string.Join(" ",pair.Key.ToInt64(),item.Content.ToInt64(),item.Owner));
             }
+            var records=new List<string>{process.ToString()};
+            records.AddRange(entries.Values);
             Engine.WriteSettings(Journal,records.ToArray());
-            armed=true;
+            foreach(var pair in layouts){registered.Add(pair.Key,entries[pair.Key]);}
             foreach(var pair in layouts)
             {
                 var item=pair.Value;
@@ -348,18 +358,18 @@ namespace ClearBar
             return true;
         }
 
-        /// <summary>按记录还原整条效果。无参数，失败保留记录供重试。切回分段时仍需同一保护进程。</summary>
-        internal bool Stop()
+        /// <summary>还原 scope 所属任务栏，零表示全部。返回是否成功，保留其他屏和失败项的保护记录。</summary>
+        internal bool Stop(IntPtr scope=default(IntPtr))
         {
-            if(!armed)
+            if(registered.Count==0 || (scope!=IntPtr.Zero && !registered.ContainsKey(scope)))
             {
                 return true;
             }
-            if(!Recover(Process.GetCurrentProcess().Id))
+            if(!Recover(Process.GetCurrentProcess().Id,scope))
             {
                 return false;
             }
-            armed=false;
+            if(scope==IntPtr.Zero){registered.Clear();}else{registered.Remove(scope);}
             return true;
         }
 

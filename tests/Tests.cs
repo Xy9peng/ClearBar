@@ -1,3 +1,6 @@
+// 2026/12/28 15:06:28  Xy9peng  覆盖单屏、独立设置下断屏及恢复扩展后的首页入口。
+// 2026/12/28 13:48:05  Xy9peng  验证主题迁移、拓扑布局和屏幕选择控件。
+// 2026/12/28 12:52:10  Xy9peng  覆盖新旧偏好往返、逐屏规则、媒体时钟和原生路径隔离。
 // 2026/12/25 12:00:21  Xy9peng  验证 .11 的公告恢复、升级重试、提交取消和固定尺寸。
 // 2026/12/25 10:22:11  Xy9peng  同步 .10 发行断言及本地卸载、统计测试。
 // 2026/12/25 09:43:43  Xy9peng  测试程序放入 obj，临时文件随测试程序创建，保留独立目录验包能力。
@@ -967,6 +970,13 @@ partial class Tests
         for(int index=0;index<Locale.Codes.Length;index++)
         {
             Locale.Index=index;
+            foreach(string origin in new[]{"DeliveryCloud","DeliveryHint","DeliveryDisabled"})
+            {
+                string wording=Locale.Text(origin);
+                Assert(!string.IsNullOrWhiteSpace(wording) &&
+                    wording.IndexOf("Tencent",StringComparison.OrdinalIgnoreCase)<0 &&
+                    !wording.Contains("腾讯") && !wording.Contains("騰訊"),"provider-neutral delivery label "+origin+" "+Locale.Codes[index]);
+            }
             bool complete=Locale.Detect(Locale.Codes[index])==index;
             foreach(var row in Locale.Rows)
             {
@@ -1186,7 +1196,19 @@ partial class Tests
                 var frameIndex=type.GetField("frame",flags);
                 Assert(!player.Failed && timer.IsEnabled && elapsed.IsRunning &&
                     (int)type.GetField("frames",flags).GetValue(player)==2,"animated GIF starts with an offscreen timeline");
+                var budget=type.GetField("cacheBytes",BindingFlags.Static|BindingFlags.NonPublic);
+                Assert((long)budget.GetValue(null)>0 && (long)budget.GetValue(null)<=8*1024*1024,
+                    "small GIF reserves bounded taskbar-sized pixel cache");
+                int[] first=new int[1],second=new int[1],repeat=new int[1];
+                bitmap.CopyPixels(first,4,0);
+                var advance=type.GetMethod("Next",flags);
+                advance.Invoke(player,new object[]{null,EventArgs.Empty});
+                bitmap.CopyPixels(second,4,0);
+                advance.Invoke(player,new object[]{null,EventArgs.Empty});
+                bitmap.CopyPixels(repeat,4,0);
+                Assert(first[0]!=second[0] && first[0]==repeat[0],"GIF cache replays the same pixels in order");
                 Assert(player.Suspend(true) && !timer.IsEnabled && !elapsed.IsRunning,"pausing stops GIF timer and timeline");
+                Assert((long)budget.GetValue(null)==0,"pausing returns the GIF cache budget");
                 var previousFrame=frameIndex.GetValue(player);
                 var ticks=elapsed.ElapsedTicks;
                 player.DetachTargets();
@@ -1206,6 +1228,129 @@ partial class Tests
             Engine.Decode(new string[0]);
             if(File.Exists(path)) File.Delete(path);
         }
+    }
+
+    /// <summary>用两块逻辑显示器验证身份、目标选择、规则、媒体和配置兼容性，不修改桌面或读写用户文件。</summary>
+    static void CheckDisplays()
+    {
+        string a=new string('A',64),b=new string('B',64);
+        var mirrors=DisplayTarget.SourceKey(new System.Collections.Generic.List<string>{"source-b","source-a"});
+        Assert(DisplayMap.ValidKey(mirrors) && mirrors==DisplayTarget.SourceKey(new System.Collections.Generic.List<string>{"SOURCE-A","SOURCE-B"}) &&
+            mirrors!=DisplayTarget.SourceKey(new System.Collections.Generic.List<string>{"source-a"}),"mirrored target has stable identity independent of order");
+        Assert(DisplayTarget.SourceKey(new System.Collections.Generic.List<string>{"unknown",""})=="" &&
+            DisplayTarget.SourceKey(new System.Collections.Generic.List<string>{"a","A"})=="","do not persist ambiguous or incomplete identities");
+        var monitors=new System.Collections.Generic.List<DisplayTarget>{
+            new DisplayTarget{Left=0,Top=0,Width=1920,Height=1080,Primary=true},
+            new DisplayTarget{Left=-1920,Top=0,Width=1920,Height=1080},
+            new DisplayTarget{Left=0,Top=-1080,Width=1920,Height=1080}};
+        var plan=DisplayTarget.Layout(monitors,396,120);
+        Assert(plan[1].Right==plan[0].Left && plan[2].Bottom==plan[0].Top && plan[0].Width==plan[2].Width &&
+            plan[1].Left>=0 && plan[0].Right<=396 && plan[2].Top>=0,"three equal displays keep negative coordinates, alignment and primary placement");
+        monitors.RemoveAt(2);
+        monitors[0].Width=3072;
+        monitors[0].Height=1920;
+        monitors[1].Left=3072;
+        monitors[1].Top=557;
+        plan=DisplayTarget.Layout(monitors,396,120);
+        Assert(plan[0].Right==plan[1].Left && plan[0].Top<plan[1].Top && plan[1].Width==120,"mixed DPI desktop keeps physical aspect and vertical offset");
+        monitors.RemoveAt(0);
+        Assert(DisplayTarget.Layout(monitors,396,120).Length==1,"one active Windows source gives one target");
+        string[] legacy={"40","70","1","0","en-GB",@"C:\media\shared.gif","22","87","0","1"};
+        int original=Engine.Decode(legacy);
+        var map=Engine.Displays;
+        Assert(original==1 && !map.Independent && map.Resolve(a)==map.Resolve(b) && !Engine.RestartOnCrash,
+            "displays: old settings stay unified by default");
+        map.Independent=true;
+        var left=map.Resolve(a);
+        var right=map.Resolve(b);
+        Assert(left!=right && left.MediaPath==legacy[5] && right.BarTransparency==70 && left.Normal==original,
+            "displays: inherit unified settings on first use");
+        left.Targets[1]=2;
+        left.Normal=Engine.Picture;
+        left.PicturePath=@"C:\media\湖面.png";
+        left.PicturePosition=14;
+        left.PictureScale=53;
+        left.PictureGlass=true;
+        left.AutoAcrylic=true;
+        left.DarkTint=0x884455;
+        left.LetterMode=1;
+        left.Targets[Engine.Picture]=Engine.Motion;
+        left.SplitGlass=true;
+        right.Normal=Engine.Motion;
+        right.MediaPath=@"C:\media\right.gif";
+        right.PicturePath=@"C:\media\photo.png";
+        right.Targets[Engine.Motion]=0;
+        right.Position=75;
+        right.Scale=38;
+        right.MotionGlass=true;
+        Assert(right.Targets[1]==-1 && map.Shared.Targets[1]==-1 && !map.Shared.AutoAcrylic,
+            "displays: per-mode targets and colors are deep copies");
+        var unknown=map.Resolve("");
+        unknown.Normal=Engine.Split;
+        Assert(map.Resolve("").Normal==1 && map.Resolve(b)==right && map.Shared.Normal==1,
+            "displays: ambiguous identity cannot overwrite a profile");
+        Engine.Editing=right;
+        map.Selected=b;
+        Engine.Source=DeliveryMode.PreferCloud;
+        Engine.Fullscreen=FullscreenAction.Pause;
+        var saved=Engine.Encode(map.Shared.Normal,false);
+        Assert(saved[2]=="1" && saved[5]==legacy[5] && saved[6]=="22" && saved[7]=="87" &&
+            saved[saved.Length-1]=="delivery-v1|cloud","displays: downgrade preserves unified values and delivery");
+        int decoded=Engine.Decode(saved);
+        map=Engine.Displays;
+        right=map.Resolve(b);
+        left=map.Resolve(a);
+        Assert(decoded==1 && map.Independent && map.Selected==b && Engine.Source==DeliveryMode.PreferCloud &&
+            Engine.Fullscreen==FullscreenAction.Pause && right.Normal==Engine.Motion && left.Normal==Engine.Picture &&
+            right.Position==75 && right.Scale==38 && right.MotionGlass && left.PicturePosition==14 && left.PictureScale==53 &&
+            left.PictureGlass && left.AutoAcrylic && left.SplitGlass && left.LetterMode==1 && left.DarkTint==0x884455 &&
+            left.PicturePath==@"C:\media\湖面.png" && right.MediaPath==@"C:\media\right.gif" && left.MediaPath==legacy[5],
+            "displays: reconnect in reverse order after restart keeps independent files and geometry");
+        var leftDecision=WindowDecision.Resolve(WindowCondition.Maximized,left.Normal,left.Targets[left.Normal],Engine.Fullscreen);
+        var rightDecision=WindowDecision.Resolve(WindowCondition.Fullscreen,right.Normal,right.Targets[right.Normal],Engine.Fullscreen);
+        Assert(leftDecision.Style==Engine.Motion && leftDecision.Override && leftDecision.Action==FullscreenAction.Keep &&
+            rightDecision.Style==Engine.Motion && !rightDecision.Override && rightDecision.Action==FullscreenAction.Pause,
+            "displays: maximized and fullscreen remain independent");
+        map.Independent=false;
+        map.Shared.Normal=2;
+        Engine.Decode(Engine.Encode(2,true));
+        map=Engine.Displays;
+        Assert(map.Resolve(a)==map.Resolve(b) && map.Shared.Normal==2,"displays: unified temporarily takes precedence");
+        map.Independent=true;
+        Assert(map.Resolve(a).Normal==Engine.Picture && map.Resolve(b).Normal==Engine.Motion,
+            "displays: offline preferences retained across unified edits");
+        var corrupt=Array.ConvertAll(saved,row=>row.StartsWith("screen-v1|"+a+"|")?"screen-v1|"+a+"|999":row);
+        Engine.Decode(corrupt);
+        Assert(Engine.Displays.Resolve(a).Normal==1 && Engine.Displays.Resolve(b).Normal==Engine.Motion,
+            "displays: damaged record isolated to one monitor");
+
+        Action noOp=delegate{};
+        var first=Motion.Acquire((IntPtr)1,map.Shared,false,noOp);
+        var second=Motion.Acquire((IntPtr)2,map.Shared,false,noOp);
+        var other=Motion.Acquire((IntPtr)3,right,false,noOp);
+        Assert(first==second && other!=first && first.SuspendTarget((IntPtr)1,true) && !second.Parked && !other.Parked,
+            "displays: unified decoder shared and single-screen pause leaves others playing");
+        second.ReleaseTarget((IntPtr)2,noOp);
+        Assert(first.Parked && first.SuspendTarget((IntPtr)1,false) && !first.Parked,
+            "displays: shared decoder parks only when all remaining screens pause");
+        first.ReleaseTarget((IntPtr)1,noOp);
+        other.ReleaseTarget((IntPtr)3,noOp);
+        var apiA=new TestTransport{Displays=1};
+        var apiB=new TestTransport{Displays=1};
+        var one=new NativeTaskbar(apiA);
+        var two=new NativeTaskbar(apiB);
+        IntPtr client=(IntPtr)123;
+        var front=one.Apply(client,1,67,null,left);
+        var back=two.Apply(client,2,44,null,right);
+        Assert(front==NativeResult.Active && back==NativeResult.Active &&
+            (apiA.Current[(IntPtr)1]&0xffff)==0xff02 && (apiB.Current[(IntPtr)1]&0xffff)==0x3803,
+            "displays: command built from the target profile rather than the editor");
+        apiA.HoldRestore=true;
+        Assert(!one.Restore(client) && two.Active && apiB.Current.Count==1,
+            "displays: missing restore acknowledgement does not interrupt the other display");
+        apiA.HoldRestore=false;
+        Assert(one.Restore(client) && two.Restore(client),"displays: restore both endpoints independently");
+        Engine.Decode(new string[0]);
     }
 
     static void CheckWindowPolicies()
@@ -1381,6 +1526,38 @@ partial class Tests
         for(int i=0;i<Engine.Modes.Length;i++) Engine.SetMaximized(i,-1);
         rules.SelectMode(0);
         full.SelectedIndex=0;
+        panel.Measure(new Size(464,double.PositiveInfinity));
+        panel.Arrange(new Rect(panel.DesiredSize));
+        panel.UpdateLayout();
+        var row=(FrameworkElement)panel.FindName("DisplayRow");
+        var choice=(System.Windows.Controls.Button)panel.FindName("DisplayChoice");
+        var separate=(System.Windows.Controls.CheckBox)panel.FindName("Independent");
+        var labelScreen=(System.Windows.Controls.TextBlock)panel.FindName("DisplayLabel");
+        var grid=(FrameworkElement)panel.FindName("ModesGrid");
+        bool single=row.Visibility==Visibility.Collapsed;
+        WindowSettings.ShowDisplaySelector(panel,2,false);
+        bool uniform=row.Visibility==Visibility.Visible && !choice.IsEnabled;
+        WindowSettings.ShowDisplaySelector(panel,2,true);
+        bool expanded=choice.IsEnabled && grid.Height==110;
+        WindowSettings.ShowDisplaySelector(panel,1,true);
+        Assert(uniform && expanded && row.Visibility==Visibility.Collapsed && !choice.IsEnabled && grid.Height==128,
+            "single display hides selector after disconnect "+Locale.Codes[Locale.Index]);
+        WindowSettings.ShowDisplaySelector(panel,2,true);
+        string title="★ "+Locale.Text("DisplayName")+" 2";
+        var displayTitle=(System.Windows.Controls.TextBlock)panel.FindName("DisplayTitle");
+        displayTitle.Text=title;
+        panel.Measure(new Size(464,double.PositiveInfinity));
+        panel.Arrange(new Rect(panel.DesiredSize));
+        panel.UpdateLayout();
+        var text=new System.Windows.Media.FormattedText(title,System.Globalization.CultureInfo.CurrentUICulture,
+            FlowDirection.LeftToRight,new System.Windows.Media.Typeface(choice.FontFamily,choice.FontStyle,choice.FontWeight,choice.FontStretch),
+            choice.FontSize,System.Windows.Media.Brushes.Black,1.0);
+        Assert(single && row.Visibility==Visibility.Visible && choice.IsEnabled && labelScreen.Text==Locale.Text("Independent") && separate.Focusable && choice.Focusable &&
+            displayTitle.ActualWidth>=text.Width && choice.ActualHeight>=28 && row.ActualWidth<=421 &&
+            System.Windows.Controls.ToolTipService.GetInitialShowDelay(choice)==500,
+            "multi-display selector: focus, hint and width "+Locale.Codes[Locale.Index]);
+        displayTitle.Text="";
+        WindowSettings.ShowDisplaySelector(panel,1,false);
         panel.Measure(new Size(464,double.PositiveInfinity));
         panel.Arrange(new Rect(panel.DesiredSize));
         panel.UpdateLayout();
@@ -1705,7 +1882,7 @@ partial class Tests
         Assert(Engine.ReleaseMinutes==360,"unsupported interval fallback");
         Array.Resize(ref prior,18);
         Engine.Decode(prior);
-        Assert(Engine.ReleaseMinutes==360 && Engine.SeasonChoice==0,".05 settings compatible");
+        Assert(Engine.ReleaseMinutes==360 && Engine.Encode(0,true)[19]=="0",".05 settings compatible");
         var notice=new Updates();
         notice.ReadNotice(new byte[]{65});
         Assert(notice.FollowNotice(true,"") && !notice.FollowNotice(false,"") &&
@@ -1714,15 +1891,21 @@ partial class Tests
         Assert(!notice.FollowNotice(true,"old"),"withdrawn bulletin does not request a release");
         clock.Start(95000,1,30);
         Assert(clock.NoticeAt==90000 && clock.ReleaseAt==1895000,"follow up leaves announcement schedule intact");
-        Assert(Engine.Season(new DateTime(2026,12,23,23,59,59))==0 && Engine.Season(new DateTime(2026,12,24))==2026 &&
-            Engine.Season(new DateTime(2026,12,26,23,59,59))==2026 && Engine.Season(new DateTime(2026,12,27))==0 &&
-            Engine.Season(new DateTime(2027,1,25))==0,"Christmas starts on Dec 24 and ends before Dec 27 local time");
-        Engine.Theme=Engine.Unlocked=1;
-        Assert(Engine.DisplayTheme(2026)==2 && Engine.DisplayTheme(0)==1,"automatic Christmas preserves ordinary theme");
-        Engine.SeasonChoice=20260;
-        Engine.Decode(Engine.Encode(0,true));
-        Assert(Engine.DisplayTheme(2026)==0 && Engine.DisplayTheme(2027)==2 && Engine.DisplayTheme(0)==1 &&
-            Engine.Unlocked==1,"holiday override expires next year without unlocking hidden theme");
+        var seasonal=Engine.Encode(0,true);
+        seasonal[16]="0";
+        seasonal[17]="2";
+        seasonal[19]="20262";
+        Engine.Decode(seasonal);
+        Assert(Engine.Theme==0 && Engine.Unlocked==0 && Engine.Encode(0,true)[19]=="0","legacy automatic holiday expires without unlocking Christmas");
+        seasonal[16]="2";
+        Engine.Decode(seasonal);
+        Assert(Engine.Theme==2 && Engine.Unlocked==2,"explicit holiday unlock and selection survive upgrade");
+        seasonal[17]="0";
+        Engine.Decode(seasonal);
+        Assert(Engine.Theme==0 && Engine.Unlocked==2,"disabled holiday stays disabled but available");
+        seasonal[16]=seasonal[17]="1";
+        Engine.Decode(seasonal);
+        Assert(Engine.Theme==1 && Engine.Unlocked==1,"independent star theme retained");
         Engine.Decode(new string[0]);
     }
 
@@ -1950,7 +2133,7 @@ partial class Tests
     static void CheckUpgrade(string path)
     {
         CheckRollback();
-        const string next="1.0.20261228.14",before="1.0.20261227.13";
+        const string next="1.0.20261228.15",before="1.0.20261227.13";
         string name="ClearBar-"+next+"-win-x64-Setup.exe";
         string url="https://github.com/Xy9peng/ClearBar/releases/download/"+next+"/"+name;
         var file=new ReleaseFile{Name=name,State="uploaded",Url=url,Size=new FileInfo(path).Length};
@@ -2768,6 +2951,7 @@ partial class Tests
         Assert(TaskbarGuard.ShouldRestart(TaskbarGuard.CrashExit,true,TimeSpan.FromMinutes(5),false),"stable instance can recover again");
         CheckExitCommand();
         CheckWindowPolicies();
+        CheckDisplays();
         CheckPausedMedia();
         CheckNewOptions();
         CheckCalendar();
@@ -2841,8 +3025,8 @@ partial class Tests
 #endif
         CheckUpgrade(path);
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.0.14.0","candidate version");
-        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261228.14","release product version");
+        Assert(app.GetName().Version.ToString()=="1.0.15.0","candidate version");
+        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261228.15","release product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||

@@ -281,7 +281,13 @@
                         </LinearGradientBrush>
                     </Path.Fill>
                 </Path>
-                <Path Data="M-8,340 C172,272 290,333 358,126 Q390,30 495,9 L495,500 L-8,544 Z">
+                <Ellipse Canvas.Left="249" Canvas.Top="-65" Width="248" Height="270">
+                    <Ellipse.Fill><RadialGradientBrush>
+                        <GradientStop Color="#F7FFF3C6"/><GradientStop Color="#99FFF8D1" Offset=".43"/>
+                        <GradientStop Color="#00F9F2CD" Offset="1"/>
+                    </RadialGradientBrush></Ellipse.Fill>
+                </Ellipse>
+                <Path Stroke="#9DF6FFFF" StrokeThickness="1.5" Data="M-8,340 C172,272 290,333 358,126 Q390,30 495,9 L495,500 L-8,544 Z">
                     <Path.Fill>
                         <LinearGradientBrush StartPoint="0,0" EndPoint="1,.84">
                             <GradientStop Color="#CCF9FF" Offset="0"/>
@@ -290,17 +296,17 @@
                         </LinearGradientBrush>
                     </Path.Fill>
                 </Path>
-                <Path Data="M-5,145 C65,384 281,310 290,547 L292,664 L-5,660 Z">
+                <Path Stroke="#B3E5FEFF" StrokeThickness="1.5" Data="M-5,145 C65,384 281,310 290,547 L292,664 L-5,660 Z">
                     <Path.Fill>
                         <LinearGradientBrush StartPoint=".06,0" EndPoint=".75,.96">
                             <GradientStop Color="#EEF3FF" Offset="0"/>
                             <GradientStop Color="#9CB4F6" Offset="0.33"/>
-                            <GradientStop Color="#9689E5" Offset="0.67"/>
-                            <GradientStop Color="#E1C4FB" Offset="1"/>
+                            <GradientStop Color="#6697E5" Offset="0.67"/>
+                            <GradientStop Color="#86F0EB" Offset="1"/>
                         </LinearGradientBrush>
                     </Path.Fill>
                 </Path>
-                <Path Data="M-12,536 C121,472 367,548 468,258 L468,644 L-12,644 Z">
+                <Path Stroke="#C9F5FFFF" StrokeThickness="1.5" Data="M-12,536 C121,472 367,548 468,258 L468,644 L-12,644 Z">
                     <Path.Fill>
                         <LinearGradientBrush StartPoint=".07,.84" EndPoint=".97,.12">
                             <GradientStop Color="#C3E6FF" Offset="0"/>
@@ -309,7 +315,7 @@
                         </LinearGradientBrush>
                     </Path.Fill>
                 </Path>
-                <Path Data="M-6,560 C212,478 338,651 480,394 L480,649 L-6,649 Z">
+                <Path Stroke="#B6FFFFFF" StrokeThickness="1.5" Data="M-6,560 C212,478 338,651 480,394 L480,649 L-6,649 Z">
                     <Path.Fill>
                         <LinearGradientBrush StartPoint="0,.12" EndPoint=".32,1">
                             <GradientStop Color="#E6FEFF" Offset="0"/>
@@ -352,34 +358,94 @@
         </Grid>
         <Grid Grid.Row="1" ClipToBounds="True">
         <Grid x:Name="HomePage">
-            <ScrollViewer x:Name="HomeScroll" VerticalAlignment="Top" Style="{StaticResource Slim}" Padding="0" VerticalContentAlignment="Top">
+            <ScrollViewer x:Name="HomeScroll" VerticalAlignment="Top" Style="{StaticResource Slim}" Padding="0,0,16,0" Margin="0,0,-16,0" VerticalContentAlignment="Top">
                 <Grid MinHeight="{Binding ActualHeight,ElementName=HomePage}">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
                 <StackPanel x:Name="HomeSettings">
+        <!-- 2026/12/28 13:51:15  Xy9peng  屏幕缩略图常驻，展开时在原预览位选屏，避免挤压模式卡片。 -->
+        <!-- 2026/12/28 12:58:30  Xy9peng  独立编辑目标与统一设置明确分开，单屏默认收起。 -->
+        <Border x:Name="DisplayRow" Margin="0,0,0,6" CornerRadius="16" BorderThickness="1" BorderBrush="#CCFFFFFF"
+                Background="#BFFFFFFF" Padding="12,3,6,3" Visibility="Collapsed">
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="124"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <CheckBox x:Name="Independent" Template="{StaticResource Switch}" VerticalAlignment="Center" Cursor="Hand"
+                          AutomationProperties.Name="{DynamicResource CBIndependent}"/>
+                <TextBlock x:Name="DisplayLabel" Grid.Column="1" Margin="8,0,4,0" FontSize="14" FontWeight="DemiBold"
+                           VerticalAlignment="Center" TextWrapping="Wrap" Text="{DynamicResource CBIndependent}"/>
+                <Button x:Name="DisplayChoice" Grid.Column="2" Padding="0" FontSize="14" Height="31"
+                        Background="#E1F0FF" AutomationProperties.Name="{DynamicResource CBDisplayName}">
+                    <Grid Width="205">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="58"/><ColumnDefinition/><ColumnDefinition Width="14"/></Grid.ColumnDefinitions>
+                        <Canvas x:Name="DisplayMini" Width="54" Height="21" IsHitTestVisible="False"/>
+                        <TextBlock x:Name="DisplayTitle" Grid.Column="1" Margin="5,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontWeight="DemiBold"/>
+                        <Path x:Name="DisplayArrow" Grid.Column="2" Data="M1,3 L6,8 L11,3" StrokeThickness="1.8" Stroke="#066CCC"
+                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center"/>
+                    </Grid>
+                </Button>
+            </Grid>
+        </Border>
+        <StackPanel x:Name="ScreenSettings">
+        <Grid>
         <!-- 矢量山湖预览，底部色层与真实任务栏使用同一组颜色。 -->
         <Border x:Name="PreviewFrame" Height="142" ClipToBounds="True" CornerRadius="20">
         <Canvas Width="420" Height="142" VerticalAlignment="Bottom">
             <Canvas.Clip><RectangleGeometry Rect="0,0,420,142" RadiusX="20" RadiusY="20"/></Canvas.Clip>
             <Canvas x:Name="OriginalScene" Width="420" Height="142">
             <Canvas.Background>
-                <LinearGradientBrush StartPoint=".35,0" EndPoint=".55,1">
-                    <GradientStop Color="#649FE6"/><GradientStop Color="#A3DCEB" Offset=".38"/>
-                    <GradientStop Color="#FFE9C3" Offset=".63"/><GradientStop Color="#84C5DF" Offset="1"/>
+                <LinearGradientBrush StartPoint=".16,-.1" EndPoint=".82,.87">
+                    <GradientStop Color="#3873DA"/><GradientStop Color="#64BAF6" Offset=".32"/>
+                    <GradientStop Color="#9BE6ED" Offset=".57"/><GradientStop Color="#FFF1CA" Offset=".84"/>
+                    <GradientStop Color="#F7B89E" Offset="1"/>
                 </LinearGradientBrush>
             </Canvas.Background>
-            <Ellipse Canvas.Left="216" Canvas.Top="-54" Width="205" Height="205">
-                <Ellipse.Fill><RadialGradientBrush><GradientStop Color="#C7FFF2B5"/><GradientStop Color="#00FFF2B5" Offset="1"/></RadialGradientBrush></Ellipse.Fill>
+            <!-- 2026/12/28 13:07:12  Xy9peng  光晕、通透山脊和湖面倒影由静态矢量构成，底部保留独立实时预览。 -->
+            <Ellipse Canvas.Left="172" Canvas.Top="-70" Width="258" Height="222">
+                <Ellipse.Fill><RadialGradientBrush>
+                    <GradientStop Color="#FFFFE6A6"/><GradientStop Color="#C6FFF2BA" Offset=".42"/><GradientStop Color="#00FFF2BF" Offset="1"/>
+                </RadialGradientBrush></Ellipse.Fill>
             </Ellipse>
-            <Ellipse Canvas.Left="296" Canvas.Top="27" Width="44" Height="44" Fill="#FFF6D5"/>
-            <Path Fill="#85B6CF" Data="M0 80 L105 41 122 46 140 41 213 74 245 65 268 71 322 57 358 65 420 48 V100 H0 Z"/>
-            <Path Fill="#528BAE" Data="M0 32 Q40 34 89 63 L119 55 Q142 54 220 88 L286 84 374 53 420 59 V110 H0 Z"/>
-            <Path Fill="#215F80" Data="M0 38 Q67 51 109 76 L186 94 0 102 Z M420 38 Q392 43 367 66 L289 91 420 98 Z"/>
-            <Rectangle Canvas.Top="89" Width="420" Height="55">
-                <Rectangle.Fill><LinearGradientBrush StartPoint=".2,0" EndPoint=".2,1"><GradientStop Color="#94D4EB"/><GradientStop Color="#277698" Offset="1"/></LinearGradientBrush></Rectangle.Fill>
+            <Path Stroke="#83F5FFFF" StrokeThickness="1" Data="M141 23 Q169 18 214 20 M162 26 H203 M341 19 Q395 14 434 15"/>
+            <Ellipse Canvas.Left="277" Canvas.Top="21" Width="48" Height="48" Stroke="#CFFFFFFF" StrokeThickness="1.4">
+                <Ellipse.Fill><LinearGradientBrush StartPoint=".5,0" EndPoint=".5,1">
+                    <GradientStop Color="#FFFEEF"/><GradientStop Color="#FFF1B0" Offset=".66"/><GradientStop Color="#FFC77D" Offset="1"/>
+                </LinearGradientBrush></Ellipse.Fill>
+            </Ellipse>
+            <Path Fill="#914F9DCA" Stroke="#80FFFFFF" Data="M-3 61 Q70 69 124 48 Q143 40 167 50 C194 62 212 64 237 58 C255 53 294 73 314 65 C362 50 384 29 424 36 V106 H-3 Z"/>
+            <Path Data="M-4 22 C65 20 116 48 175 69 S261 89 329 81 L424 103 H-4 Z" Stroke="#9DDEFFFF">
+                <Path.Fill><LinearGradientBrush StartPoint=".1,.2" EndPoint=".8,.7">
+                    <GradientStop Color="#4160BB"/><GradientStop Color="#868DDE" Offset=".32"/>
+                    <GradientStop Color="#52B7DD" Offset=".7"/><GradientStop Color="#83E6DC" Offset="1"/>
+                </LinearGradientBrush></Path.Fill>
+            </Path>
+            <Path Data="M-4 35 C93 34 112 78 245 87 L-4 103Z">
+                <Path.Fill><LinearGradientBrush StartPoint="0,.2" EndPoint=".8,.9">
+                    <GradientStop Color="#203E81"/><GradientStop Color="#1765B2" Offset=".49"/><GradientStop Color="#27C8CC" Offset="1"/>
+                </LinearGradientBrush></Path.Fill>
+            </Path>
+            <Path Data="M188 87 Q269 87 320 70 C362 55 383 33 426 26 L426 100 H214 Z" Stroke="#B3FFFEF0">
+                <Path.Fill><LinearGradientBrush StartPoint=".12,.75" EndPoint=".97,.59">
+                    <GradientStop Color="#75E1E0"/><GradientStop Color="#0A9DBC" Offset=".55"/><GradientStop Color="#10619E" Offset="1"/>
+                </LinearGradientBrush></Path.Fill>
+            </Path>
+            <Path Fill="#B72A589D" Data="M296 84 C365 75 363 59 425 42 V92 Z"/>
+            <Rectangle Canvas.Top="86" Width="420" Height="56">
+                <Rectangle.Fill><LinearGradientBrush StartPoint=".43,0" EndPoint=".46,1">
+                    <GradientStop Color="#97ECEB"/><GradientStop Color="#2CA9C7" Offset=".28"/>
+                    <GradientStop Color="#0673A4" Offset=".68"/><GradientStop Color="#164B80" Offset="1"/>
+                </LinearGradientBrush></Rectangle.Fill>
             </Rectangle>
-            <Path Stroke="#BDFCF3CE" StrokeThickness="1.6" Data="M290 91 H349 M300 94 H337 M276 97 H328 M303 100 H355 M294 104 H315"/>
-            <Path Fill="#103E59" Data="M0 67 Q21 69 53 83 L89 86 113 93 166 100 60 101 0 115 Z M420 73 L389 79 377 86 339 94 420 98Z"/>
-            <Path Stroke="#34587B" StrokeThickness="1.5" Data="M180 37 q4 -1 7 3 q2 -5 7 -5 M204 29 q3 -1 5 2 q2 -3 5 -3 M157 29 q3 0 5 3 q2 -4 5 -4"/>
+            <Path Fill="#8647CEEB" Data="M0 92 Q89 74 232 111 T420 117 V142 H370 Q217 109 66 128 L0 128Z"/>
+            <Path Fill="#776DF6D2" Data="M202 142 C275 121 329 123 421 97 L421 142Z"/>
+            <Path Stroke="#D6FFF7D3" StrokeThickness="1.55" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                  Data="M221 86 H354 M280 89 H330 M266 92 H324 M292 95 H342 M272 99 H314 M290 104 H314 M277 109 H302 M291 117 H310"/>
+            <Path Data="M-3 54 C55 53 84 93 201 91 Q139 98 70 98 L-3 116Z M425 53 Q398 58 370 78 Q348 90 323 92 L425 90Z">
+                <Path.Fill><LinearGradientBrush StartPoint="0,0" EndPoint=".34,1">
+                    <GradientStop Color="#11376D"/><GradientStop Color="#034C7F" Offset=".6"/><GradientStop Color="#117A93" Offset="1"/>
+                </LinearGradientBrush></Path.Fill>
+            </Path>
+            <Path Stroke="#BBBEFFFF" StrokeThickness="1.1" Data="M-2 54 C55 53 84 93 201 91 M425 53 Q398 58 370 78 Q348 90 323 92 M25 111 Q91 98 157 102 M336 124 L416 108"/>
+            <Path Stroke="#315E95" StrokeThickness="1.55" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                  Data="M184 41 Q190 40 193 45 Q195 40 201 39 M209 32 Q213 31 216 35 Q218 31 222 30 M226 44 Q229 43 231 46 Q233 43 236 43"/>
             </Canvas>
             <Grid x:Name="NightPreview" Width="420" Height="103" IsHitTestVisible="False" ClipToBounds="True"/>
             <Button x:Name="Sample" Canvas.Top="11" Canvas.Left="12" Foreground="White" FontSize="14"
@@ -408,12 +474,20 @@
             </Canvas>
         </Canvas>
         </Border>
+        <Border x:Name="DisplayPlan" Visibility="Collapsed" CornerRadius="20" BorderBrush="#DBFFFFFF" BorderThickness="1"
+                Background="#F4E8F4FF" KeyboardNavigation.DirectionalNavigation="Contained">
+            <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" HorizontalContentAlignment="Center"
+                          VerticalContentAlignment="Center" Focusable="False">
+                <Canvas x:Name="DisplayBoard" Width="396" Height="120"/>
+            </ScrollViewer>
+        </Border>
+        </Grid>
         <Button x:Name="WindowStateLink" Visibility="Collapsed" Margin="0,9,0,0" Padding="12,7"
                 Foreground="#03589C" Background="#E8F3F9FF" FontSize="14" ToolTip="{DynamicResource CBWindowRules}">
             <TextBlock x:Name="WindowStateText" TextWrapping="Wrap" TextAlignment="Center"/>
         </Button>
         <Border x:Name="ModeCard" Margin="0,8,0,8" CornerRadius="17" Background="#B1DFE9F4" Padding="3">
-            <UniformGrid Rows="2" Columns="3" Height="128" TextElement.FontSize="16">
+            <UniformGrid x:Name="ModesGrid" Rows="2" Columns="3" Height="128" TextElement.FontSize="16">
                 <RadioButton x:Name="Style0" Content="{DynamicResource CBClear}" ToolTip="{DynamicResource CBClear}">
                     <RadioButton.Tag>
                         <Canvas Width="72" Height="20" Margin="0,0,0,3" IsHitTestVisible="False">
@@ -525,7 +599,7 @@
                 </RadioButton>
             </UniformGrid>
         </Border>
-        <Border x:Name="StyleCard" CornerRadius="20" BorderThickness="1" BorderBrush="#BAFFFFFF" Background="#D6FFFFFF" Padding="18,10,18,6">
+        <Border x:Name="StyleCard" CornerRadius="20" BorderThickness="1" BorderBrush="#BAFFFFFF" Background="#D6FFFFFF" Padding="18,8,18,5">
             <StackPanel>
                 <Grid x:Name="WindowRules" Margin="0,0,0,4">
                     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="169"/></Grid.ColumnDefinitions>
@@ -614,7 +688,7 @@
                     </DockPanel>
                     <Slider x:Name="BarSlider" AutomationProperties.Name="{DynamicResource CBBar}" Margin="0,4,0,0" ToolTip="{DynamicResource CBAcrylicHint}"/>
                 </StackPanel>
-                <Grid Height="39" x:Name="LettersRow">
+                <Grid Height="36" x:Name="LettersRow">
                     <TextBlock Text="{DynamicResource CBLetters}" VerticalAlignment="Center" FontWeight="DemiBold" FontSize="15" MaxWidth="204" HorizontalAlignment="Left" TextWrapping="Wrap"/>
                     <ComboBox x:Name="Letters" VerticalAlignment="Center" HorizontalAlignment="Right" Width="144" FontSize="15" Padding="8,4" ToolTip="{DynamicResource CBInkHint}">
                         <ComboBoxItem Content="{DynamicResource CBFollowSystem}"/>
@@ -622,12 +696,13 @@
                         <ComboBoxItem Content="{DynamicResource CBBlack}"/>
                     </ComboBox>
                 </Grid>
-                <Grid MinHeight="42">
+                <Grid MinHeight="37">
                     <TextBlock x:Name="Detail" MaxHeight="62" TextTrimming="CharacterEllipsis" Margin="0,7,112,7" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="14" Foreground="#324C65" Text="{DynamicResource CBLoading}"/>
                     <Button x:Name="Refresh" HorizontalAlignment="Right" VerticalAlignment="Center" Content="{DynamicResource CBApply}" Foreground="#006CD2" FontSize="15" Padding="12,6" Background="#16007AFF"/>
                 </Grid>
             </StackPanel>
         </Border>
+        </StackPanel>
                 </StackPanel>
             <!-- 空间充足时贴底，媒体设置展开或标签换行时随首页滚动，避免遮挡入口。 -->
             <Border x:Name="HomeNews" Grid.Row="1" CornerRadius="20" Background="#D6FFFFFF" BorderBrush="#CEFFFFFF" BorderThickness="1"

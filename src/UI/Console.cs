@@ -1,3 +1,5 @@
+// 2026/12/28 13:48:05  Xy9peng  只展示用户已解锁的背景，取消定时切换。
+// 2026/12/28 12:52:10  Xy9peng  切换显示器时仅回填控件，避免改动另一屏的分段与配色。
 // 2026/12/25 12:01:40  Xy9peng  提交时固定操作区，保留滚动和预览操作。允许取消等待，超时后保留草稿。
 // 2026/12/25 10:17:06  Xy9peng  两种选择等权展示，未决定不发送，反馈和卸载操作分开。
 // 2026/12/24 14:09:53  Xy9peng  绑定反馈日志、版面过渡和玻璃取色器。
@@ -19,7 +21,6 @@ namespace ClearBar
 
         readonly Sequence sequence=new Sequence();
         Window show;
-        int season;
         NightArt sky,landscape;
         System.Windows.Threading.DispatcherTimer sceneClock;
         readonly Stopwatch sceneTime=new Stopwatch();
@@ -54,7 +55,8 @@ namespace ClearBar
             StateChanged+=delegate{UpdateAnimation();};
             PreviewKeyDown+=delegate(object sender,System.Windows.Input.KeyEventArgs e)
             {
-                if(page!=0 || !face.IsEnabled || e.IsRepeat || quitting){return;}
+                // 选屏图的方向键用于移动焦点，不能被隐藏主题序列拦截。
+                if(page!=0 || !face.IsEnabled || e.IsRepeat || quitting || (displayPlan!=null && displayPlan.IsVisible)){return;}
                 var key=e.Key;
                 if((System.Windows.Input.Keyboard.Modifiers&~System.Windows.Input.ModifierKeys.Shift)!=0)
                 {
@@ -69,8 +71,7 @@ namespace ClearBar
                 AnimateKey(key);
                 if(signal==1){SetTheme(1,true);}
             };
-            season=Engine.Season(DateTime.Today);
-            RenderTheme(Engine.DisplayTheme(season));
+            RenderTheme(Engine.Theme);
         }
 
         /// <summary>仅在面板可见且未最小化时运行背景，在其他页面停止缩略图动画，无参数及返回值。</summary>
@@ -88,15 +89,6 @@ namespace ClearBar
             ((Button)panel.FindName("Quit")).Foreground=!night?new SolidColorBrush(Color.FromRgb(163,55,68)):Brushes.MistyRose;
             if(sky!=null){sky.Running=visible;}
             if(landscape!=null){landscape.Running=visible;}
-        }
-
-        /// <summary>在系统日期跨入或离开圣诞节时切换默认背景。不播放彩蛋，也不覆盖平日偏好。</summary>
-        void CheckSeason()
-        {
-            int current=Engine.Season(DateTime.Today);
-            if(current==season){return;}
-            season=current;
-            RenderTheme(Engine.DisplayTheme(season));
         }
 
         /// <summary>为首次序列匹配的按键 key 执行单次轻量变换，替换未完成的同类动画，不改变窗口边界。</summary>
@@ -138,8 +130,7 @@ namespace ClearBar
         void SetTheme(int theme,bool unlock)
         {
             if(unlock){Engine.Unlocked|=theme;}
-            if(season==0){Engine.Theme=theme;}
-            else{Engine.SeasonChoice=season*10+theme;}
+            Engine.Theme=theme;
             RenderTheme(theme);
             Try(SaveChanges);
             if(unlock && theme==2){Try(Christmas);}
@@ -149,9 +140,9 @@ namespace ClearBar
         void RenderTheme(int theme)
         {
             var panel=(Grid)Content;
-            ((FrameworkElement)panel.FindName("Themes")).Visibility=Engine.Unlocked!=0 || season!=0?Visibility.Visible:Visibility.Collapsed;
+            ((FrameworkElement)panel.FindName("Themes")).Visibility=Engine.Unlocked!=0?Visibility.Visible:Visibility.Collapsed;
             ((FrameworkElement)panel.FindName("StarsRow")).Visibility=(Engine.Unlocked&1)!=0?Visibility.Visible:Visibility.Collapsed;
-            ((FrameworkElement)panel.FindName("HolidayRow")).Visibility=(Engine.Unlocked&2)!=0 || season!=0?Visibility.Visible:Visibility.Collapsed;
+            ((FrameworkElement)panel.FindName("HolidayRow")).Visibility=(Engine.Unlocked&2)!=0?Visibility.Visible:Visibility.Collapsed;
             ((CheckBox)panel.FindName("Stars")).IsChecked=theme==1;
             ((CheckBox)panel.FindName("Holiday")).IsChecked=theme==2;
             StopScenes();
@@ -388,11 +379,10 @@ namespace ClearBar
             ends.SelectedIndex=Engine.SplitGlass?1:0;
             ends.SelectionChanged+=delegate
             {
+                if(syncDisplay){return;}
                 Engine.SplitGlass=ends.SelectedIndex==1;
-                generation++;
-                refreshLayout=true;
                 DelaySave();
-                if(style==Engine.Split) Try(Check);
+                Try(Check);
             };
             ((Button)panel.FindName("ResetTint")).Click+=delegate{Tint(normalStyle==2?Engine.DefaultDark:Engine.DefaultTint);};
             SetupReports(panel);
@@ -403,6 +393,7 @@ namespace ClearBar
         /// <summary>切换到编号 next 所指的面板，保留未提交的反馈并避免页外按键触发彩蛋，无返回值。</summary>
         void Navigate(int next)
         {
+            ShowDisplayPlan(false);
             if(mediaChooser!=null) mediaChooser.Close();
             if(palette!=null && palette.Visibility==Visibility.Visible){OpenPalette(false);}
             int previous=page;
@@ -414,7 +405,7 @@ namespace ClearBar
             {
                 pages[i].Visibility=i==page?Visibility.Visible:Visibility.Collapsed;
             }
-            if(previous!=next){EnterPage(pages[next],next>previous?1:-1);}
+            if(previous!=next){EnterPage(pages[next],next>previous?16:-16);}
             navigate.SetResourceReference(ContentControl.ContentProperty,page==1?"CBHome":"CBConsole");
             ShowPreview();
 #if !MSIX
@@ -430,7 +421,10 @@ namespace ClearBar
         {
             if(normalStyle==2){Engine.DarkTint=value;}
             else{Engine.Tint=value;}
-            gaps.SetColor(Engine.ColorValue(Engine.Material(style)));
+            foreach(var view in screens)
+            {
+                if(view.profile==Engine.Editing){view.gaps.SetColor(Engine.ColorValue(Engine.Material(view.style)));}
+            }
             DelaySave();
             Try(Check);
         }

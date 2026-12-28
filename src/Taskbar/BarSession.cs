@@ -1,0 +1,555 @@
+// 2026/12/28 12:52:10  Xy9peng  按实际任务栏调度原生、分段和实时合成。所有异步续体只持有本屏状态。
+using System;
+using System.Diagnostics;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Threading;
+
+namespace ClearBar
+{
+    internal sealed partial class App
+    {
+        sealed class BarSession
+        {
+            readonly App app;
+            readonly Segments scanner,segments;
+            readonly TaskbarGuard guard;
+            readonly Recovery recovery;
+            readonly TaskbarLayer whole;
+            internal readonly NativeTaskbar native;
+            internal readonly GapMaterial gaps;
+            internal readonly DisplayProfile profile;
+            internal readonly DisplayTarget target;
+            internal int style,route;
+            internal bool overrideActive;
+            internal FullscreenAction fullscreenAction;
+            internal bool Suspended {get{return fullscreenAction!=FullscreenAction.Keep;}}
+            internal string renderer="",title="",detail="";
+            string reportedRenderer;
+            internal bool ok;
+            internal bool Dirty=true;
+            internal bool Retired {get{return retired;}}
+            internal bool Fallback {get{return usingFallback;}}
+            internal bool Pending {get{return native.PollSoon && !usingFallback && !Suspended && Engine.NativePreferred;}}
+            bool retired,scanning,preparing,renderingParked,usingFallback,allXaml;
+            bool refreshLayout=true;
+            int generation;
+            internal int untilCheck=1;
+            bool quitting {get{return app.quitting || retired;}}
+            IntPtr Controller {get{return app.Controller;}}
+
+            /// <summary>将 owner 的共享保护和逐屏 display、settings 绑定，只分配惰性渲染器，不改动桌面。</summary>
+            internal BarSession(App owner,DisplayTarget display,DisplayProfile settings)
+            {
+                app=owner;
+                target=display;
+                profile=settings;
+                style=profile.Normal;
+                var probe=new DisplayProbe(display);
+                scanner=new Segments(probe);
+                segments=app.segments;
+                guard=app.guard;
+                recovery=new Recovery(probe);
+                native=new NativeTaskbar(new NativeTransport(probe));
+                gaps=new GapMaterial(probe,settings);
+                gaps.MediaChanged+=delegate
+                {
+                    if(quitting){return;}
+                    if(app.editing==this && app.mediaChooser!=null){app.ShowMediaSettings();}
+                    untilCheck=1;
+                };
+                whole=new TaskbarLayer(guard,OnFrameLost,probe,settings);
+            }
+
+            /// <summary>按本屏 condition 计算临时效果，返回是否需要重新提交。只更改本屏规则状态。</summary>
+            internal bool Decide(WindowCondition condition)
+            {
+                var decision=WindowDecision.Resolve(condition,profile.Normal,profile.Targets[profile.Normal],
+                    Engine.Fullscreen,overrideActive);
+                bool changed=style!=decision.Style || fullscreenAction!=decision.Action || overrideActive!=decision.Override;
+                if(changed)
+                {
+                    if(style!=decision.Style && Engine.IsMedia(style)){gaps.StopMedia();}
+                    style=decision.Style;
+                    fullscreenAction=decision.Action;
+                    overrideActive=decision.Override;
+                    renderingParked=false;
+                    Invalidate(false);
+                }
+                return changed;
+            }
+
+            /// <summary>废弃该屏尚未提交的布局，retry 为真时重试原生连接和失败媒体。</summary>
+            internal void Invalidate(bool retry)
+            {
+                generation++;
+                Dirty=refreshLayout=true;
+                if(retry)
+                {
+                    native.Retry();
+                    usingFallback=false;
+                    if(gaps.MediaFailed){gaps.StopMedia();}
+                }
+            }
+
+            /// <summary>登记本屏 text、more 和成功状态 passed，刷新总提示及实际渲染路径。</summary>
+            void Set(string text,string more,bool passed)
+            {
+                if(quitting){return;}
+                int next=!passed?(text==Locale.Text("Wait")?4:5):
+                    Suspended?(fullscreenAction==FullscreenAction.Pause?7:8):style==Engine.Split?3:native.Active?1:allXaml?2:6;
+                bool changed=title!=text || detail!=more || ok!=passed || route!=next || renderer!=reportedRenderer;
+                reportedRenderer=renderer;
+                title=text;
+                detail=more;
+                ok=passed;
+                route=next;
+                if(changed){Diagnostics.Record(style,route,native.LastError);}
+                app.pointerTimer.IsEnabled=segments.Applied.Count>0 && guard.Alive;
+                if(changed || app.status.Text==Locale.Text("Loading") || app.status.Text==Locale.Text("Error"))
+                {
+                    app.RenderStatus();
+                }
+            }
+
+            /// <summary>释放本屏的渲染目标并取消异步提交。返回是否已确认恢复，失败可重试。</summary>
+            internal bool Release()
+            {
+                retired=true;
+                generation++;
+                gaps.Dispose();
+                int failed=0;
+                if(target.Bar!=IntPtr.Zero){segments.Update(null,out failed,target.Bar);}
+                bool restored=native.Restore(Controller);
+                restored&=whole.Stop();
+                restored&=recovery.Restore()==0;
+                return restored && failed==0;
+            }
+
+            /// <summary>在本屏隔离渲染异常。operation 失败时恢复该屏并安排重试。</summary>
+            internal void Try(Action operation)
+            {
+                if(quitting){return;}
+                try{operation();}
+                catch(Exception error)
+                {
+                    TaskbarGuard.Log("display render",error);
+                    untilCheck=5;
+                    gaps.Dispose();
+                    int failed;
+                    if(target.Bar!=IntPtr.Zero){segments.Update(null,out failed,target.Bar);}
+                    whole.Stop();
+                    native.Restore(Controller);
+                    recovery.Restore();
+                    Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
+                }
+            }
+
+            /// <summary>暂停时保留本屏播放进度，停止时归还媒体资源。两种状态都先恢复系统任务栏。</summary>
+            void SuspendRendering()
+            {
+                // 还给系统的是真实、可交互的任务栏，不能将旧时钟或电量留成冻结的图像。
+                bool park=fullscreenAction==FullscreenAction.Pause;
+                if(!renderingParked)
+                {
+                    int failed;
+                    bool restored=native.Restore(Controller);
+                    segments.Update(null,out failed,target.Bar);
+                    restored&=whole.Stop(park);
+                    restored&=recovery.Restore()==0;
+                    if(park) gaps.Park(); else gaps.Dispose();
+                    if(!restored || failed!=0)
+                    {
+                        untilCheck=1;
+                        Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
+                        return;
+                    }
+                    renderingParked=true;
+                }
+                untilCheck=20;
+                renderer=Locale.Text("System");
+                Set(Locale.Text(park?"PauseDraw":"StopDraw"),Locale.Text("FullWindow"),true);
+            }
+            /// <summary>前景帧中断时撤销材质，并通知用户系统外观已接管。无参数和返回值。</summary>
+            void OnFrameLost()
+            {
+                gaps.Dispose();
+                untilCheck=5;
+                Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
+            }
+
+            /// <summary>后台读取按钮位置，回到界面线程复核模式后更新分段，丢弃切换前的结果。无参数和返回值。</summary>
+            async void CheckSegments()
+            {
+                if(scanning)
+                {
+                    return;
+                }
+                scanning=true;
+                int version=generation;
+                try
+                {
+                    bool refresh=refreshLayout;
+                    refreshLayout=false;
+                    // 先移除自有材质，让 Windows 在读取布局期间按真实背景刷新自身的磨砂采样。
+                    // 延后到裁剪时才隐藏会使静止桌面缓存上一种模式的颜色。
+                    gaps.Hide();
+                    var layouts=await Task.Run(()=>scanner.Scan(refresh));
+                    if(quitting || generation!=version)
+                    {
+                        return;
+                    }
+                    int failed;
+                    int count=segments.Update(layouts,out failed,target.Bar);
+                    bool foregroundRestored=whole.Stop(true);
+                    if(!foregroundRestored) failed++;
+                    // 其他屏幕仍可继续跟踪分段区域。
+                    if(failed!=0)
+                    {
+                        Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
+                    }
+                    else if(count==0)
+                    {
+                        Set(Locale.Text("Wait"),Locale.Text("NoSpace"),false);
+                    }
+                    else
+                    {
+                        bool all=count==layouts.Count;
+                        Set(all?Locale.Text("Split"):Locale.Text("Partial"),count+" / "+layouts.Count+" "+Locale.Text("SplitInfo"),all);
+                    }
+                }
+                catch(Exception ex)
+                {
+                    Trace.WriteLine(ex.Message);
+                    if(!quitting && generation==version)
+                    {
+                        gaps.Dispose();
+                        whole.Stop();
+                        int failed;
+                        segments.Update(null,out failed,target.Bar);
+                        Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
+                    }
+                }
+                finally
+                {
+                    scanning=false;
+                    if(!quitting && (version!=generation || Dirty))
+                    {
+                        Try(Check);
+                    }
+                }
+            }
+
+            bool splitPrepared;
+
+            /// <summary>撤回本屏失效的分段布局与透明背景，显示 reason 指定的提示。</summary>
+            void RestoreSplit(string reason)
+            {
+                untilCheck=1;
+                int failed;
+                segments.Update(null,out failed,target.Bar);
+                bool restored=whole.Stop();
+                restored&=native.Restore(Controller);
+                restored&=recovery.Restore()==0;
+                gaps.Dispose();
+                if(failed!=0 || !restored)
+                    Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
+                else
+                    Set(Locale.Text("Wait"),Locale.Text(reason),false);
+            }
+
+            /// <summary>核对 total 个目标的磨砂分段，nativeSplit 指示原生路径。布局不完整时恢复或报告并返回真。</summary>
+            bool IncompleteSplit(int total,bool nativeSplit=false)
+            {
+                if(style!=Engine.Split || !profile.SplitGlass) return false;
+                total=Math.Max(total,gaps.SplitTotal);
+                int count=gaps.SplitApplied;
+                if(nativeSplit && count>0)
+                {
+                    if(!native.Restore(Controller,gaps.HasSplit))
+                    {
+                        untilCheck=1;
+                        Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
+                        return true;
+                    }
+                    count=Math.Min(count,native.Count);
+                }
+                if(count==0){RestoreSplit("NoSpace");return true;}
+                if(count==total) return false;
+                untilCheck=1;
+                Set(Locale.Text("Partial"),count+" / "+total+" "+Locale.Text("SplitInfo"),false);
+                return true;
+            }
+
+            /// <summary>后台读取分段边界后再交给当前渲染器。无参数和返回值，切换期间丢弃过期结果。</summary>
+            async void CheckGlassSplit()
+            {
+                if(scanning){return;}
+                scanning=true;
+                int version=generation;
+                try
+                {
+                    bool refresh=refreshLayout;
+                    refreshLayout=false;
+                    var layouts=await Task.Run(()=>scanner.Scan(refresh));
+                    if(quitting || version!=generation){return;}
+                    if(!System.Linq.Enumerable.Any(layouts.Values,layout=>layout!=null))
+                    {
+                        RestoreSplit(layouts.Count==0?"NoBar":"NoSpace");
+                        return;
+                    }
+                    gaps.SplitAreas=layouts;
+                    splitPrepared=true;
+                    Check();
+                }
+                catch(Exception error)
+                {
+                    TaskbarGuard.Log("split material",error);
+                    if(!quitting && version==generation) Try(delegate{RestoreSplit("Blur");});
+                }
+                finally
+                {
+                    scanning=false;
+                    splitPrepared=false;
+                    if(!quitting && (version!=generation || Dirty)){Try(Check);}
+                }
+            }
+
+            /// <summary>为 total 个任务栏异步准备新前景。等待期间仍显示原有分段，只在本次选择仍有效时提交。无返回值。</summary>
+            async void CheckWhole(int total)
+            {
+                preparing=true;
+                int version=generation;
+                int failed;
+                try
+                {
+                    var frames=whole.Prepare(segments.Applied);
+                    if(frames!=null)
+                    {
+                        // 让合成器与取帧并行准备目标色。系统暂时不响应时保留可操作的面板。
+                        gaps.Prepare(style);
+                        var completed=await Task.WhenAny(frames,Task.Delay(1400));
+                        if(quitting || generation!=version)
+                        {
+                            return;
+                        }
+                        if(completed!=frames || Array.IndexOf(await frames,false)>=0)
+                        {
+                            throw new InvalidOperationException("未能及时取得任务栏前景，正在还原并等待重试。");
+                        }
+                    }
+                    bool applied=whole.Apply(gaps,style);
+                    // 图标保持原有位置，整条显示完成后才撤销旧分段。失败也不遗留裁剪。
+                    segments.Update(null,out failed,target.Bar);
+                    if(!applied || failed!=0)
+                    {
+                        bool restored=whole.Stop();
+                        gaps.Dispose();
+                        untilCheck=5;
+                        Set(Locale.Text("Retry"),failed!=0 || !restored?Locale.Text("Restore"):Locale.Text("NoBar"),false);
+                        return;
+                    }
+                    if(IncompleteSplit(total)) return;
+                    if(Engine.IsMedia(style) && (profile.MediaFile(style).Length==0 || gaps.MediaFailed))
+                    {
+                        Set(Locale.Text(Engine.Modes[style]),Locale.Text(gaps.MediaFailed?"MediaError":style==Engine.Picture?"MissingImage":"Missing"),false);
+                        return;
+                    }
+                    Set(Locale.Text(Engine.Modes[style]),total+" / "+total+" "+
+                        (usingFallback?Locale.Text("NativeFallback")+" 0x"+native.LastError.ToString("X8"):Locale.Text("FullInfo")),true);
+                }
+                catch(Exception ex)
+                {
+                    if(!quitting && version==generation)
+                    {
+                        segments.Update(null,out failed,target.Bar);
+                        bool restored=whole.Stop();
+                        gaps.Dispose();
+                        untilCheck=5;
+                        TaskbarGuard.Log("taskbar",ex);
+                        Set(Locale.Text("Retry"),failed==0 && restored?Locale.Text("NoBar"):Locale.Text("Restore"),false);
+                    }
+                }
+                finally
+                {
+                    preparing=false;
+                    if(!quitting && (version!=generation || Dirty))
+                    {
+                        // 等待期间的连续选择只执行最后一次。
+                        Try(Check);
+                    }
+                }
+            }
+
+            /// <summary>检查本屏端点及实际提交结果，返回是否已处理。恢复成功后才允许切到合成路径。</summary>
+            bool CheckNative()
+            {
+                bool glassSplit=style==Engine.Split && profile.SplitGlass;
+                bool media=Engine.IsMedia(style);
+                bool textOnly=style==Engine.Split && !glassSplit && profile.LetterMode!=0 && !SystemParameters.HighContrast;
+                bool custom=glassSplit || media || (style==2 && profile.DarkTint!=Engine.DefaultDark) ||
+                    (style==1 && !profile.AutoAcrylic && profile.Tint!=Engine.DefaultTint);
+                bool wanted=NativeTransport.Included && Engine.NativePreferred && (NativeTaskbar.Supports(style) || glassSplit || media || textOnly);
+                if(!wanted || (usingFallback && native.LateReady())) usingFallback=false;
+                if(!wanted || usingFallback)
+                {
+                    if(native.Restore(Controller))
+                    {
+                        renderer=Locale.Text(style==Engine.Split?"Split":"Composite");
+                        return false;
+                    }
+                    renderer=Locale.Text("Retry");
+                    Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
+                    return true;
+                }
+                // 系统分段保留背景与输入区域，只在已有分段流程内叠加文字样式。
+                if(textOnly)
+                {
+                    var ink=native.Apply(Controller,Engine.Split,0,null,profile);
+                    renderer=ink==NativeResult.Active?"XAML":Locale.Text("Split");
+                    usingFallback=ink==NativeResult.Fallback;
+                    return ink==NativeResult.Restoring;
+                }
+                if(whole.Areas.Count!=0 || !custom)
+                {
+                    // 从合成切回原生时，沿用同一媒体的解码器和时间轴。
+                    if(media) gaps.Park(); else gaps.Hide();
+                }
+                int failed;
+                segments.Update(null,out failed,target.Bar);
+                if(!whole.Stop() || failed!=0 || recovery.Restore()!=0 || !guard.EnsureMonitor())
+                {
+                    native.Restore(Controller);
+                    renderer=Locale.Text("Retry");
+                    Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
+                    return true;
+                }
+                var result=native.Apply(Controller,custom?0:style,profile.BarTransparency,
+                    glassSplit?gaps.SplitAreas:null,profile);
+                if(result==NativeResult.Active)
+                {
+                    if(custom && !gaps.BehindNative(style))
+                    {
+                        native.Restore(Controller);
+                        gaps.Dispose();
+                        Set(Locale.Text("Retry"),Locale.Text("Blur"),false);
+                        return true;
+                    }
+                    renderer="XAML";
+                    if(glassSplit && IncompleteSplit(native.Count,true)) return true;
+                    if(media && (profile.MediaFile(style).Length==0 || gaps.MediaFailed))
+                    {
+                        Set(Locale.Text(Engine.Modes[style]),Locale.Text(gaps.MediaFailed?"MediaError":style==Engine.Picture?"MissingImage":"Missing"),false);
+                        return true;
+                    }
+                    Set(Locale.Text(Engine.Modes[style]),native.Count+" / "+native.Count+" "+Locale.Text("NativeActive"),true);
+                    return true;
+                }
+                if(result==NativeResult.Fallback)
+                {
+                    renderer=Locale.Text("Composite");
+                    usingFallback=true;
+                    return false;
+                }
+                if(result==NativeResult.Waiting && native.PollSoon) app.desktopWait.Start();
+                renderer=Locale.Text(result==NativeResult.Waiting?"NativePending":"Retry");
+                Set(Locale.Text("Wait"),Locale.Text(result==NativeResult.Waiting?"NativePending":"Restore"),false);
+                return true;
+            }
+
+            /// <summary>提交本屏最新规则。桌面变更期间等待重新配对，避免旧回调向已移动的任务栏发令。</summary>
+            internal void Check()
+            {
+                if(quitting || app.topologyDirty){return;}
+                if(preparing || (scanning && !splitPrepared)){Dirty=true;return;}
+                Dirty=false;
+                untilCheck=1;
+                if(target.Bar==IntPtr.Zero)
+                {
+                    renderer=Locale.Text("System");
+                    Set(Locale.Text("Wait"),Locale.Text("NoBar"),false);
+                    return;
+                }
+                if(Suspended)
+                {
+                    SuspendRendering();
+                    return;
+                }
+                // 两端磨砂只改变澄栏自有材质的区域。标准分段仍走原有系统背景流程。
+                if(style==Engine.Split && profile.SplitGlass && !splitPrepared)
+                {
+                    CheckGlassSplit();
+                    return;
+                }
+                if(CheckNative()) return;
+                if(style==Engine.Split && !profile.SplitGlass)
+                {
+                    if(recovery.Restore()!=0)
+                    {
+                        Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
+                        return;
+                    }
+                    // 首次以分段启动时也必须先有退出保护。保护丢失时先恢复区域，再重新接管。
+                    if(!guard.Alive)
+                    {
+                        int pending;
+                        segments.Update(null,out pending,target.Bar);
+                        if(!whole.Stop() || pending!=0 || !guard.EnsureMonitor())
+                        {
+                            gaps.Dispose();
+                            Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
+                            return;
+                        }
+                    }
+                    CheckSegments();
+                    return;
+                }
+                int total,xaml;
+                int applied=recovery.Apply(style,out total,out xaml,profile);
+                allXaml=total>0 && xaml==total;
+                int failed;
+                if(!allXaml || !segments.Applied.ContainsKey(target.Bar))
+                {
+                    // 只在初次读取旧记录或切回传统任务栏时先恢复区域。
+                    segments.Update(null,out failed,target.Bar);
+                    if(failed!=0)
+                    {
+                        Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
+                        return;
+                    }
+                }
+                if(allXaml)
+                {
+                    CheckWhole(total);
+                    return;
+                }
+                gaps.Dispose();
+                if(!whole.Stop())
+                {
+                    Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
+                    return;
+                }
+                untilCheck=total==0?3:20;
+                if(style==Engine.Split)
+                {
+                    // 传统任务栏的整条颜色回读不能证明已绘出两端分段。
+                    untilCheck=3;
+                    if(recovery.Restore()!=0) Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
+                    else Set(Locale.Text("Wait"),Locale.Text(total==0?"NoBar":"Blur"),false);
+                }
+                else if(total==0 || Engine.IsMedia(style))
+                {
+                    Set(Locale.Text("Wait"),Locale.Text("NoBar"),false);
+                }
+                else if(applied==0)
+                {
+                    Set(Locale.Text("Wait"),Locale.Text("NoBar"),false);
+                }
+                else
+                {
+                    Set(applied==total?Locale.Text(Engine.Modes[style]):Locale.Text("Partial"),applied+" / "+total+" "+Locale.Text("Readback"),applied==total);
+                }
+            }
+        }
+    }
+}

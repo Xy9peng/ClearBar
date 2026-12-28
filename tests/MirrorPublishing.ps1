@@ -1,4 +1,5 @@
 #requires -Version 7.5
+# 2026/12/28 14:52:45  Xy9peng  在内存中复现入口缺失、过期、源站已更新及子文件不可访问。
 # 2026/12/28 10:46:51  Xy9peng  模拟两把独立签名私钥交替发布与双向验签。
 # 完全离线。两个临时身份共享内存中的对象桶。不读取发行配置、Windows 证书库或设备凭据。
 $ErrorActionPreference='Stop'
@@ -117,6 +118,7 @@ try {
         if($Url -cne "https://raw.githubusercontent.com/$repo/$($sampleNote.Revision)/NOTICE.txt"){throw 'Unexpected file URL.'}
         return ,$encoding.GetBytes($sampleNote.Message)
     }
+    Test-MirrorRefusal {Assert-ClearBarMirrorReady $firstDevice $spec} 'current missing, latest missing, releases missing'
     Test-ClearBarCloudProbe $firstDevice
     Confirm-MirrorTest ($cloud.Files.Count -eq 0) 'anonymous overwrite and cleanup'
     $cloud.IgnoreForbid=$true
@@ -196,6 +198,7 @@ try {
     Test-MirrorRefusal {Assert-ClearBarAdvance $oldPlan $data} 'Preserve the existing history'
     $cloud.Files[$current][22]=$cloud.Files[$current][22] -bxor 1
     Test-MirrorRefusal {Read-ClearBarCloudFeed $firstDevice $spec $current current} 'failed verification'
+    $cloud.Files[$current][22]=$cloud.Files[$current][22] -bxor 1
     $sampleNote.Message=''
     Test-MirrorRefusal {& $noticePlan} 'Explicit withdrawal'
     $withdrawal=New-ClearBarMirrorPlan $spec Notice 14 '' $true $true
@@ -227,6 +230,32 @@ try {
     $record=Read-ClearBarCloudFeed $secondDevice $spec $latest latest
     $index=Read-ClearBarCloudFeed $secondDevice $spec 'v1/desktop/releases.json' releases
     Confirm-MirrorTest ($record.serial -eq $renewed -and $index.serial -eq $renewed) 'A renews B release and B verifies both pointers'
+    # 读操作既要发现未同步的官方内容，也要发现仅入口可读的情况。确认不会额外写对象。
+    $sampleNote.Message='Original'
+    $writes=$cloud.Uploads.Count
+    Assert-ClearBarMirrorReady $firstDevice $spec
+    Assert-ClearBarMirrorReady $secondDevice $storeTarget
+    $sampleNote.Message='New notice'
+    Test-MirrorRefusal {Assert-ClearBarMirrorReady $firstDevice $spec} 'Notice differs from GitHub'
+    $sampleNote.Message='Original'
+    $releaseEntry.body='Changed summary'
+    Test-MirrorRefusal {Assert-ClearBarMirrorReady $secondDevice $spec} 'Release notes differ'
+    $releaseEntry.body='Summary'
+    $historyKey="v1/notices/$($data.serial)/$($data.commit)/page-1.json"
+    $null=$cloud.Public.Remove($historyKey)
+    Test-MirrorRefusal {Assert-ClearBarMirrorReady $firstDevice $spec} 'read-back failed (HTTP 403)'
+    $null=$cloud.Public.Add($historyKey)
+    $null=$cloud.Public.Remove($packageKey)
+    Test-MirrorRefusal {Assert-ClearBarMirrorReady $secondDevice $spec} 'Installer unavailable or invalid (HTTP 403)'
+    $null=$cloud.Public.Add($packageKey)
+    $saved=$cloud.Files[$latest]
+    $expired=$record.Clone()
+    $expired.serial=$serial-120
+    $expired.expires=$serial-60
+    $cloud.Files[$latest]=New-ClearBarEnvelope $encoding.GetBytes((ConvertTo-Json $expired -Compress -Depth 10)) $testKey
+    Test-MirrorRefusal {Assert-ClearBarMirrorReady $firstDevice $spec} 'latest expired'
+    $cloud.Files[$latest]=$saved
+    Confirm-MirrorTest ($writes -eq $cloud.Uploads.Count) 'readiness checks leave published objects unchanged'
     $dry.Serial=$record.serial+1
     $record.releases[0].sha256='0'*64
     Test-MirrorRefusal {Assert-ClearBarAdvance $dry $record} 'changed installer'

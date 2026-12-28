@@ -1,3 +1,4 @@
+// 2026/12/28 12:52:10  Xy9peng  按屏管理合成目标和媒体租用，切换屏幕编辑目标不重新打开文件。
 // 2026/12/24 14:09:53  Xy9peng  按系统图标、透明媒体、可选磨砂的顺序排列自有图层。
 // 2026/12/24 10:08:00  Xy9peng  保留自绘窗口的两端磨砂、中央透明，原生透明模式下复用相同材质。
 // 2026/12/23 17:57:18  Xy9peng  动画沿用深色背景的窗口定位和原生前景检查，退出及时释放解码器。
@@ -178,8 +179,21 @@ namespace ClearBar
         }
 
         readonly Dictionary<IntPtr,Surface> surfaces=new Dictionary<IntPtr,Surface>();
-        readonly Probe probe=new Probe();
-        DispatcherQueueController controller;
+        readonly Probe probe;
+        readonly DisplayProfile profile;
+        readonly IntPtr barHandle;
+
+        /// <summary>为 windows 和 settings 保存本屏渲染范围，未使用前不创建合成器。</summary>
+        internal GapMaterial(DisplayProbe windows=null,DisplayProfile settings=null)
+        {
+            probe=windows??new Probe();
+            barHandle=windows==null?IntPtr.Zero:windows.Target.Bar;
+            profile=settings??Engine.Editing;
+        }
+
+        /// <summary>通知订阅者当前媒体已变化，不影响其他播放器。</summary>
+        void Notify(){MediaChanged();}
+        static DispatcherQueueController controller;
         Compositor compositor;
         CompositionColorBrush color;
         Motion motion;
@@ -198,7 +212,7 @@ namespace ClearBar
         {
             if(motion!=null)
             {
-                motion.Dispose();
+                motion.ReleaseTarget(barHandle,Notify);
                 motion=null;
                 MediaChanged();
             }
@@ -246,7 +260,7 @@ namespace ClearBar
         {
             if(current==0 && (style==1 || style==2))
             {
-                SetColor(Engine.ColorValue(style));
+                SetColor(profile.ColorValue(style));
                 foreach(var surface in surfaces.Values)
                 {
                     surface.SetMode(compositor,style);
@@ -258,7 +272,7 @@ namespace ClearBar
         /// <summary>隐藏此前材质，解除实时模糊并保留空闲窗口供下次使用。无参数及返回值。</summary>
         internal void Park()
         {
-            if(motion!=null && !motion.Suspend(true)) StopMedia();
+            if(motion!=null && !motion.SuspendTarget(barHandle,true)) StopMedia();
             HideSurfaces();
         }
 
@@ -341,7 +355,7 @@ namespace ClearBar
             SplitApplied=0;
             bool picture=style==Engine.Picture;
             bool hasMedia=Engine.IsMedia(style);
-            style=split?1:Engine.Material(style);
+            style=split?1:profile.Material(style);
             if(!warm && style==0 && !hasMedia)
             {
                 Hide();
@@ -364,9 +378,9 @@ namespace ClearBar
             {
                 if(hasMedia)
                 {
-                    if(motion==null){motion=new Motion(MediaChanged,picture);}
-                    else if(!motion.Suspend(false)){return false;}
-                    motion.Prune(layouts);
+                    if(motion!=null && !motion.Matches(profile,picture)){StopMedia();}
+                    if(motion==null){motion=Motion.Acquire(barHandle,profile,picture,Notify);}
+                    else if(!motion.SuspendTarget(barHandle,false)){return false;}
                 }
                 else{StopMedia();}
                 if((style!=0 || warm) && compositor==null){Initialize();}
@@ -375,7 +389,7 @@ namespace ClearBar
                 {
                     foreach(var layer in surfaces.Values){layer.SetMode(compositor,0);}
                 }
-                if(style!=0){SetColor(Engine.ColorValue(style));}
+                if(style!=0){SetColor(profile.ColorValue(style));}
                 foreach(IntPtr bar in new List<IntPtr>(surfaces.Keys))
                 {
                     if(!layouts.ContainsKey(bar) || layouts[bar]==null)
@@ -469,8 +483,7 @@ namespace ClearBar
         {
             if(motion!=null)
             {
-                if(motion.Suspend(true)) motion.DetachTargets();
-                else StopMedia();
+                if(!motion.SuspendTarget(barHandle,true)){StopMedia();}
             }
             ReleaseSurfaces();
         }

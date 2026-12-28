@@ -1,3 +1,5 @@
+// 2026/12/28 13:50:42  Xy9peng  复用背板与卡片折射结果，切页和按压动画跟随面板所在屏幕的刷新率。
+// 2026/12/28 12:52:10  Xy9peng  切换编辑屏幕时只回填颜色与媒体基底。
 // 2026/12/25 12:04:31  Xy9peng  玻璃切换只改变材质与反光，不改变卡片和控件几何尺寸。
 // 2026/12/24 14:09:53  Xy9peng  面板玻璃高光、六种模式交互、取色器和无障碍动画。
 using System;
@@ -136,7 +138,7 @@ namespace ClearBar
             darkPicker=normalStyle==2;
             ((TextBlock)((Grid)Content).FindName("PickerTitle")).Text=Locale.Text(darkPicker?"DarkColor":"Color");
             SelectColor(darkPicker?Engine.DarkTint:Engine.Tint,true);
-            EnterPage(palette,1);
+            EnterPage(palette,16);
             hex.Focus();
         }
 
@@ -221,7 +223,10 @@ namespace ClearBar
         // 2026/12/24 14:59:15  Xy9peng  以应用内部的渐变曲面作为玻璃背板，卡片按圆角法线折射。
         Grid liquidScene;
         Border[] lenses;
-        bool liquidPending;
+        bool liquidPending,liquidDirty;
+        int[] scenePixels;
+        int sceneWidth,sceneHeight;
+        Int32Rect[] lensBounds;
         readonly RadialGradientBrush glint=new RadialGradientBrush(Colors.White,Color.FromArgb(45,255,255,255))
         {
             Center=new Point(.18,.04),GradientOrigin=new Point(.18,.04),RadiusX=.86,RadiusY=.55
@@ -231,8 +236,14 @@ namespace ClearBar
         void ApplyLiquid(Grid panel,bool enabled)
         {
             if(liquidScene==null){return;}
+            // 背板的透明度只影响场景本身，内部光源在独立的不透明子树中采样。
             liquidScene.Opacity=.91-Engine.PanelTransparency*.004;
             if(enabled==(liquidScene.Visibility==Visibility.Visible)){return;}
+            if(!enabled)
+            {
+                scenePixels=null;
+                Array.Clear(lensBounds,0,lensBounds.Length);
+            }
             Tag=enabled?"liquid":null;
             liquidScene.Visibility=enabled?Visibility.Visible:Visibility.Collapsed;
             ((Border)panel.FindName("Veil")).Opacity=enabled?.14:1;
@@ -257,55 +268,102 @@ namespace ClearBar
         /// <summary>仅在界面可见且布局改变时合并重绘请求。隐藏到托盘后停止，不读取桌面。</summary>
         void QueueRefraction()
         {
-            if(liquidPending || !liquidScene.IsVisible){return;}
+            if(!liquidScene.IsVisible){return;}
+            if(liquidPending){liquidDirty=true;return;}
             liquidPending=true;
-            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,new Action(delegate
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,new Action(async delegate
             {
-                liquidPending=false;
-                if(!liquidScene.IsVisible){return;}
-                int w=(int)Math.Ceiling(liquidScene.ActualWidth),h=(int)Math.Ceiling(liquidScene.ActualHeight);
-                if(w<1 || h<1 || w>520 || h>900){return;}
+                liquidDirty=false;
                 try
                 {
-                    // 使用内部光源的位图快照。面板、文字、用户媒体与桌面均不在取样树内。
-                    var map=new System.Windows.Media.Imaging.RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);
-                    var source=new DrawingVisual();
-                    using(var dc=source.RenderOpen())
+                    if(!liquidScene.IsVisible){return;}
+                    int w=(int)Math.Ceiling(liquidScene.ActualWidth),h=(int)Math.Ceiling(liquidScene.ActualHeight);
+                    if(w<1 || h<1 || w>520 || h>900){return;}
+                    // 只缓存一张静态色带，不包含文字、桌面或用户媒体。切换页面不重复模糊整张背板。
+                    if(scenePixels==null || sceneWidth!=w || sceneHeight!=h)
                     {
-                        dc.DrawRectangle(new VisualBrush(liquidScene),null,new Rect(-1,-1,w+2,h+2));
+                        var map=new System.Windows.Media.Imaging.RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);
+                        var source=new DrawingVisual();
+                        using(var dc=source.RenderOpen())
+                        {
+                            dc.DrawRectangle(new VisualBrush(liquidScene.Children[0]),null,new Rect(-1,-1,w+2,h+2));
+                        }
+                        source.Effect=new System.Windows.Media.Effects.BlurEffect{Radius=14};
+                        map.Render(source);
+                        var pixels=new int[w*h];
+                        map.CopyPixels(pixels,w*4,0);
+                        scenePixels=pixels;
+                        sceneWidth=w;
+                        sceneHeight=h;
+                        Array.Clear(lensBounds,0,lensBounds.Length);
                     }
-                    // 软化内部色带，外部曲线保持锐利，文字和控件不参加模糊。
-                    source.Effect=new System.Windows.Media.Effects.BlurEffect{Radius=14};
-                    map.Render(source);
-                    int[] pixels=new int[w*h];
-                    map.CopyPixels(pixels,w*4,0);
-                    foreach(Border plate in lenses)
+                    // 每个卡片只持有当前画刷。位置或尺寸变化时只重算这一张，不按模式累计缓存。
+                    var changes=new Int32Rect[lenses.Length];
+                    bool changed=false;
+                    for(int i=0;i<lenses.Length;i++)
                     {
+                        var plate=lenses[i];
                         if(!plate.IsVisible){continue;}
-                        Point origin=plate.TranslatePoint(new Point(),liquidScene);
-                        plate.Background=Refract(pixels,w,h,(int)Math.Round(origin.Y),
-                            (int)Math.Round(plate.ActualWidth),(int)Math.Round(plate.ActualHeight));
+                        int top=(int)Math.Round(plate.TranslatePoint(new Point(),liquidScene).Y);
+                        var bounds=new Int32Rect(0,top,(int)Math.Round(plate.ActualWidth),(int)Math.Round(plate.ActualHeight));
+                        if(bounds==lensBounds[i]){continue;}
+                        changes[i]=bounds;
+                        changed=true;
+                    }
+                    if(!changed){return;}
+                    // 仅传递像素与几何快照。工作线程冻结结果后由界面线程接收，最多同时计算一批。
+                    var texture=scenePixels;
+                    var brushes=new Brush[changes.Length];
+                    await System.Threading.Tasks.Task.Run(delegate
+                    {
+                        for(int i=0;i<changes.Length;i++)
+                        {
+                            var rect=changes[i];
+                            if(!rect.IsEmpty){brushes[i]=Refract(texture,w,h,rect.Y,rect.Width,rect.Height);}
+                        }
+                    });
+                    if(liquidDirty || texture!=scenePixels || !liquidScene.IsVisible){return;}
+                    for(int i=0;i<changes.Length;i++)
+                    {
+                        if(brushes[i]==null){continue;}
+                        lenses[i].Background=brushes[i];
+                        lensBounds[i]=changes[i];
                     }
                 }
                 catch(Exception error){TaskbarGuard.Log("panel glass",error);}
+                finally
+                {
+                    liquidPending=false;
+                    if(liquidDirty && !Dispatcher.HasShutdownStarted){QueueRefraction();}
+                }
             }));
         }
 
         /// <summary>对宽 w 高 h 的背板 pixels 采样。卡片自 top 起，大小为 width、height。返回冻结画刷，不修改输入。</summary>
         static Brush Refract(int[] pixels,int w,int h,int top,int width,int height)
         {
-            if(width<48 || height<48){return Brushes.White;}
+            if(width<48 || height<28){return Brushes.White;}
+            double radius=Math.Min(24,Math.Floor((height-1)/2.0));
             int[] output=new int[width*height];
             int left=(w-width)/2;
             for(int y=0;y<height;y++)
             {
                 for(int x=0;x<width;x++)
                 {
+                    // 平坦区域的折射位移为零，直接混合底色，跳过边缘向量和多次开方。
+                    if(y>=radius && y<height-radius && x>=radius && x<width-radius)
+                    {
+                        int flat=pixels[Math.Max(0,Math.Min(h-1,top+y))*w+Math.Max(0,Math.Min(w-1,left+x))];
+                        double factor=.18*255/Math.Max(1,(int)((uint)flat>>24));
+                        output[y*width+x]=(212<<24)|((int)(((flat>>16)&255)*factor+209.1)<<16)|
+                            ((int)(((flat>>8)&255)*factor+209.1)<<8)|(int)((flat&255)*factor+209.1);
+                        continue;
+                    }
                     // 圆角矩形的边界法线。内部为均匀透射区，仅弯曲的窄边缘移动采样位置。
-                    double nx=x<24?x-24:x>=width-24?x-width+25:0;
-                    double ny=y<24?y-24:y>=height-24?y-height+25:0;
+                    double nx=x<radius?x-radius:x>=width-radius?x-width+radius+1:0;
+                    double ny=y<radius?y-radius:y>=height-radius?y-height+radius+1:0;
                     double length=Math.Sqrt(nx*nx+ny*ny);
-                    double depth=Math.Max(0,24-length);
+                    double depth=Math.Max(0,radius-length);
                     double bend=Math.Max(0,1-depth/13);
                     double shift=bend*bend*18/Math.Max(1,length);
                     int sx=Math.Max(0,Math.Min(w-1,left+x-(int)Math.Round(nx*shift)));
@@ -349,7 +407,7 @@ namespace ClearBar
             letters.SelectedIndex=Engine.LetterMode;
             letters.SelectionChanged+=delegate
             {
-                if(letters.SelectedIndex<0){return;}
+                if(syncDisplay || letters.SelectedIndex<0){return;}
                 Engine.LetterMode=letters.SelectedIndex;
                 DelaySave();
                 Try(Check);
@@ -357,8 +415,9 @@ namespace ClearBar
             var clear=(CheckBox)panel.FindName("GlassMode");
             clear.IsChecked=Engine.ClearGlass;
             liquidScene=(Grid)panel.FindName("LiquidScene");
-            string[] names={"ModeCard","StyleCard","HomeNews","ConsoleCard","AboutPage","FeedbackPage","LogPage","NewsPage","NoticesPage"};
+            string[] names={"DisplayRow","ModeCard","StyleCard","HomeNews","ConsoleCard","AboutPage","FeedbackPage","LogPage","NewsPage","NoticesPage"};
             lenses=new Border[names.Length];
+            lensBounds=new Int32Rect[names.Length];
             for(int i=0;i<names.Length;i++)
             {
                 var plate=(Border)panel.FindName(names[i]);
@@ -392,22 +451,39 @@ namespace ClearBar
                 control.RenderTransform=zoom;
                 var pop=new DoubleAnimation(.94,1,TimeSpan.FromMilliseconds(205))
                     {EasingFunction=new BackEase{Amplitude=.65,EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop};
+                Timeline.SetDesiredFrameRate(pop,AnimationRate());
                 zoom.BeginAnimation(ScaleTransform.ScaleXProperty,pop);
                 zoom.BeginAnimation(ScaleTransform.ScaleYProperty,pop);
             }),true);
         }
 
-        /// <summary>对 element 播放 direction 所指的短距离滑入与渐显。关闭系统动画时立即展示。</summary>
-        static void EnterPage(FrameworkElement element,int direction)
+        /// <summary>按面板所在显示器返回动画目标频率，窗口未创建时用 60。只在交互开始时查询位置。</summary>
+        int AnimationRate()
+        {
+            IntPtr monitor=DisplayTarget.MonitorFromWindow(Controller,2);
+            foreach(var screen in screens)
+            {
+                if(screen.target.Monitor==monitor && screen.target.Refresh>0){return Math.Min(120,screen.target.Refresh);}
+            }
+            return 60;
+        }
+
+        /// <summary>由相对位移 x、y 滑入 element。使用合成动画，不修改布局或启动常驻计时器。</summary>
+        void EnterPage(FrameworkElement element,double x,double y=0)
         {
             if(!SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast){return;}
+            int rate=AnimationRate();
             var move=new TranslateTransform();
             element.RenderTransform=move;
-            var enter=new DoubleAnimation(direction*18,0,TimeSpan.FromMilliseconds(196))
-                {EasingFunction=new CubicEase{EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop};
-            move.BeginAnimation(TranslateTransform.XProperty,enter);
-            element.BeginAnimation(OpacityProperty,new DoubleAnimation(.35,1,TimeSpan.FromMilliseconds(155))
-                {FillBehavior=FillBehavior.Stop});
+            var ease=new QuadraticEase{EasingMode=EasingMode.EaseOut};
+            var shift=new DoubleAnimation(x!=0?x:y,0,TimeSpan.FromMilliseconds(184))
+                {EasingFunction=ease,FillBehavior=FillBehavior.Stop};
+            var fade=new DoubleAnimation(.70,1,TimeSpan.FromMilliseconds(140))
+                {EasingFunction=ease,FillBehavior=FillBehavior.Stop};
+            Timeline.SetDesiredFrameRate(shift,rate);
+            Timeline.SetDesiredFrameRate(fade,rate);
+            move.BeginAnimation(x!=0?TranslateTransform.XProperty:TranslateTransform.YProperty,shift);
+            element.BeginAnimation(OpacityProperty,fade);
         }
     }
 }

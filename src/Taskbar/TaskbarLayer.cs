@@ -1,3 +1,4 @@
+// 2026/12/28 12:52:10  Xy9peng  合成前景、文字和恢复操作仅针对本屏。
 // 2026/12/24 14:09:53  Xy9peng  按系统时钟控件的实际范围处理子像素边缘，保留彩色图标和文字的连续覆盖率。
 // 2026/12/23 18:13:23  Xy9peng  空闲时合并图标刷新，鼠标靠近后保持原交互帧率。
 // 2026/12/23 16:19:17  Xy9peng  前景刷新失败时停帧并还原，交给现有检查逻辑重试。
@@ -15,7 +16,9 @@ namespace ClearBar
 {
     internal sealed class TaskbarLayer
     {
-        readonly Probe probe=new Probe();
+        readonly Probe probe;
+        readonly DisplayProfile profile;
+        readonly IntPtr scope;
         readonly TaskbarGuard guard;
         readonly Dictionary<IntPtr,BarImage> bars=new Dictionary<IntPtr,BarImage>();
         readonly Dictionary<IntPtr,Segments.Layout> areas=new Dictionary<IntPtr,Segments.Layout>();
@@ -34,9 +37,12 @@ namespace ClearBar
         static extern IntPtr GetForegroundWindow();
 
         /// <summary>使用 protection 共享退出保护。failed 在前景失效且恢复后通知面板。仅创建计时器，构造时不更改桌面。</summary>
-        internal TaskbarLayer(TaskbarGuard protection,Action failed)
+        internal TaskbarLayer(TaskbarGuard protection,Action failed,DisplayProbe windows,DisplayProfile settings)
         {
             guard=protection;
+            probe=windows;
+            scope=windows.Target.Bar;
+            profile=settings;
             interrupted=failed;
             refresh.Interval=TimeSpan.FromMilliseconds(16);
             refresh.Tick+=Tick;
@@ -89,7 +95,7 @@ namespace ClearBar
                     BarImage frame;
                     if(!bars.TryGetValue(bar,out frame))
                     {
-                        frame=new BarImage(bar);
+                        frame=new BarImage(bar,profile);
                         bars.Add(bar,frame);
                         areas.Add(bar,frame.Create());
                     }
@@ -210,7 +216,7 @@ namespace ClearBar
         internal bool Stop(bool park=false)
         {
             refresh.Stop();
-            bool restored=guard.Stop();
+            bool restored=scope==IntPtr.Zero || guard.Stop(scope);
             foreach(var image in bars.Values)
             {
                 if(park && restored)
@@ -275,9 +281,11 @@ namespace ClearBar
         volatile bool enabled;
         internal bool Failed {get;private set;}
 
-        /// <summary>只读取当前系统任务栏 window 的物理尺寸与内容层，拒绝异常布局或已有外观。无返回值。</summary>
-        internal BarImage(IntPtr window)
+        readonly DisplayProfile profile;
+        /// <summary>绑定 settings，读取系统任务栏 window 的物理尺寸和内容层，拒绝异常布局或已有外观。</summary>
+        internal BarImage(IntPtr window,DisplayProfile settings=null)
         {
+            profile=settings??Engine.Editing;
             bar=window;
             owner=probe.Owner(bar);
             child=probe.Content(bar);
@@ -674,7 +682,7 @@ namespace ClearBar
                 clockLookup=Task.Run((Func<Rectangle>)LocateClock);
             }
             if(!Separate(captured,width,height,histogram,split,clockLeft,clockRight,
-                Engine.LetterMode==0 || SystemInformation.HighContrast?0:Engine.LetterMode,pixels))
+                profile.LetterMode==0 || SystemInformation.HighContrast?0:profile.LetterMode,pixels))
             {
                 return false;
             }

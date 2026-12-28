@@ -1,3 +1,4 @@
+// 2026/12/28 12:52:10  Xy9peng  逐屏校验原生端点，复用同一资源管理器正在进行的连接。
 // 2026/12/24 14:09:53  Xy9peng  渲染命令分离背景和文字，记录失败码并允许启动阶段的短暂就绪延迟。
 using System;
 using System.Collections.Generic;
@@ -17,7 +18,13 @@ namespace ClearBar
         const string Channel="ClearBar.TaskbarBrush.v4";
         static readonly Guid Component=new Guid("c5c2988b-f365-4d8c-949d-d135a0a73753");
         static readonly IntPtr MessageOnly=new IntPtr(-3);
-        readonly Probe probe=new Probe();
+        readonly Probe probe;
+        static Task<int> pending;
+        static uint pendingShell;
+        static int connectedAt;
+
+        /// <summary>绑定任务栏枚举范围 windows，测试和旧调用默认枚举全部。</summary>
+        internal NativeTransport(Probe windows=null){probe=windows??new Probe();}
         uint acrylicReadyShell;
 
         [DllImport("user32.dll")]
@@ -132,7 +139,13 @@ namespace ClearBar
         // islands but never change a brush. Only the current UI generation can request that.
         internal virtual Task<int> Connect(uint expected)
         {
+            // 连接绑定资源管理器而非单个屏幕。同一次桌面发现只发起一个连接，失败仍允许原有重试。
+            if(pending!=null && pendingShell==expected && (!pending.IsCompleted ||
+                (pending.Result>=0 && unchecked((uint)(Ticks-connectedAt))<7500))){return pending;}
             var done=new TaskCompletionSource<int>();
+            pendingShell=expected;
+            connectedAt=Ticks;
+            pending=done.Task;
             var thread=new Thread(delegate()
             {
                 int start=Ticks;
@@ -140,7 +153,7 @@ namespace ClearBar
                 int result=unchecked((int)0x80070490);
                 try
                 {
-                    if(expected==0 || expected!=Shell || probe.Read().Count==0)
+                    if(expected==0 || expected!=Shell || new Probe().Read().Count==0)
                     {
                         return;
                     }
@@ -307,9 +320,10 @@ namespace ClearBar
         }
 
         internal NativeResult Apply(IntPtr client,int style,int transparency,
-            IReadOnlyDictionary<IntPtr,Segments.Layout> splitAreas=null)
+            IReadOnlyDictionary<IntPtr,Segments.Layout> splitAreas=null,DisplayProfile profile=null)
         {
-            bool labels=style==Engine.Split && Engine.LetterMode!=0;
+            profile=profile??Engine.Editing;
+            bool labels=style==Engine.Split && profile.LetterMode!=0;
             if((!Supports(style) && !labels) || transparency<0 || transparency>100 || client==IntPtr.Zero)
                 throw new ArgumentOutOfRangeException();
             uint current=api.Shell;
@@ -357,9 +371,9 @@ namespace ClearBar
                 return Discover(client,bars,receivers.Count);
             }
             // 分段保留系统背景时仅请求文字；高对比度以系统可读性为准。
-            int letters=System.Windows.SystemParameters.HighContrast?0:Engine.LetterMode;
+            int letters=System.Windows.SystemParameters.HighContrast?0:profile.LetterMode;
             // v4 仅为亚克力保留独立的无着色标记，不改变其余材质或文字位。
-            int strength=style==1 && Engine.AutoAcrylic ? 0xff : 100-transparency;
+            int strength=style==1 && profile.AutoAcrylic ? 0xff : 100-transparency;
             int command=(labels?4:(style+1)|(strength<<8)) | (letters<<16);
             bool wasActive=Active;
             foreach(var bar in bars)

@@ -1,3 +1,4 @@
+// 2026/12/28 12:52:10  Xy9peng  为显示器选择和独立开关提供键盘说明与悬停提示。
 using System;
 using System.Windows;
 using System.Windows.Automation;
@@ -71,6 +72,7 @@ namespace ClearBar
             For(panel,"NoticeHint","Inbox","HomeNotice","NoticeButton");
             For(panel,"SampleHint","Sample");
             For(panel,"RuleHint","WindowStateLink","WindowRules");
+            For(panel,"DisplayHint","DisplayChoice","Independent","DisplayLabel");
             For(panel,"MaxHint","MaxWindow","MaxWindowLabel");
             For(panel,"FullHint","FullWindow","FullWindowLabel");
             var max=(ComboBox)panel.FindName("MaxWindow");

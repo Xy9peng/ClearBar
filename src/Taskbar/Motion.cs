@@ -1,3 +1,5 @@
+// 2026/12/28 14:31:48  Xy9peng  关闭视频后解除画面和事件引用，按需复用同一界面线程中仍存活的空播放器。
+// 2026/12/28 12:52:10  Xy9peng  统一播放按来源复用解码器，暂停或释放单个目标时不干扰其他屏幕。
 // 2026/12/24 14:09:53  Xy9peng  为动图和图片保留透明像素，分离媒体窗口和下层材质。
 // 2026/12/24 10:08:00  Xy9peng  静态图片与静音动画共用每屏限幅和绘制目标，静态图片不启用时钟。
 // 2026/12/23 17:57:18  Xy9peng  以共享静音播放器或单帧动图缓存绘制各屏任务栏背景。
@@ -27,7 +29,14 @@ namespace ClearBar
 
         readonly Dictionary<IntPtr,Target> targets=new Dictionary<IntPtr,Target>();
         readonly DispatcherTimer clock=new DispatcherTimer(DispatcherPriority.Background);
-        readonly Action changed;
+        Action changed;
+        readonly DisplayProfile profile;
+        readonly string path;
+        static readonly List<Motion> active=new List<Motion>();
+        readonly HashSet<IntPtr> clients=new HashSet<IntPtr>();
+        readonly HashSet<IntPtr> paused=new HashSet<IntPtr>();
+        // 与 active 一样只由界面线程访问。弱引用不阻止系统回收，不缓存视频文件或帧。
+        static readonly List<WeakReference> available=new List<WeakReference>();
         MediaPlayer player;
         Drawing.Image gif;
         FileStream data;
@@ -36,6 +45,11 @@ namespace ClearBar
         BitmapSource still;
         internal ImageSource Preview {get{return still!=null?still:(video!=null?(ImageSource)video:bitmap);}}
         byte[] delays;
+        // 所有播放器共用 8 MiB 预算，按目标像素而非原图大小计算。仅 UI 线程占用与归还。
+        const long CacheLimit=8L*1024*1024;
+        static long cacheBytes;
+        long reserved;
+        byte[][] loop;
         int frame,frames,width,height;
         long nextFrame;
         readonly System.Diagnostics.Stopwatch elapsed=new System.Diagnostics.Stopwatch();
@@ -55,11 +69,67 @@ namespace ClearBar
         struct NativeRect {internal int Left,Top,Right,Bottom;}
 
         /// <summary>保存状态变更回调 notify。等到任务栏就绪才打开本地文件，无返回值。</summary>
-        internal Motion(Action notify,bool stillImage=false)
+        internal Motion(Action notify,bool stillImage=false,DisplayProfile settings=null)
         {
+            profile=settings??Engine.Editing;
+            path=profile.MediaFile(stillImage?Engine.Picture:Engine.Motion);
             picture=stillImage;
             changed=notify;
             clock.Tick+=Next;
+        }
+
+        /// <summary>判断 settings 的 image 类型及路径是否仍匹配当前播放源，不读取磁盘。</summary>
+        internal bool Matches(DisplayProfile settings,bool image)
+        {
+            return profile==settings && picture==image && path==settings.MediaFile(image?Engine.Picture:Engine.Motion);
+        }
+
+        /// <summary>在 UI 线程为 bar 取得 settings 对应的播放器，image 区分图片，notify 接收状态变化。独立设置各有时间轴。</summary>
+        internal static Motion Acquire(IntPtr bar,DisplayProfile settings,bool image,Action notify)
+        {
+            Motion player=active.Find(item=>item.Matches(settings,image));
+            if(player==null)
+            {
+                player=new Motion(delegate{},image,settings);
+                active.Add(player);
+            }
+            if(!player.clients.Add(bar)){throw new InvalidOperationException();}
+            player.changed+=notify;
+            return player;
+        }
+
+        /// <summary>移除 bar 的画布并撤销 notify。最后一屏离开时关闭解码器，剩余屏均暂停时停钟。</summary>
+        internal void ReleaseTarget(IntPtr bar,Action notify)
+        {
+            changed-=notify;
+            clients.Remove(bar);
+            paused.Remove(bar);
+            Detach(bar);
+            if(clients.Count==0){active.Remove(this);Dispose();}
+            else if(paused.Count==clients.Count){Suspend(true);}
+        }
+
+        /// <summary>释放 bar 当前使用的窗口，不影响解码器。</summary>
+        void Detach(IntPtr bar)
+        {
+            Target target;
+            if(targets.TryGetValue(bar,out target))
+            {
+                targets.Remove(bar);
+                target.Source.Dispose();
+            }
+        }
+
+        /// <summary>设置 bar 是否暂停 pause。返回播放器操作结果，仅所有目标暂停时停止共享时钟。</summary>
+        internal bool SuspendTarget(IntPtr bar,bool pause)
+        {
+            if(pause)
+            {
+                paused.Add(bar);
+                Detach(bar);
+            }
+            else{paused.Remove(bar);}
+            return Suspend(paused.Count==clients.Count);
         }
 
         /// <summary>验证 path 为本机磁盘的 图片、GIF 或视频，不接受网络地址、设备路径和播放列表。无写入。</summary>
@@ -151,19 +221,6 @@ namespace ClearBar
             targets.Clear();
         }
 
-        /// <summary>移除 layouts 已不包含的任务栏目标，其他屏幕保留同一播放进度，无返回值。</summary>
-        internal void Prune(IReadOnlyDictionary<IntPtr,Segments.Layout> layouts)
-        {
-            foreach(IntPtr bar in new List<IntPtr>(targets.Keys))
-            {
-                if(!layouts.ContainsKey(bar) || layouts[bar]==null)
-                {
-                    targets[bar].Source.Dispose();
-                    targets.Remove(bar);
-                }
-            }
-        }
-
         /// <summary>读取用户选择的本机图片 path，限制输入和解码尺寸，返回与文件脱离的静态帧。失败时抛出格式异常。</summary>
         internal static BitmapSource LoadStill(string path)
         {
@@ -217,6 +274,42 @@ namespace ClearBar
             data.Position=0;
         }
 
+        /// <summary>仅处理当前播放器 sender 的错误 e，终止失败源并保留其他屏幕播放。</summary>
+        void VideoFailed(object sender,ExceptionEventArgs e)
+        {
+            // WPF 的 sender 可能是内部播放状态对象。每个 Motion 只订阅自身的播放器。
+            if(player!=null){Fail(e.ErrorException);}
+        }
+
+        /// <summary>收到 sender 的打开事件 e 时校验视频尺寸和时长，创建本屏预览并通知布局。</summary>
+        void VideoReady(object sender,EventArgs e)
+        {
+            if(closed || player==null || Failed){return;}
+            width=player.NaturalVideoWidth;
+            height=player.NaturalVideoHeight;
+            if(width<1 || height<1 || !player.HasVideo || !player.NaturalDuration.HasTimeSpan ||
+                player.NaturalDuration.TimeSpan<=TimeSpan.Zero)
+            {
+                Fail(new InvalidDataException());
+                return;
+            }
+            video=new DrawingImage(new VideoDrawing{Player=player,Rect=new Rect(0,0,width,height)});
+            Arrange();
+            changed();
+        }
+
+        /// <summary>在 sender 的结束事件 e 中重置当前时间轴，暂停时不自行恢复。</summary>
+        void VideoEnded(object sender,EventArgs e)
+        {
+            if(closed || player==null || Failed){return;}
+            try
+            {
+                player.Position=TimeSpan.Zero;
+                if(!parked) player.Play();
+            }
+            catch(Exception error){Fail(error);}
+        }
+
         // 校验视频容器头，避免将改名的播放列表交给系统播放器或缩略图处理程序。
         internal static void CheckVideo(string path)
         {
@@ -233,7 +326,6 @@ namespace ClearBar
         /// <summary>按本地文件类型打开静音视频或动图，文件无效时只保留深色底，无参数及返回值。</summary>
         void Open()
         {
-            string path=Engine.MediaFile(picture?Engine.Picture:Engine.Motion);
             if(path.Length==0){return;}
             try
             {
@@ -249,7 +341,7 @@ namespace ClearBar
                 if(!Local(path) || !File.Exists(path)){throw new InvalidDataException();}
                 if(Path.GetExtension(path).Equals(".gif",StringComparison.OrdinalIgnoreCase))
                 {
-                    // 限制解码输入，复用一个按任务栏尺寸缩小的帧缓存，不保留全尺寸帧列表。
+                    // 限制源图，动图只在任务栏像素尺寸内复用帧。
                     data=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete);
                     CheckGif(data);
                     gif=Drawing.Image.FromStream(data,false,false);
@@ -268,33 +360,20 @@ namespace ClearBar
                     return;
                 }
                 CheckVideo(path);
-                player=new MediaPlayer{IsMuted=true,Volume=0};
-                player.MediaFailed+=delegate(object sender,ExceptionEventArgs e){Fail(e.ErrorException);};
-                player.MediaOpened+=delegate(object sender,EventArgs e)
+                // WPF 关闭文件后仍可能保留原生播放对象，反复新建会积压解码资源和句柄。
+                for(int i=available.Count-1;i>=0;i--)
                 {
-                    if(closed || player==null || Failed){return;}
-                    width=player.NaturalVideoWidth;
-                    height=player.NaturalVideoHeight;
-                    if(width<1 || height<1 || !player.HasVideo || !player.NaturalDuration.HasTimeSpan ||
-                        player.NaturalDuration.TimeSpan<=TimeSpan.Zero)
-                    {
-                        Fail(new InvalidDataException());
-                        return;
-                    }
-                    video=new DrawingImage(new VideoDrawing{Player=player,Rect=new Rect(0,0,width,height)});
-                    Arrange();
-                    changed();
-                };
-                player.MediaEnded+=delegate
-                {
-                    if(closed || player==null || Failed){return;}
-                    try
-                    {
-                        player.Position=TimeSpan.Zero;
-                        if(!parked) player.Play();
-                    }
-                    catch(Exception error){Fail(error);}
-                };
+                    var idle=available[i].Target as MediaPlayer;
+                    if(idle!=null && !idle.CheckAccess()){continue;}
+                    available.RemoveAt(i);
+                    if(idle!=null){player=idle;break;}
+                }
+                if(player==null){player=new MediaPlayer();}
+                player.IsMuted=true;
+                player.Volume=0;
+                player.MediaFailed+=VideoFailed;
+                player.MediaOpened+=VideoReady;
+                player.MediaEnded+=VideoEnded;
                 player.Open(new Uri(path,UriKind.Absolute));
                 player.Play();
             }
@@ -311,6 +390,7 @@ namespace ClearBar
                     var max=Fit(t.Width,t.Height,width,height,100,0);
                     if(bitmap==null || bitmap.PixelWidth<max.Width || bitmap.PixelHeight<max.Height)
                     {
+                        ClearLoop();
                         bitmap=new WriteableBitmap((int)max.Width,(int)max.Height,96,96,PixelFormats.Pbgra32,null);
                     }
                 }
@@ -321,8 +401,8 @@ namespace ClearBar
                 {
                     // 物理像素统一变换到当前显示器的 WPF 单位，整个背景由原生窗口裁切。
                     dc.PushTransform(new MatrixTransform(t.Source.CompositionTarget.TransformFromDevice));
-                    Rect rect=Fit(t.Width,t.Height,width,height,picture?Engine.PictureScale:Engine.Scale,
-                        picture?Engine.PicturePosition:Engine.Position);
+                    Rect rect=Fit(t.Width,t.Height,width,height,picture?profile.PictureScale:profile.Scale,
+                        picture?profile.PicturePosition:profile.Position);
                     if(!rect.IsEmpty && !Failed)
                     {
                         if(player!=null){dc.DrawVideo(player,rect);}
@@ -334,23 +414,55 @@ namespace ClearBar
             }
         }
 
+        /// <summary>归还小动图已预留的空间。尺寸变化、暂停和退出均可反复调用。</summary>
+        void ClearLoop()
+        {
+            loop=null;
+            cacheBytes-=reserved;
+            reserved=0;
+        }
+
+        /// <summary>把当前帧绘入已锁定的 bitmap。小动图第二轮起复用像素，长动图继续单帧解码。</summary>
+        void DrawFrame()
+        {
+            int length=bitmap.BackBufferStride*bitmap.PixelHeight;
+            long cost=(long)frames*(length+32);
+            if(loop==null && frames>1 && cost<=CacheLimit-cacheBytes)
+            {
+                loop=new byte[frames][];
+                reserved=cost;
+                cacheBytes+=reserved;
+            }
+            if(loop!=null && loop[frame]!=null)
+            {
+                Marshal.Copy(loop[frame],0,bitmap.BackBuffer,length);
+                return;
+            }
+            if(frames>1){gif.SelectActiveFrame(FrameDimension.Time,frame);}
+            using(var image=new Drawing.Bitmap(bitmap.PixelWidth,bitmap.PixelHeight,bitmap.BackBufferStride,
+                System.Drawing.Imaging.PixelFormat.Format32bppPArgb,bitmap.BackBuffer))
+            using(var graphics=Drawing.Graphics.FromImage(image))
+            {
+                graphics.CompositingMode=System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+                graphics.DrawImage(gif,0,0,image.Width,image.Height);
+            }
+            if(loop!=null)
+            {
+                loop[frame]=new byte[length];
+                Marshal.Copy(bitmap.BackBuffer,loop[frame],0,length);
+            }
+        }
+
         /// <summary>按 GIF 的百分之一秒帧时长绘制当前帧，sender 和 e 来自界面时钟。最多约 30 帧每秒，无返回值。</summary>
         void Next(object sender,EventArgs e)
         {
             if(closed || parked || gif==null || Failed){return;}
             try
             {
-                if(frames>1){gif.SelectActiveFrame(FrameDimension.Time,frame);}
                 bitmap.Lock();
                 try
                 {
-                    using(var image=new Drawing.Bitmap(bitmap.PixelWidth,bitmap.PixelHeight,bitmap.BackBufferStride,
-                        System.Drawing.Imaging.PixelFormat.Format32bppPArgb,bitmap.BackBuffer))
-                    using(var graphics=Drawing.Graphics.FromImage(image))
-                    {
-                        graphics.CompositingMode=System.Drawing.Drawing2D.CompositingMode.SourceCopy;
-                        graphics.DrawImage(gif,0,0,image.Width,image.Height);
-                    }
+                    DrawFrame();
                     bitmap.AddDirtyRect(new Int32Rect(0,0,bitmap.PixelWidth,bitmap.PixelHeight));
                 }
                 finally {bitmap.Unlock();}
@@ -380,6 +492,7 @@ namespace ClearBar
             if(pause)
             {
                 clock.Stop();
+                ClearLoop();
                 elapsed.Stop();
                 foreach(var t in targets.Values)
                 {
@@ -420,8 +533,22 @@ namespace ClearBar
         void Release()
         {
             elapsed.Stop();
+            ClearLoop();
             clock.Stop();
-            if(player!=null){player.Close();player=null;}
+            if(player!=null)
+            {
+                var old=player;
+                player=null;
+                old.MediaFailed-=VideoFailed;
+                old.MediaOpened-=VideoReady;
+                old.MediaEnded-=VideoEnded;
+                // 先切断旧面板的画面引用，再关文件。尚未打开、失败或冻结的对象不移交新会话。
+                var drawing=video==null?null:video.Drawing as VideoDrawing;
+                bool reuse=!Failed && drawing!=null && !drawing.IsFrozen;
+                if(reuse){drawing.Player=null;}
+                old.Close();
+                if(reuse){available.Add(new WeakReference(old));}
+            }
             if(gif!=null){gif.Dispose();gif=null;}
             if(data!=null){data.Dispose();data=null;}
             still=null;

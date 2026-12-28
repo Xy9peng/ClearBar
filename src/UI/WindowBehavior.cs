@@ -1,3 +1,4 @@
+// 2026/12/28 12:52:10  Xy9peng  保留共用全屏策略，按每个显示器的常规样式选择最大化效果。
 using System;
 using System.Windows;
 using System.Windows.Controls;
@@ -7,12 +8,13 @@ namespace ClearBar
 {
     internal sealed partial class App
     {
-        int normalStyle;
+        int normalStyle {get{return Engine.Editing.Normal;}}
         WindowPolicy windows;
         WindowSettings windowSettings;
-        FullscreenAction fullscreenAction;
-        bool overrideActive,renderingParked;
-        bool Suspended {get{return fullscreenAction!=FullscreenAction.Keep;}}
+        bool Suspended {get{return editing.Suspended;}}
+        int style {get{return editing.style;}}
+        GapMaterial gaps {get{return editing.gaps;}}
+        NativeTaskbar native {get{return editing.native;}}
 
         void SetupWindowBehavior(Grid panel)
         {
@@ -27,8 +29,6 @@ namespace ClearBar
                 Try(delegate
                 {
                     if(palette!=null && palette.Visibility==Visibility.Visible) OpenPalette(false);
-                    generation++;
-                    refreshLayout=true;
                     DelaySave();
                     ReadWindows();
                     Check();
@@ -45,83 +45,39 @@ namespace ClearBar
         {
             var panel=(Grid)Content;
             var link=(Button)panel.FindName("WindowStateLink");
-            link.Visibility=overrideActive && !Suspended?Visibility.Visible:Visibility.Collapsed;
+            link.Visibility=editing.overrideActive && !Suspended?Visibility.Visible:Visibility.Collapsed;
             ((TextBlock)panel.FindName("WindowStateText")).Text=Locale.Text("MaxWindow")+" · "+
                 Locale.Text(Engine.Modes[style])+"   /   "+Locale.Text("NormalEditor")+"   ›";
         }
 
-        // 只在启用规则时查询。事件漏报、全屏游戏抢占显示器或切换虚拟桌面时由原有秒钟兜底。
-        bool ReadWindows()
+        /// <summary>启用规则后每轮只扫描一次桌面。按屏幕更新临时模式，不写入偏好。</summary>
+        void ReadWindows()
         {
-            int target=Engine.MaximizedFor(normalStyle);
-            windows.Watch(Engine.WatchWindows(normalStyle));
-            var next=windows.Read(target>=0 && target!=normalStyle);
-            var decision=WindowDecision.Resolve(next,normalStyle,target,Engine.Fullscreen,overrideActive);
-            bool changed=style!=decision.Style || fullscreenAction!=decision.Action;
-            if(changed || overrideActive!=decision.Override)
+            bool maximized=screens.Exists(view=>view.profile.Targets[view.profile.Normal]>=0 &&
+                view.profile.Targets[view.profile.Normal]!=view.profile.Normal);
+            bool full=Engine.Fullscreen!=FullscreenAction.Keep;
+            windows.Watch(maximized || full);
+            windows.Read(maximized,full && screens.Count>1);
+            foreach(var view in screens)
             {
-                int previous=style;
-                style=decision.Style;
-                overrideActive=decision.Override;
-                fullscreenAction=decision.Action;
-                if(changed)
+                if(view.Decide(windows.ForMonitor(view.target.Monitor)) && view==editing)
                 {
-                    generation++;
-                    refreshLayout=true;
-                    renderingParked=false;
-                    if(previous!=style && Engine.IsMedia(previous)) gaps.StopMedia();
-                    // 全屏不改变接入状态。保留已有回退，由 LateReady、桌面重建或手动重试解除。
                     UpdateAnimation();
                     ShowPreview();
+                    RefreshRuleHint();
                 }
-                RefreshRuleHint();
-            }
-            return changed;
-        }
-
-        bool PollWindows()
-        {
-            if(quitting || !Engine.WatchWindows(normalStyle)) return false;
-            try
-            {
-                if(!ReadWindows()) return false;
-                Check();
-                return true;
-            }
-            catch(Exception error)
-            {
-                untilCheck=1;
-                TaskbarGuard.Log("window policy",error);
-                return false;
             }
         }
 
-        void SuspendRendering()
+        /// <summary>处理窗口事件，仅重绘规则判定发生变化的任务栏。</summary>
+        void PollWindows()
         {
-            // 还给系统的是真实、可交互的任务栏，不能将旧时钟或电量留成冻结的图像。
-            desktopWait.Stop();
-            pointerTimer.Stop();
-            bool park=fullscreenAction==FullscreenAction.Pause;
-            if(!renderingParked)
+            if(quitting || topologyDirty){return;}
+            Try(delegate
             {
-                int failed;
-                bool restored=native.Restore(Controller);
-                segments.Update(null,out failed);
-                restored&=whole.Stop(park);
-                restored&=recovery.Restore()==0;
-                if(park) gaps.Park(); else gaps.Dispose();
-                if(!restored || failed!=0)
-                {
-                    untilCheck=1;
-                    Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
-                    return;
-                }
-                renderingParked=true;
-                ShowPreview();
-            }
-            untilCheck=20;
-            renderer.Text=Locale.Text("System");
-            Set(Locale.Text(park?"PauseDraw":"StopDraw"),Locale.Text("FullWindow"),true);
+                ReadWindows();
+                ApplyDisplays();
+            });
         }
     }
 }

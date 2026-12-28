@@ -1,3 +1,5 @@
+// 2026/12/28 13:48:05  Xy9peng  停用日期触发主题，保留旧配置槽位和用户解锁的选择。
+// 2026/12/28 12:52:10  Xy9peng  统一设置沿用旧格式，逐屏配置附加到历史之后，发送更新时不涉及任何设备路径。
 // 2026/12/24 14:09:53  Xy9peng  保存深色、独立媒体底色、文字、玻璃界面和诊断偏好，保留旧配置索引。
 // 2026/12/24 11:52:13  Xy9peng  按分钟保存版本检查频率，兼容旧配置。
 // 2026/12/24 10:08:00  Xy9peng  增量保存图片布局、磨砂着色、分段、公告与已解锁主题，不迁移旧版自启。
@@ -19,20 +21,32 @@ namespace ClearBar
         static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ClearBar");
         static readonly string Preferences=Path.Combine(Root,"appearance.txt");
         internal static readonly string Regions=Path.Combine(Root,"segments.txt");
-        public static int PanelTransparency=55, BarTransparency=60;
+        public static int PanelTransparency=55;
         internal static bool RestartOnCrash=true;
         internal const int Split=3,Motion=4,Picture=5;
         internal static readonly string[] Modes={"Clear","Acrylic","Dark","Split","Motion","Picture"};
-        internal static string MediaPath="",PicturePath="";
+        internal static DisplayMap Displays=new DisplayMap();
+        internal static DisplayProfile Editing=Displays.Shared;
+        internal static int BarTransparency {get{return Editing.BarTransparency;} set{Editing.BarTransparency=value;}}
+        internal static int Position {get{return Editing.Position;} set{Editing.Position=value;}}
+        internal static int Scale {get{return Editing.Scale;} set{Editing.Scale=value;}}
+        internal static int PicturePosition {get{return Editing.PicturePosition;} set{Editing.PicturePosition=value;}}
+        internal static int PictureScale {get{return Editing.PictureScale;} set{Editing.PictureScale=value;}}
+        internal static int LetterMode {get{return Editing.LetterMode;} set{Editing.LetterMode=value;}}
+        internal static uint Tint {get{return Editing.Tint;} set{Editing.Tint=value;}}
+        internal static uint DarkTint {get{return Editing.DarkTint;} set{Editing.DarkTint=value;}}
+        internal static bool AutoAcrylic {get{return Editing.AutoAcrylic;} set{Editing.AutoAcrylic=value;}}
+        internal static bool MotionGlass {get{return Editing.MotionGlass;} set{Editing.MotionGlass=value;}}
+        internal static bool PictureGlass {get{return Editing.PictureGlass;} set{Editing.PictureGlass=value;}}
+        internal static bool SplitGlass {get{return Editing.SplitGlass;} set{Editing.SplitGlass=value;}}
+        internal static string MediaPath {get{return Editing.MediaPath;} set{Editing.MediaPath=value;}}
+        internal static string PicturePath {get{return Editing.PicturePath;} set{Editing.PicturePath=value;}}
         internal static readonly MediaHistory RecentMedia=new MediaHistory();
-        internal static int PicturePosition=50,PictureScale=100;
         internal const uint DefaultTint=0x21354D;
-        internal static uint Tint=DefaultTint;
-        internal static bool AutoAcrylic;
         // 只记住用户选择的常规样式和全屏策略，运行时的临时切换不写入常规样式。
         internal static FullscreenAction Fullscreen;
         // 按首页的常规模式索引。临时显示的样式不会再次触发其他模式的规则。
-        static readonly int[] maximizedStyles=Array.ConvertAll(Modes,mode=>-1);
+        static int[] maximizedStyles {get{return Editing.Targets;}}
         internal static int MaximizedFor(int normal){return maximizedStyles[normal];}
         internal static void SetMaximized(int normal,int target)
         {
@@ -59,24 +73,11 @@ namespace ClearBar
             if(mode==Picture) PicturePath=""; else MediaPath="";
             return true;
         }
-        internal static bool SplitGlass,Notices;
+        internal static bool Notices;
         internal static readonly int[] Intervals={10,30,120,360,1440};
         internal static int ReleaseMinutes=360;
         internal static DeliveryMode Source;
-        internal static int Theme,Unlocked,SeasonChoice;
-
-        /// <summary>从本地日期 today 决定节日年份。非 12 月 24 至 26 日返回零，无副作用。</summary>
-        internal static int Season(DateTime today)
-        {
-            return today.Month==12 && today.Day>=24 && today.Day<=26?today.Year:0;
-        }
-
-        /// <summary>按 year 选择显示主题，零表示平日。节日临时选择不会覆盖之前的主题。</summary>
-        internal static int DisplayTheme(int year)
-        {
-            if(year==0){return Theme;}
-            return SeasonChoice/10==year && SeasonChoice%10<=2?SeasonChoice%10:2;
-        }
+        internal static int Theme,Unlocked;
         internal static bool PictureSelected;
         internal static string CurrentPath { get {return PictureSelected?PicturePath:MediaPath;} }
         internal static int CurrentScale { get {return PictureSelected?PictureScale:Scale;} }
@@ -87,12 +88,9 @@ namespace ClearBar
         {
             return style==Motion || style==Picture;
         }
-        internal static int Position=50,Scale=100;
         internal static bool Notifications;
         internal const uint DefaultDark=0x18283D;
-        internal static uint DarkTint=DefaultDark;
-        internal static bool NativePreferred=true,MotionGlass,PictureGlass,ClearGlass;
-        internal static int LetterMode;
+        internal static bool NativePreferred=true,ClearGlass;
         internal static volatile bool Logging=true;
         internal static readonly int[] Retention={1,7,30};
         internal static int KeepDays=7;
@@ -100,10 +98,7 @@ namespace ClearBar
         /// <summary>按模式 style 返回实际底色模式，图片与动画独立保存，分段两端共用磨砂。无副作用。</summary>
         internal static int Material(int style)
         {
-            if(style==Motion){return MotionGlass?1:0;}
-            if(style==Picture){return PictureGlass?1:0;}
-            if(style==Split){return SplitGlass?1:0;}
-            return style;
+            return Editing.Material(style);
         }
         internal static readonly string NoticeState=Path.Combine(Root,"notifications.txt");
 
@@ -116,6 +111,9 @@ namespace ClearBar
         /// <summary>校验 lines 中的透明度、样式和重启开关，更新偏好并返回样式索引。旧版没有第四行时保留自动重启。</summary>
         internal static int Decode(string[] lines)
         {
+            Displays=new DisplayMap();
+            Editing=Displays.Shared;
+            Displays.Read(lines);
             int panel,bar,style;
             RestartOnCrash=lines.Length<4 || lines[3]=="1";
             Locale.Index=Locale.Detect(lines.Length>4?lines[4]:System.Globalization.CultureInfo.CurrentUICulture.Name);
@@ -135,7 +133,7 @@ namespace ClearBar
             PicturePosition=Percent(lines,11,0,50);
             PictureScale=Percent(lines,12,5,100);
             if(lines.Length<=13 || lines[13].Length!=6 || !uint.TryParse(lines[13],
-                System.Globalization.NumberStyles.AllowHexSpecifier,System.Globalization.CultureInfo.InvariantCulture,out Tint))
+                System.Globalization.NumberStyles.AllowHexSpecifier,System.Globalization.CultureInfo.InvariantCulture,out Editing.Tint))
             {
                 Tint=DefaultTint;
             }
@@ -146,10 +144,9 @@ namespace ClearBar
             Unlocked=Percent(lines,16,0,0)&3;
             Theme=Percent(lines,17,0,0);
             if(Theme>2 || (Unlocked&Theme)==0){Theme=0;}
-            SeasonChoice=0;
-            if(lines.Length>19){int.TryParse(lines[19],out SeasonChoice);}
+            // 旧格式第 19 项仅对当年的节日生效，不提升为永久解锁。
             if(lines.Length<=20 || lines[20].Length!=6 || !uint.TryParse(lines[20],
-                System.Globalization.NumberStyles.AllowHexSpecifier,System.Globalization.CultureInfo.InvariantCulture,out DarkTint))
+                System.Globalization.NumberStyles.AllowHexSpecifier,System.Globalization.CultureInfo.InvariantCulture,out Editing.DarkTint))
             {
                 DarkTint=DefaultDark;
             }
@@ -186,6 +183,7 @@ namespace ClearBar
             if(lines.Length>=3 && int.TryParse(lines[2],out style) && style>=0 && style<Modes.Length)
             {
                 PictureSelected=style==Picture;
+                Editing.Normal=style;
                 return style;
             }
             return 0;
@@ -200,21 +198,24 @@ namespace ClearBar
         /// <summary>保存样式索引 i、透明度和重启设置 restartOnCrash。写入成功后更新内存，不改变登录设置，无返回值。</summary>
         public static void Save(int i,bool restartOnCrash)
         {
-            WriteSettings(Preferences,Encode(i,restartOnCrash));
+            Editing.Normal=i;
+            WriteSettings(Preferences,Encode(Displays.Shared.Normal,restartOnCrash));
             RestartOnCrash=restartOnCrash;
         }
 
         internal static string[] Encode(int i,bool restartOnCrash)
         {
-            var fields=new[]{PanelTransparency.ToString(),BarTransparency.ToString(),i.ToString(),restartOnCrash?"1":"0",
-                Locale.Codes[Locale.Index],MediaPath,Position.ToString(),Scale.ToString(),Notifications?"1":"0",
-                NativePreferred?"1":"0",PicturePath,PicturePosition.ToString(),PictureScale.ToString(),Tint.ToString("X6"),
-                SplitGlass?"1":"0",Notices?"1":"0",Unlocked.ToString(),Theme.ToString(),ReleaseMinutes.ToString(),SeasonChoice.ToString(),
-                DarkTint.ToString("X6"),MotionGlass?"1":"0",PictureGlass?"1":"0",LetterMode.ToString(),
-                ClearGlass?"1":"0",Logging?"1":"0",KeepDays.ToString(),AutoAcrylic?"1":"0",
+            var profile=Displays.Shared;
+            var fields=new[]{PanelTransparency.ToString(),profile.BarTransparency.ToString(),i.ToString(),restartOnCrash?"1":"0",
+                Locale.Codes[Locale.Index],profile.MediaPath,profile.Position.ToString(),profile.Scale.ToString(),Notifications?"1":"0",
+                NativePreferred?"1":"0",profile.PicturePath,profile.PicturePosition.ToString(),profile.PictureScale.ToString(),profile.Tint.ToString("X6"),
+                profile.SplitGlass?"1":"0",Notices?"1":"0",Unlocked.ToString(),Theme.ToString(),ReleaseMinutes.ToString(),"0",
+                profile.DarkTint.ToString("X6"),profile.MotionGlass?"1":"0",profile.PictureGlass?"1":"0",profile.LetterMode.ToString(),
+                ClearGlass?"1":"0",Logging?"1":"0",KeepDays.ToString(),profile.AutoAcrylic?"1":"0",
                 // 旧候选版仍可读回最后一次常规模式对应的选择。
-                ((int)Fullscreen).ToString(),MaximizedFor(i).ToString(),string.Join(",",maximizedStyles)};
-            string[] lines=RecentMedia.Append(fields,MediaPath,PicturePath);
+                ((int)Fullscreen).ToString(),profile.Targets[i].ToString(),string.Join(",",profile.Targets)};
+            string[] lines=RecentMedia.Append(fields,profile.MediaPath,profile.PicturePath);
+            lines=Displays.Append(lines);
             if(Source!=DeliveryMode.Auto)
             {
                 Array.Resize(ref lines,lines.Length+1);
@@ -253,18 +254,7 @@ namespace ClearBar
         /// <summary>按索引 i 返回 Windows 窗口的 AABBGGRR 色值。无副作用。</summary>
         public static uint ColorValue(int i)
         {
-            if(IsMedia(i)){i=Material(i);}
-            if(i==0 || i==Split)
-            {
-                return 0;
-            }
-            if(i==2)
-            {
-                return 0xff000000|((DarkTint&255)<<16)|(DarkTint&0xff00)|(DarkTint>>16);
-            }
-            if(i==1 && AutoAcrylic){return 0;}
-            uint alpha=(uint)((255*(100-BarTransparency)+50)/100);
-            return (alpha<<24)|((Tint&255)<<16)|(Tint&0xff00)|(Tint>>16);
+            return Editing.ColorValue(i);
         }
     }
 }

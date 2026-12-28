@@ -1,3 +1,5 @@
+// 2026/12/28 13:48:05  Xy9peng  停用节日轮询，模式切换先显示选择动画再刷新目标任务栏。
+// 2026/12/28 12:52:10  Xy9peng  单个面板按编辑目标分发操作，逐屏接管、回读和退出。
 // 2026/12/25 12:00:21  Xy9peng  澄栏 .11，公告和更新各自保留未读入口，并发检查后补查版本。
 // 2026/12/25 10:20:38  Xy9peng  澄栏 .10。卸载与更新互斥，待任务栏完全还原后再交给已验证的卸载器。
 // 2026/12/24 14:09:53  Xy9peng  接入独立更新说明、任务栏文字、媒体底色和反馈诊断。
@@ -38,8 +40,8 @@ using Forms=System.Windows.Forms;
 
 [assembly: AssemblyTitle("澄栏 ClearBar")]
 [assembly: AssemblyProduct("ClearBar")]
-[assembly: AssemblyVersion("1.0.14.0")]
-[assembly: AssemblyInformationalVersion("1.0.20261228.14")]
+[assembly: AssemblyVersion("1.0.15.0")]
+[assembly: AssemblyInformationalVersion("1.0.20261228.15")]
 [assembly: AssemblyCompany("Xy9peng")]
 
 namespace ClearBar {
@@ -63,25 +65,18 @@ namespace ClearBar {
         readonly EventWaitHandle signal;
         ExitCommand exitCommand;
         bool commandExit,saveFailed;
-        readonly Recovery recovery=new Recovery(new Probe());
         readonly Segments segments=new Segments();
-        readonly GapMaterial gaps=new GapMaterial();
         readonly TaskbarGuard guard=new TaskbarGuard();
-        readonly TaskbarLayer whole;
-        readonly NativeTaskbar native=new NativeTaskbar(new NativeTransport());
         readonly TextBlock renderer;
-        bool usingFallback;
         IntPtr Controller { get { return new WindowInteropHelper(this).Handle; } }
-        bool scanning,preparing,readyLogged;
-        bool refreshLayout=true;
-        int generation;
+        bool readyLogged;
         readonly DispatcherTimer applyTimer=new DispatcherTimer();
         readonly Button sample;
         Window swatch;
         readonly SolidColorBrush material=new SolidColorBrush();
-        bool allXaml,ending;
+        bool ending;
         readonly uint taskbarCreated=RegisterWindowMessage("TaskbarCreated");
-        int style, untilCheck;
+        int untilCheck;
         bool quitting, exitStarted, glass;
 
         /// <summary>设置窗口 h 的 DWM 属性 key，传入 value 及字节数 size，返回 HRESULT。</summary>
@@ -104,7 +99,7 @@ namespace ClearBar {
             launch=clock;
             this.atLogin=atLogin;
             waitingForDesktop=atLogin;
-            whole=new TaskbarLayer(guard,OnFrameLost);
+            InitializeDisplays(initialStyle);
             Title="澄栏  ClearBar";
             Icon=Imaging.CreateBitmapSourceFromHIcon(icon.Handle,Int32Rect.Empty,System.Windows.Media.Imaging.BitmapSizeOptions.FromEmptyOptions());
             WindowStartupLocation=WindowStartupLocation.CenterScreen;
@@ -164,7 +159,6 @@ namespace ClearBar {
             renderer=(TextBlock)panel.FindName("Renderer");
             panelValue=(TextBlock)panel.FindName("PanelValue");
             barValue=(TextBlock)panel.FindName("BarValue");
-            style=normalStyle=initialStyle;
             for(int i=0;i<styles.Length;i++)
             {
                 int index=i;
@@ -192,22 +186,27 @@ namespace ClearBar {
             };
             barSlider.ValueChanged+=delegate
             {
-                if(Engine.Material(normalStyle)!=1 || Engine.AutoAcrylic)
+                if(syncDisplay || Engine.Material(normalStyle)!=1 || Engine.AutoAcrylic)
                 {
                     return;
                 }
                 Engine.BarTransparency=(int)barSlider.Value;
-                if(Engine.Material(style)==1) gaps.SetColor(Engine.ColorValue(1));
-                // 先更新视觉反馈和窗口颜色，延时只影响偏好保存。
+                foreach(var view in screens)
+                {
+                    if(view.profile!=Engine.Editing || view.profile.Material(view.style)!=1){continue;}
+                    view.gaps.SetColor(Engine.ColorValue(1));
+                    view.Dirty=true;
+                }
+                // 标记本轮实际目标。切换编辑器时未到期的帧仍只属于刚刚调整的屏幕。
                 DelaySave();
-                if((!allXaml || native.Active) && !applyTimer.IsEnabled)
+                if(!applyTimer.IsEnabled)
                 {
                     // 连续拖动只处理当前帧的最终值。已知全是独立背景时省去重复跨窗口查询。
                     applyTimer.Interval=TimeSpan.FromMilliseconds(16);
                     applyTimer.Start();
                 }
             };
-            applyTimer.Tick+=delegate{Try(Check);};
+            applyTimer.Tick+=delegate{applyTimer.Stop();Try(ApplyDisplays);};
             saveTimer.Tick+=delegate{Try(SaveChanges);};
             var nativeOption=(CheckBox)panel.FindName("Native");
             if(!NativeTransport.Included)
@@ -228,10 +227,7 @@ namespace ClearBar {
                     MessageBox.Show(this,Locale.Text("Error"),"ClearBar");
                     return;
                 }
-                generation++;
-                native.Retry();
-                usingFallback=false;
-                Try(Check);
+                Try(delegate{RefreshDisplays(true);});
             };
             var restart=(CheckBox)panel.FindName("RestartOnCrash");
             restart.IsChecked=Engine.RestartOnCrash;
@@ -273,9 +269,10 @@ namespace ClearBar {
             menu.Items.Add(new Forms.ToolStripSeparator());
             for(int j=0;j<Engine.Modes.Length;j++) {
                 int ix=j;
-                menu.Items.Add(Locale.Text(Engine.Modes[j]),null,delegate{Try(delegate{Choose(ix);});});
+                menu.Items.Add(Locale.Text(Engine.Modes[j]),null,delegate{Try(delegate{TrayMode(ix);});});
             }
-            menu.Items.Add(Locale.Text("Apply"),null,Reapply);
+            menu.Items.Add(Locale.Text("Apply"),null,delegate{Try(delegate{TrayMode(-1);});});
+            menu.Opening+=delegate{TargetTray(menu);};
             menu.Items.Add(new Forms.ToolStripSeparator());
             menu.Items.Add(Locale.Text("Check"),null,delegate{if(!downloading){Reveal();CheckRelease(true);}});
             menu.Items.Add(Locale.Text("History"),null,delegate{if(!downloading){Reveal();OpenNotices();}});
@@ -285,11 +282,7 @@ namespace ClearBar {
             tray.Icon=icon;tray.Text="澄栏 ClearBar";tray.ContextMenuStrip=menu;
             tray.MouseClick+=delegate(object o,Forms.MouseEventArgs e){if(e.Button==Forms.MouseButtons.Left)Reveal();};
             SetupControls(panel);
-            gaps.MediaChanged+=delegate
-            {
-                ShowMediaSettings();
-                untilCheck=1;
-            };
+            BindDisplays(panel);
             tray.Visible=true;
             // 光标在外部时仅读取坐标，不处理任何按键。只有存在空白时才启动。
             pointerTimer.Tick+=delegate
@@ -302,7 +295,7 @@ namespace ClearBar {
                 {
                     // 窗口被重建时暂停高频更新，交给原有布局检查重新识别。
                     pointerTimer.Stop();
-                    refreshLayout=true;
+                    foreach(var view in screens){view.Invalidate(false);}
                     untilCheck=1;
                     TaskbarGuard.Log("pointer update",error);
                 }
@@ -316,7 +309,6 @@ namespace ClearBar {
                     return;
                 }
                 if(signal.WaitOne(0))Reveal();
-                CheckSeason();
                 if(Diagnostics.Maintain() && !sending) ExpireReport();
                 if(!downloading)
                 {
@@ -325,17 +317,14 @@ namespace ClearBar {
                     if((due&2)!=0) CheckNotice(false);
                     PumpAlerts();
                 }
-                if(!PollWindows() && !desktopWait.IsEnabled && --untilCheck<=0)
-                {
-                    Try(Check);
-                }
+                Try(TickDisplays);
             };
-            desktopWait.Tick+=delegate{desktopWait.Stop();Try(Check);};
+            desktopWait.Tick+=delegate{desktopWait.Stop();Try(RetryPending);};
             // 首次异步扫描在 WPF 消息循环开始后发起，保证续体在界面线程执行。
             Dispatcher.BeginInvoke(new Action(delegate
             {
                 if(quitting) return;
-                Try(delegate{ReadWindows();Check();});
+                Try(delegate{RefreshDisplays(false);});
             }));
             timer.Start();
         }
@@ -1246,6 +1235,20 @@ namespace ClearBar {
             Canvas.SetTop(image,103+area.Top);
         }
 
+        /// <summary>按当前编辑的媒体类型更新播放窗口。统一设置中即使主屏因窗口规则暂停，副屏仍能实时调整。</summary>
+        void ArrangeDisplayedMedia()
+        {
+            foreach(var view in screens)
+            {
+                if(view.profile==Engine.Editing && view.style==normalStyle && !view.Suspended && view.gaps.Preview!=null)
+                {
+                    // 同一外观的同一媒体共用解码器，Arrange 会一次更新其所有显示目标。
+                    view.gaps.ArrangeMedia();
+                    break;
+                }
+            }
+        }
+
         MediaChooser mediaChooser;
         /// <summary>为 panel 绑定语言选择、媒体文件、水平位置和等比缩放。只在用户操作时保存，无返回值。</summary>
         void SetupControls(Grid panel)
@@ -1263,7 +1266,8 @@ namespace ClearBar {
                 SetLanguage();
                 HelpTips.Refresh(panel);
                 DelaySave();
-                Try(Check);
+                DisplayChoices();
+                Try(delegate{RefreshDisplays(false);});
             };
             var position=(Slider)panel.FindName("PositionSlider");
             var size=(Slider)panel.FindName("SizeSlider");
@@ -1274,7 +1278,7 @@ namespace ClearBar {
                 if(syncMedia){return;}
                 if(Engine.PictureSelected){Engine.PicturePosition=(int)position.Value;}
                 else{Engine.Position=(int)position.Value;}
-                gaps.ArrangeMedia();
+                ArrangeDisplayedMedia();
                 DelaySave();
             };
             size.ValueChanged+=delegate
@@ -1282,7 +1286,7 @@ namespace ClearBar {
                 if(syncMedia){return;}
                 if(Engine.PictureSelected){Engine.PictureScale=(int)size.Value;}
                 else{Engine.Scale=(int)size.Value;}
-                gaps.ArrangeMedia();
+                ArrangeDisplayedMedia();
                 DelaySave();
             };
             mediaChooser=new MediaChooser(panel,delegate(int mode,bool reload)
@@ -1292,10 +1296,15 @@ namespace ClearBar {
                 {
                     DelaySave();
                     // 最大化规则可能正在显示另一种样式，不能影响它的媒体播放。
-                    if(reload && style==mode)
+                    if(reload)
                     {
-                        gaps.StopMedia();
-                        Check();
+                        foreach(var view in screens)
+                        {
+                            if(view.profile!=Engine.Editing || view.style!=mode){continue;}
+                            view.gaps.StopMedia();
+                            view.Invalidate(false);
+                        }
+                        ApplyDisplays();
                     }
                 });
             });
@@ -1322,20 +1331,12 @@ namespace ClearBar {
                 }));
             }
             // WM_DISPLAYCHANGE、WM_POWERBROADCAST 恢复事件和桌面重建后，等待任务栏窗口就绪。
-            if(!quitting && (msg==0x7E || (msg==0x218 && w.ToInt64()==18) || (taskbarCreated!=0 && msg==taskbarCreated)))
+            if(!quitting && (msg==0x7E || (msg==0x218 && (w.ToInt64()==18 || w.ToInt64()==7)) ||
+                (taskbarCreated!=0 && msg==taskbarCreated)))
             {
-                generation++;
-                pointerTimer.Stop();
-                renderingParked=false;
-                native.Restore(hwnd);
-                native.Retry();
-                usingFallback=false;
-                // 独占全屏的分辨率切换可能早于或晚于前台事件。只重建绘图目标。
-                if(msg==0x7E && Engine.Fullscreen==FullscreenAction.Pause && Engine.IsMedia(style))
-                    gaps.ParkForDisplayChange();
-                else gaps.Dispose();
-                whole.Stop();
-                refreshLayout=true;
+                topologyDirty=true;
+                reconnect|=msg!=0x7E;
+                foreach(var view in screens){view.Invalidate(false);}
                 untilCheck=1;
             }
             return IntPtr.Zero;
@@ -1415,10 +1416,7 @@ namespace ClearBar {
             try{f();}catch(Exception ex){untilCheck=20;TaskbarGuard.Log("operation",ex);Set(Locale.Text("Error"),Locale.Text("Error"),false);Reveal();}
         }
         void Set(string text,string more,bool ok) {
-            int route=!ok?(text==Locale.Text("Wait")?4:5):
-                Suspended?(fullscreenAction==FullscreenAction.Pause?7:8):style==Engine.Split?3:native.Active?1:allXaml?2:6;
-            diagnosticRoute=route;
-            Diagnostics.Record(style,route,native.LastError);
+            diagnosticRoute=editing.route;
             if(status.Text==text && detail.Text==more && dot.Fill==(ok?Brushes.MediumSeaGreen:Brushes.DarkOrange))
             {
                 return;
@@ -1455,450 +1453,37 @@ namespace ClearBar {
             catch(Exception) { /* Timing is optional, even when the desktop is replaced. */ }
             return "";
         }
-        /// <summary>前景帧中断时撤销材质，并通知用户系统外观已接管。无参数和返回值。</summary>
-        void OnFrameLost()
-        {
-            gaps.Dispose();
-            untilCheck=5;
-            Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
-        }
-
-        /// <summary>后台读取按钮位置，回到界面线程复核模式后更新分段，丢弃切换前的结果。无参数和返回值。</summary>
-        async void CheckSegments()
-        {
-            if(scanning)
-            {
-                return;
-            }
-            scanning=true;
-            int version=generation;
-            try
-            {
-                bool refresh=refreshLayout;
-                refreshLayout=false;
-                // 先移除自有材质，让 Windows 在读取布局期间按真实背景刷新自身的磨砂采样。
-                // 延后到裁剪时才隐藏会使静止桌面缓存上一种模式的颜色。
-                gaps.Hide();
-                var layouts=await Task.Run(()=>segments.Scan(refresh));
-                if(quitting || generation!=version)
-                {
-                    return;
-                }
-                int failed;
-                int count=segments.Update(layouts,out failed);
-                bool foregroundRestored=whole.Stop(true);
-                if(!foregroundRestored) failed++;
-                // 另一块屏幕恢复失败时仍为成功的分段保留原生右键热点。
-                pointerTimer.IsEnabled=count>0 && foregroundRestored && guard.Alive;
-                if(failed!=0)
-                {
-                    Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
-                }
-                else if(count==0)
-                {
-                    Set(Locale.Text("Wait"),Locale.Text("NoSpace"),false);
-                }
-                else
-                {
-                    bool all=count==layouts.Count;
-                    Set(all?Locale.Text("Split"):Locale.Text("Partial"),count+" / "+layouts.Count+" "+Locale.Text("SplitInfo"),all);
-                }
-            }
-            catch(Exception ex)
-            {
-                Trace.WriteLine(ex.Message);
-                if(!quitting && generation==version)
-                {
-                    pointerTimer.Stop();
-                    gaps.Dispose();
-                    whole.Stop();
-                    int failed;
-                    segments.Update(null,out failed);
-                    Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
-                }
-            }
-            finally
-            {
-                scanning=false;
-                if(!quitting && version!=generation)
-                {
-                    Try(Check);
-                }
-            }
-        }
-
-        bool splitPrepared;
-
-        // 布局在后台扫描或提交阶段全部失效时，也必须撤销上一次的透明背景和裁剪。
-        void RestoreSplit(string reason)
-        {
-            untilCheck=1;
-            pointerTimer.Stop();
-            int failed;
-            segments.Update(null,out failed);
-            bool restored=whole.Stop();
-            restored&=native.Restore(Controller);
-            restored&=recovery.Restore()==0;
-            gaps.Dispose();
-            if(failed!=0 || !restored)
-                Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
-            else
-                Set(Locale.Text("Wait"),Locale.Text(reason),false);
-        }
-
-        // 原生端点就绪或前景启动成功，不代表每块屏幕的磨砂分段都已放置。
-        bool IncompleteSplit(int total,bool nativeSplit=false)
-        {
-            if(style!=Engine.Split || !Engine.SplitGlass) return false;
-            total=Math.Max(total,gaps.SplitTotal);
-            int count=gaps.SplitApplied;
-            if(nativeSplit && count>0)
-            {
-                if(!native.Restore(Controller,gaps.HasSplit))
-                {
-                    untilCheck=1;
-                    Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
-                    return true;
-                }
-                count=Math.Min(count,native.Count);
-            }
-            if(count==0){RestoreSplit("NoSpace");return true;}
-            if(count==total) return false;
-            untilCheck=1;
-            Set(Locale.Text("Partial"),count+" / "+total+" "+Locale.Text("SplitInfo"),false);
-            return true;
-        }
-
-        /// <summary>后台读取分段边界后再交给当前渲染器。无参数和返回值，切换期间丢弃过期结果。</summary>
-        async void CheckGlassSplit()
-        {
-            if(scanning){return;}
-            scanning=true;
-            int version=generation;
-            try
-            {
-                bool refresh=refreshLayout;
-                refreshLayout=false;
-                var layouts=await Task.Run(()=>segments.Scan(refresh));
-                if(quitting || version!=generation){return;}
-                if(!System.Linq.Enumerable.Any(layouts.Values,layout=>layout!=null))
-                {
-                    RestoreSplit(layouts.Count==0?"NoBar":"NoSpace");
-                    return;
-                }
-                gaps.SplitAreas=layouts;
-                splitPrepared=true;
-                Check();
-            }
-            catch(Exception error)
-            {
-                TaskbarGuard.Log("split material",error);
-                if(!quitting && version==generation) Try(delegate{RestoreSplit("Blur");});
-            }
-            finally
-            {
-                scanning=false;
-                splitPrepared=false;
-                if(!quitting && version!=generation){Try(Check);}
-            }
-        }
-
-        /// <summary>为 total 个任务栏异步准备新前景。等待期间仍显示原有分段，只在本次选择仍有效时提交。无返回值。</summary>
-        async void CheckWhole(int total)
-        {
-            preparing=true;
-            int version=generation;
-            int failed;
-            try
-            {
-                var frames=whole.Prepare(segments.Applied);
-                if(frames!=null)
-                {
-                    // 让合成器与取帧并行准备目标色。系统暂时不响应时保留可操作的面板。
-                    gaps.Prepare(style);
-                    var completed=await Task.WhenAny(frames,Task.Delay(1400));
-                    if(quitting || generation!=version)
-                    {
-                        return;
-                    }
-                    if(completed!=frames || Array.IndexOf(await frames,false)>=0)
-                    {
-                        throw new InvalidOperationException("未能及时取得任务栏前景，正在还原并等待重试。");
-                    }
-                }
-                bool applied=whole.Apply(gaps,style);
-                // 图标保持原有位置，整条显示完成后才撤销旧分段。失败也不遗留裁剪。
-                segments.Update(null,out failed);
-                if(!applied || failed!=0)
-                {
-                    bool restored=whole.Stop();
-                    gaps.Dispose();
-                    untilCheck=5;
-                    Set(Locale.Text("Retry"),failed!=0 || !restored?Locale.Text("Restore"):Locale.Text("NoBar"),false);
-                    return;
-                }
-                if(IncompleteSplit(total)) return;
-                if(Engine.IsMedia(style) && (Engine.MediaFile(style).Length==0 || gaps.MediaFailed))
-                {
-                    Set(Locale.Text(Engine.Modes[style]),Locale.Text(gaps.MediaFailed?"MediaError":style==Engine.Picture?"MissingImage":"Missing"),false);
-                    return;
-                }
-                Set(Locale.Text(Engine.Modes[style]),total+" / "+total+" "+
-                    (usingFallback?Locale.Text("NativeFallback")+" 0x"+native.LastError.ToString("X8"):Locale.Text("FullInfo")),true);
-            }
-            catch(Exception ex)
-            {
-                if(!quitting && version==generation)
-                {
-                    segments.Update(null,out failed);
-                    bool restored=whole.Stop();
-                    gaps.Dispose();
-                    untilCheck=5;
-                    TaskbarGuard.Log("taskbar",ex);
-                    Set(Locale.Text("Retry"),failed==0 && restored?Locale.Text("NoBar"):Locale.Text("Restore"),false);
-                }
-            }
-            finally
-            {
-                preparing=false;
-                if(!quitting && version!=generation)
-                {
-                    // 等待期间的连续选择只执行最后一次。
-                    Try(Check);
-                }
-            }
-        }
-
-        /// <summary>从面板或托盘重新检测布局。sender 为命令来源，e 为事件参数。手动操作才重试失败媒体，无返回值。</summary>
+        /// <summary>响应 sender 的手动重试事件 e。重试当前选择下的原生连接与媒体。</summary>
         void Reapply(object sender,EventArgs e)
         {
-            native.Retry();
-            usingFallback=false;
-            refreshLayout=true;
-            if(gaps.MediaFailed)
+            Try(delegate
             {
-                gaps.StopMedia();
-            }
-            Try(Check);
-        }
-
-        // 先确认迟到的端点已全部就绪，再停用合成。实际切换仍须通过每屏确认和失败还原。
-        bool CheckNative()
-        {
-            bool glassSplit=style==Engine.Split && Engine.SplitGlass;
-            bool media=Engine.IsMedia(style);
-            bool textOnly=style==Engine.Split && !glassSplit && Engine.LetterMode!=0 && !SystemParameters.HighContrast;
-            bool custom=glassSplit || media || (style==2 && Engine.DarkTint!=Engine.DefaultDark) ||
-                (style==1 && !Engine.AutoAcrylic && Engine.Tint!=Engine.DefaultTint);
-            bool wanted=NativeTransport.Included && Engine.NativePreferred && (NativeTaskbar.Supports(style) || glassSplit || media || textOnly);
-            if(!wanted || (usingFallback && native.LateReady())) usingFallback=false;
-            if(!wanted || usingFallback)
-            {
-                if(native.Restore(Controller))
+                foreach(var view in screens)
                 {
-                    renderer.Text=Locale.Text(style==Engine.Split?"Split":"Composite");
-                    return false;
+                    if(view.profile==Engine.Editing){view.Invalidate(true);}
                 }
-                renderer.Text=Locale.Text("Retry");
-                Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
-                return true;
-            }
-            // 系统分段保留背景与输入区域，只在已有分段流程内叠加文字样式。
-            if(textOnly)
-            {
-                var ink=native.Apply(Controller,Engine.Split,0);
-                renderer.Text=ink==NativeResult.Active?"XAML":Locale.Text("Split");
-                usingFallback=ink==NativeResult.Fallback;
-                return ink==NativeResult.Restoring;
-            }
-            pointerTimer.Stop();
-            if(whole.Areas.Count!=0 || !custom)
-            {
-                // 从合成切回原生时，沿用同一媒体的解码器和时间轴。
-                if(media) gaps.Park(); else gaps.Hide();
-            }
-            int failed;
-            segments.Update(null,out failed);
-            if(!whole.Stop() || failed!=0 || recovery.Restore()!=0 || !guard.EnsureMonitor())
-            {
-                native.Restore(Controller);
-                renderer.Text=Locale.Text("Retry");
-                Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
-                return true;
-            }
-            var result=native.Apply(Controller,custom?0:style,Engine.BarTransparency,
-                glassSplit?gaps.SplitAreas:null);
-            if(result==NativeResult.Active)
-            {
-                if(custom && !gaps.BehindNative(style))
-                {
-                    native.Restore(Controller);
-                    gaps.Dispose();
-                    Set(Locale.Text("Retry"),Locale.Text("Blur"),false);
-                    return true;
-                }
-                renderer.Text="XAML";
-                if(glassSplit && IncompleteSplit(native.Count,true)) return true;
-                if(media && (Engine.MediaFile(style).Length==0 || gaps.MediaFailed))
-                {
-                    Set(Locale.Text(Engine.Modes[style]),Locale.Text(gaps.MediaFailed?"MediaError":style==Engine.Picture?"MissingImage":"Missing"),false);
-                    return true;
-                }
-                Set(Locale.Text(Engine.Modes[style]),native.Count+" / "+native.Count+" "+Locale.Text("NativeActive"),true);
-                return true;
-            }
-            if(result==NativeResult.Fallback)
-            {
-                renderer.Text=Locale.Text("Composite");
-                usingFallback=true;
-                return false;
-            }
-            if(result==NativeResult.Waiting && native.PollSoon) desktopWait.Start();
-            renderer.Text=Locale.Text(result==NativeResult.Waiting?"NativePending":"Retry");
-            Set(Locale.Text("Wait"),Locale.Text(result==NativeResult.Waiting?"NativePending":"Restore"),false);
-            return true;
-        }
-
-        /// <summary>检查系统任务栏可用性，更新每屏外观和面板提示。无参数和返回值。</summary>
-        void Check()
-        {
-            applyTimer.Stop();
-            if(preparing || quitting)
-            {
-                return;
-            }
-            untilCheck=1;
-            if(waitingForDesktop)
-            {
-                if(new Probe().WaitForDesktop(launch.ElapsedMilliseconds,NativeTransport.Included && Engine.NativePreferred))
-                {
-                    desktopWait.Start();
-                    return;
-                }
-                desktopWait.Stop();
-                waitingForDesktop=false;
-                TaskbarGuard.Log("login probe elapsedMs="+launch.ElapsedMilliseconds);
-            }
-            if(Suspended)
-            {
-                SuspendRendering();
-                return;
-            }
-            // 两端磨砂只改变澄栏自有材质的区域。标准分段仍走原有系统背景流程。
-            if(style==Engine.Split && Engine.SplitGlass && !splitPrepared)
-            {
-                CheckGlassSplit();
-                return;
-            }
-            if(CheckNative()) return;
-            if(style==Engine.Split && !Engine.SplitGlass)
-            {
-                if(recovery.Restore()!=0)
-                {
-                    Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
-                    return;
-                }
-                // 首次以分段启动时也必须先有退出保护。保护丢失时先恢复区域，再重新接管。
-                if(!guard.Alive)
-                {
-                    pointerTimer.Stop();
-                    int pending;
-                    segments.Update(null,out pending);
-                    if(!whole.Stop() || pending!=0 || !guard.EnsureMonitor())
-                    {
-                        gaps.Dispose();
-                        Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
-                        return;
-                    }
-                }
-                CheckSegments();
-                return;
-            }
-            int total,xaml;
-            int applied=recovery.Apply(style,out total,out xaml);
-            allXaml=total>0 && xaml==total;
-            pointerTimer.Stop();
-            int failed;
-            if(!allXaml || segments.Applied.Count==0)
-            {
-                // 只在初次读取旧记录或切回传统任务栏时先恢复区域。
-                segments.Update(null,out failed);
-                if(failed!=0)
-                {
-                    Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
-                    return;
-                }
-            }
-            if(allXaml)
-            {
-                CheckWhole(total);
-                if(IsVisible && style==0 && !gaps.Initialized)
-                {
-                    // 面板已展开且空闲时再创建隐藏的材质目标。托盘启动和分段模式无需预先加载。
-                    Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(delegate
-                    {
-                        if(!quitting && !Suspended && IsVisible && style==0 && !preparing && !gaps.Initialized && whole.Areas.Count!=0)
-                        {
-                            try
-                            {
-                                gaps.Update(whole.Areas,0,true);
-                            }
-                            catch(Exception ex)
-                            {
-                                Trace.WriteLine(ex.Message);
-                            }
-                        }
-                    }));
-                }
-                return;
-            }
-            gaps.Dispose();
-            if(!whole.Stop())
-            {
-                Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
-                return;
-            }
-            untilCheck=total==0?3:20;
-            if(style==Engine.Split)
-            {
-                // 传统任务栏的整条颜色回读不能证明已绘出两端分段。
-                untilCheck=3;
-                if(recovery.Restore()!=0) Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
-                else Set(Locale.Text("Wait"),Locale.Text(total==0?"NoBar":"Blur"),false);
-            }
-            else if(total==0 || Engine.IsMedia(style))
-            {
-                Set(Locale.Text("Wait"),Locale.Text("NoBar"),false);
-            }
-            else if(applied==0)
-            {
-                Set(Locale.Text("Wait"),Locale.Text("NoBar"),false);
-            }
-            else
-            {
-                Set(applied==total?Locale.Text(Engine.Modes[style]):Locale.Text("Partial"),applied+" / "+total+" "+Locale.Text("Readback"),applied==total);
-            }
+                ApplyDisplays();
+            });
         }
 
         /// <summary>切换外观索引 i，更新面板并尝试设置当前系统窗口。无返回值。</summary>
         void Choose(int i)
         {
-            generation++;
             if(mediaChooser!=null) mediaChooser.Close();
             if(palette!=null && palette.Visibility==Visibility.Visible){OpenPalette(false);}
             // 首页与托盘只改常规样式，最大化的临时选择由控制台单独管理。
             if(Engine.IsMedia(i) && swatch!=null){swatch.Close();}
             if(i==Engine.Split)
             {
-                refreshLayout=true;
                 if(swatch!=null)
                 {
                     swatch.Close();
                 }
                 Set(Locale.Text("Loading"),Locale.Text("Loading"),false);
             }
-            bool recreate=swatch!=null && normalStyle!=i;
-            normalStyle=i;
+            int previous=normalStyle;
+            bool recreate=swatch!=null && previous!=i;
+            Engine.Editing.Normal=i;
             windowSettings.SelectMode(normalStyle);
             Engine.PictureSelected=i==Engine.Picture;
             ReadWindows();
@@ -1909,12 +1494,24 @@ namespace ClearBar {
             syncMedia=false;
             // 与滑块共用合并保存。界面立即更新，正常退出时仍会同步写完最后一次选择。
             DelaySave();
-            if(IsVisible && page==0){EnterPage((FrameworkElement)panel.FindName("StyleCard"),1);}
+            if(IsVisible && page==0)
+            {
+                // 按六种样式在两行三列中的相对位置切入新设置，不移动选项本身。
+                int column=i%3-previous%3;
+                var card=(FrameworkElement)panel.FindName("StyleCard");
+                EnterPage(card,Math.Sign(column)*12,column==0?Math.Sign(i-previous)*9:0);
+            }
             if(recreate)
             {
                 ShowSample();
             }
-            Check();
+            if(IsVisible && page==0)
+            {
+                // 先交付选中状态和首帧，再处理已标记屏幕。期间切换编辑目标不改变本次实际作用范围。
+                InvalidateEditing();
+                Dispatcher.BeginInvoke(DispatcherPriority.Background,new Action(delegate{Try(ApplyDisplays);}));
+            }
+            else{Check();}
         }
 
         /// <summary>按当前样式更新选中项和两种独立透明度，仅重绘面板。无参数和返回值。</summary>
@@ -2036,7 +1633,6 @@ namespace ClearBar {
             desktopWait.Stop();
             pointerTimer.Stop();
             applyTimer.Stop();
-            gaps.Dispose();
             if(saveTimer.IsEnabled || saveFailed)
             {
                 try { SaveChanges(); }
@@ -2044,11 +1640,7 @@ namespace ClearBar {
             }
             while(true)
             {
-                int failed;
-                bool released=native.Restore(Controller);
-                segments.Update(null,out failed);
-                bool restored=whole.Stop();
-                if(recovery.Restore()+failed==0 && restored && released)
+                if(ReleaseDisplays())
                 {
                     guard.CloseMonitor();
                     restoredForUpdate=!ending;

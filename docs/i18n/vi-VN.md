@@ -32,10 +32,10 @@
 
 <br>
 
-<img src="vi-VN/panel.png" width="31%" alt="Trang chủ · Động"> <img src="vi-VN/presets.png" width="31%" alt="Mẫu ảnh động"> <img src="vi-VN/console.png" width="31%" alt="Điều khiển · Tiếng Việt">
+<img src="vi-VN/panel.png" width="31%" alt="Trang chính với thanh tác vụ trong suốt"> <img src="vi-VN/displays.png" width="31%" alt="Sơ đồ màn hình với hai kiểu riêng"> <img src="vi-VN/console.png" width="31%" alt="Tự động chọn nguồn trong cài đặt">
 
-[**Xem trước giao diện · 1.0.20261227.13**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261227.13)<br>
-Trong chế độ Ảnh hoặc Động, mở **Chọn mẫu** để chọn tệp gần đây qua hình thu nhỏ.
+[**Xem trước giao diện · 1.0.20261228.15**](../../src/UI/Displays.cs)<br>
+Thanh tác vụ trong suốt trên màn hình chính và dùng Acrylic trên màn hình phụ. Chọn màn hình trên sơ đồ để chỉnh. Dấu ★ chỉ màn hình chính.
 
 </div>
 
@@ -49,7 +49,8 @@ Trong chế độ Ảnh hoặc Động, mở **Chọn mẫu** để chọn tệp
 - **Cửa sổ và thanh tác vụ** · Trên Trang chủ, chọn kiểu thanh tác vụ khi phóng to cửa sổ. Mỗi chế độ trong sáu chế độ thông thường sẽ ghi nhớ lựa chọn riêng.
 - **Toàn màn hình** · Tất cả các chế độ dùng chung một quy tắc, kể cả khi ứng dụng chạy toàn màn hình không viền. Bạn có thể giữ hiệu ứng, tạm dừng vẽ để giữ vị trí phát hoặc dừng vẽ để giải phóng tài nguyên.
 - **Màu thanh tác vụ** · Chọn màu chữ theo hệ thống, đen hoặc trắng. Bạn có thể chọn nền trong suốt hoặc Acrylic riêng cho ảnh và ảnh động.
-- **Nhiều màn hình** · Nội dung vừa với thanh tác vụ trên từng màn hình. Tỷ lệ và vị trí ngang của ảnh và hoạt ảnh được lưu riêng.
+- **Nhiều màn hình** · Mặc định các màn hình dùng chung cài đặt. Bật “Từng màn hình” để chọn riêng chế độ, ảnh, hoạt ảnh, vị trí, kích thước và kiểu khi phóng to cửa sổ. Khi chỉ có một màn hình, bộ chọn sẽ ẩn. Cài đặt vẫn được giữ khi kết nối lại.
+- **Nguồn** · ClearBar ưu tiên máy chủ khu vực ở Trung Quốc đại lục và dùng GitHub ở các khu vực khác. Nếu mất kết nối, chữ ký không hợp lệ hoặc dữ liệu hết hạn, ứng dụng sẽ chuyển sang GitHub.
 - **12 ngôn ngữ** · Chọn ngôn ngữ hiển thị trong mục **Điều khiển → Ngôn ngữ**. Bạn cũng có thể chỉnh độ trong suốt của bảng, bật khởi động khi đăng nhập và tự khởi động lại sau sự cố.
 - **Cập nhật và thông báo** · Bật hoặc tắt riêng từng loại thông báo. Cài bản cập nhật trong ứng dụng hoặc tải thủ công từ GitHub. Cuộn xuống trên Trang chủ để xem thông báo và kiểm tra cập nhật. Sau khi cập nhật, chỉ ClearBar mở lại.
 - **Quay lại bản ổn định trước** · Trên màn hình cập nhật, chọn **Về bản trước** rồi xác nhận để quay lại bản ổn định liền trước. Bản cũ có thể thiếu các bản sửa lỗi gần đây và không giữ được những cài đặt chỉ có ở bản mới.

@@ -32,10 +32,10 @@
 
 <br>
 
-<img src="pl-PL/panel.png" width="31%" alt="Ekran główny · Animacja"> <img src="pl-PL/presets.png" width="31%" alt="Zapisane animacje"> <img src="pl-PL/console.png" width="31%" alt="Ustawienia · Polski">
+<img src="pl-PL/panel.png" width="31%" alt="Ekran główny z przezroczystym paskiem"> <img src="pl-PL/displays.png" width="31%" alt="Układ ekranów z dwoma stylami"> <img src="pl-PL/console.png" width="31%" alt="Automatyczny wybór źródła">
 
-[**Podgląd interfejsu · 1.0.20261227.13**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261227.13)<br>
-W trybie „Obraz” lub „Animacja” otwórz „Zestawy”, aby wybrać ostatnio używany plik na podstawie miniatury.
+[**Podgląd interfejsu · 1.0.20261228.15**](../../src/UI/Displays.cs)<br>
+Na głównym ekranie pasek jest przezroczysty, a na drugim ma efekt akrylu. Wybierz ekran na schemacie. Symbol ★ oznacza ekran główny.
 
 </div>
 
@@ -49,7 +49,8 @@ W trybie „Obraz” lub „Animacja” otwórz „Zestawy”, aby wybrać ostat
 - **Okna i pasek zadań** · Na ekranie głównym wybierz styl paska zadań po zmaksymalizowaniu okna. Każdy z sześciu podstawowych trybów zapamiętuje ten wybór osobno.
 - **Pełny ekran** · Jedna reguła obowiązuje we wszystkich trybach, również na pełnym ekranie bez ramek. Możesz pozostawić efekty włączone, wstrzymać renderowanie z zachowaniem pozycji odtwarzania lub zatrzymać je i zwolnić zasoby.
 - **Kolory paska zadań** · Wybierz systemowy, czarny lub biały kolor tekstu. Dla obrazów i animacji możesz osobno ustawić przezroczyste lub akrylowe tło.
-- **Wiele monitorów** · Zawartość dopasowuje się do paska zadań na każdym ekranie. Skala i położenie w poziomie są zapisywane osobno dla obrazów i animacji.
+- **Wiele monitorów** · Domyślnie ustawienia są wspólne. Włącz „Osobne ekrany”, aby dla każdego ekranu wybrać tryb, obraz, animację, położenie, rozmiar i styl po zmaksymalizowaniu okna. Przy jednym ekranie wybór jest ukryty. Ustawienia wracają po ponownym podłączeniu.
+- **Źródło** · W Chinach kontynentalnych aplikacja najpierw korzysta z serwera regionalnego, a w pozostałych regionach z GitHuba. Gdy serwer jest niedostępny, podpis jest nieprawidłowy lub dane wygasły, aplikacja przełącza się na GitHub.
 - **12 języków** · Wybierz język interfejsu w menu **Ustawienia → Język**. Możesz tu też ustawić przezroczystość panelu, uruchamianie po zalogowaniu i ponowne uruchamianie po awarii.
 - **Aktualizacje i ogłoszenia** · Powiadomienia można włączać niezależnie. Nową wersję zainstalujesz w aplikacji lub pobierzesz z GitHuba. Przewiń ekran główny w dół, aby przeczytać ogłoszenia i sprawdzić dostępność aktualizacji. Po aktualizacji ponownie otwiera się tylko ClearBar.
 - **Powrót do poprzedniej stabilnej wersji** · Na ekranie aktualizacji wybierz **Wróć do poprzedniej wersji** i potwierdź zmianę. Starsza wersja może nie zawierać najnowszych poprawek. Ustawienia dostępne tylko w nowszej wersji mogą zostać utracone.
