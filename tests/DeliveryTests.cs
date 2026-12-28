@@ -1,3 +1,4 @@
+// 2026/12/28 10:46:51  Xy9peng  检查双公钥、旧单公钥、撤销和拒绝未知签名。
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -145,6 +146,24 @@ partial class Tests
             string region="CN",url="",sentTag=null;
             var latest=Feed("latest",time,"\"releases\":["+Package14(Version14)+"]");
             var response=SignFeed(rsa,latest);
+            using(var second=new RSACng(3072))
+            using(var unknown=new RSACng(3072))
+            {
+                var b=Convert.ToBase64String(second.ExportParameters(false).Modulus);
+                var paired=DeliveryProfile.Parse(TestOrigin+"|"+key+","+b+"|rnp",false);
+                var onlyB=DeliveryProfile.Parse(TestOrigin+"|"+b+"|rnp",false);
+                var next=SignFeed(second,latest);
+                Assert(SignedFeed.Open(paired,response,"latest",time)!=null &&
+                    SignedFeed.Open(paired,next,"latest",time)!=null,"either approved device can sign the same release");
+                Assert(InvalidFeed(()=>SignedFeed.Open(profile,next,"latest",time)) &&
+                    InvalidFeed(()=>SignedFeed.Open(onlyB,response,"latest",time)) &&
+                    SignedFeed.Open(onlyB,next,"latest",time)!=null,"single-key clients reject the other identity");
+                Assert(InvalidFeed(()=>SignedFeed.Open(paired,SignFeed(unknown,latest),"latest",time)),
+                    "unknown publisher rejected by paired client");
+                foreach(var pins in new[]{key+","+key,key+","+b+","+key,key+",",","+b,b+",invalid"})
+                    Assert(InvalidFeed(()=>DeliveryProfile.Parse(TestOrigin+"|"+pins+"|n",true)),
+                        "invalid or duplicate verification keys rejected");
+            }
             Func<string,int,string,Tuple<byte[],string>> read=delegate(string address,int limit,string validator)
             {
                 cloud++;url=address;sentTag=validator;

@@ -1,4 +1,5 @@
 #requires -Version 7.0
+# 2026/12/28 10:44:53  Xy9peng  只选择本机拥有私钥且匹配内嵌白名单的唯一签名证书。
 # 凭据只通过 Windows 当前用户的 DPAPI 存储。私有配置仓库中也不出现密钥。
 function Get-ClearBarPublisherHome {
     if(!$IsWindows){throw 'Publishing requires Windows.'}
@@ -75,6 +76,7 @@ function Get-ClearBarPublicModulus($Certificate,[int]$Days=0) {
 
 function Find-ClearBarSigner([string]$Modulus,[int]$Days,[string]$Thumbprint) {
     if($Thumbprint -and $Thumbprint -cnotmatch '\A[0-9a-fA-F]{40}\z'){throw 'Invalid certificate identifier.'}
+    $pins=$Modulus.Split(',')
     $matchesFound=@()
     foreach($c in (Get-ChildItem Cert:\CurrentUser\My)){
         if(($Thumbprint -and $c.Thumbprint -ne $Thumbprint) -or !$c.HasPrivateKey){continue}
@@ -82,10 +84,10 @@ function Find-ClearBarSigner([string]$Modulus,[int]$Days,[string]$Thumbprint) {
         $pub=[Security.Cryptography.X509Certificates.RSACertificateExtensions]::GetRSAPublicKey($c)
         try {
             if($pub -and $pub.KeySize -eq 3072 -and
-               [Convert]::ToBase64String($pub.ExportParameters($false).Modulus) -ceq $Modulus){$matchesFound+=$c}
+               $pins -ccontains [Convert]::ToBase64String($pub.ExportParameters($false).Modulus)){$matchesFound+=$c}
         } finally {if($pub){$pub.Dispose()}}
     }
     if($matchesFound.Count -ne 1){throw 'Exactly one matching signing certificate is required.'}
-    if((Get-ClearBarPublicModulus $matchesFound[0] $Days) -cne $Modulus){throw 'Signing key mismatch.'}
+    if($pins -cnotcontains (Get-ClearBarPublicModulus $matchesFound[0] $Days)){throw 'Signing key mismatch.'}
     return $matchesFound[0]
 }

@@ -1,4 +1,5 @@
 #requires -Version 7.0
+# 2026/12/28 10:46:51  Xy9peng  双渠道嵌入验证，桌面工作流和本机发行配置相互隔离。
 # 2026/12/27 16:06:16  Xy9peng  在独立副本中交替构建两种候选程序，只使用虚构的发布配置。
 $ErrorActionPreference='Stop'
 $PSNativeCommandUseErrorActionPreference=$false
@@ -32,7 +33,9 @@ function Test-ClearBarRelease([string]$Channel,[string[]]$Expected,[hashtable]$C
     $after=if(Test-Path -LiteralPath $sibling) { (Get-FileHash -LiteralPath $sibling).Hash }
     if($before -ne $after) { throw "$Channel modified the $other executable." }
     if($Reject) {
-        if(!$code -or $log -notmatch 'Invalid (github|store)\.release\.json|Feedback and count endpoints must differ') {
+        $reason=if($Config){'Invalid (github|store)\.release\.json|Feedback and count endpoints must differ'}
+                else{'Invalid desktop delivery variable'}
+        if(!$code -or $log -notmatch $reason) {
             throw "$Channel did not reject the invalid settings as expected."
         }
         return
@@ -42,9 +45,14 @@ function Test-ClearBarRelease([string]$Channel,[string[]]$Expected,[hashtable]$C
         throw "$Channel $flags failed ($code) after $checks checks in $work."
     }
     $bytes=[Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe))
-    if($Config.delivery) {
-        $d=$Config.delivery
-        if(!$bytes.Contains(($d.origin,$d.modulus,$d.feeds -join '|'))){throw 'Incorrect embedded delivery profile.'}
+    $d=$Config.delivery
+    if(!$Config -and $env:CLEARBAR_DELIVERY_JSON -and $Channel -eq 'github'){
+        $d=$env:CLEARBAR_DELIVERY_JSON|ConvertFrom-Json
+    }
+    if($d) {
+        $pins=$d.modulus
+        if($d.secondaryModulus){$pins+=','+$d.secondaryModulus}
+        if(!$bytes.Contains(($d.origin,$pins,$d.feeds -join '|'))){throw 'Incorrect embedded delivery profile.'}
         $verify=& "$work\artifacts\$Channel\obj\Tests.exe" --delivery-embedded $fixture $exe 2>&1 | Out-String
         if($LASTEXITCODE -or $verify -notmatch 'OK embedded delivery profile'){throw "Invalid signed feed in $Channel."}
     }
@@ -54,7 +62,7 @@ function Test-ClearBarRelease([string]$Channel,[string[]]$Expected,[hashtable]$C
 }
 
 try {
-    foreach($name in 'CLEARBAR_FEEDBACK_URL','CLEARBAR_COUNT_URL','CLEARBAR_STORE_FEEDBACK_URL','CLEARBAR_CONFIG_DIR') {
+    foreach($name in 'CLEARBAR_FEEDBACK_URL','CLEARBAR_COUNT_URL','CLEARBAR_STORE_FEEDBACK_URL','CLEARBAR_CONFIG_DIR','CLEARBAR_DELIVERY_JSON') {
         $saved[$name]=[Environment]::GetEnvironmentVariable($name)
         Set-Item -LiteralPath "Env:$name" -Value $null
     }
@@ -102,6 +110,21 @@ try {
     Test-ClearBarRelease github localFeedback,localCount,gitOrigin ($github+@{delivery=$public})
     Test-ClearBarRelease store localStore,storeOrigin ($store+@{delivery=$notice})
     Test-ClearBarRelease github gitFeedback,gitCount
+    # 主公钥放第二位，确保能用候选程序的真实内嵌资源回验，且商店版忽略桌面变量。
+    $extra=& "$root\build\delivery.ps1" -Kind Fixture
+    $second=[IO.File]::ReadAllText((Join-Path $root "$extra\Delivery.public")).Split('|')[1]
+    $pair=@{origin=$urls.gitOrigin;modulus=$second;secondaryModulus=$modulus;feeds='rnp'}
+    $env:CLEARBAR_DELIVERY_JSON=$pair|ConvertTo-Json -Compress
+    Test-ClearBarRelease github gitFeedback,gitCount,gitOrigin
+    Test-ClearBarRelease store storeFeedback
+    Test-ClearBarRelease store localStore,storeOrigin ($store+@{delivery=($notice+@{secondaryModulus=$second})})
+    $env:CLEARBAR_DELIVERY_JSON='{"unexpected":"'+$marker+'"}'
+    Test-ClearBarRelease github -Reject
+    Test-ClearBarRelease github localFeedback,localCount,gitOrigin ($github+@{delivery=$pair})
+    $env:CLEARBAR_DELIVERY_JSON=$null
+    foreach($invalid in $modulus,'', 'invalid'){
+        Test-ClearBarRelease github -Config ($github+@{delivery=($public+@{secondaryModulus=$invalid})}) -Reject
+    }
     $notice.feeds='rnp'
     Test-ClearBarRelease store -Config ($store+@{delivery=$notice}) -Reject
     Test-ClearBarRelease github -Config ($github+@{delivery=($public+@{secret=$marker})}) -Reject

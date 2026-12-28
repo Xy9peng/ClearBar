@@ -1,3 +1,4 @@
+# 2026/12/28 10:44:53  Xy9peng  手动桌面候选构建验证国内分流配置，不接触发布私钥。
 # 2026/12/25 10:16:42  Xy9peng  正式构建通过独立变量配置安装统计接口。
 # 2026/12/25 09:43:43  Xy9peng  由安装脚本输出本次版本的确切文件名，避免上传同目录的其他安装包。
 # 2026/12/23 15:28:25  Xy9peng  手动构建 Windows x64 桌面版，保留未签名的主程序、安装包与许可证。
@@ -25,7 +26,20 @@ jobs:
         env:
           CLEARBAR_COUNT_URL: ${{ vars.CLEARBAR_COUNT_URL }}
           CLEARBAR_FEEDBACK_URL: ${{ vars.CLEARBAR_FEEDBACK_URL }}
-        run: .\build.ps1 -CandidateOnly
+          CLEARBAR_DELIVERY_JSON: ${{ vars.CLEARBAR_DELIVERY_JSON }}
+        run: |
+          . .\build\release-config.ps1
+          $config=Get-ClearBarReleaseConfig
+          if(!$config.feedbackUrl -or !$config.countUrl -or !$config.delivery -or
+              $config.delivery.Split('|')[2] -cne 'rnp' -or $config.delivery.Split('|')[1].Split(',').Count -ne 2){
+              throw 'Expected the desktop feedback, count and two-key regional delivery settings.'
+          }
+          .\build.ps1 -CandidateOnly
+          $candidate=[IO.File]::ReadAllBytes((Resolve-Path '.\artifacts\github\bin\ClearBar.exe'))
+          if(![Text.Encoding]::ASCII.GetString($candidate).Contains($config.delivery)){
+              throw 'Desktop delivery profile missing from candidate.'
+          }
+          Write-Output 'Desktop routing and both verification keys embedded.'
 
       - name: Build the unsigned installer
         id: installer

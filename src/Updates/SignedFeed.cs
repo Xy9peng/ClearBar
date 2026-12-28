@@ -1,3 +1,4 @@
+// 2026/12/28 10:44:53  Xy9peng  保留单公钥兼容，更新与公告信任最多两台独立签名设备。
 using System;
 using System.Globalization;
 using System.IO;
@@ -15,8 +16,8 @@ namespace ClearBar
     internal sealed class DeliveryProfile
     {
         internal readonly string Origin,Feeds;
-        readonly byte[] modulus;
-        DeliveryProfile(string origin,string feeds,byte[] key){Origin=origin;Feeds=feeds;modulus=key;}
+        readonly byte[][] moduli;
+        DeliveryProfile(string origin,string feeds,byte[][] keys){Origin=origin;Feeds=feeds;moduli=keys;}
 
         internal static DeliveryProfile Load()
         {
@@ -24,7 +25,7 @@ namespace ClearBar
             {
                 using(var source=typeof(DeliveryProfile).Assembly.GetManifestResourceStream("Delivery.public"))
                 {
-                    if(source==null || source.Length>1024) return null;
+                    if(source==null || source.Length>1280) return null;
                     using(var input=new StreamReader(source)) return Parse(input.ReadToEnd(),!Upgrade.SupportsUpdate);
                 }
             }
@@ -36,22 +37,35 @@ namespace ClearBar
             var parts=(resource??"").Split('|');
             if(parts.Length!=3 ||
                 !Regex.IsMatch(parts[0],@"\Ahttps://[a-z0-9][a-z0-9-]{0,48}-[0-9]{5,12}\.cos\.ap-shanghai\.myqcloud\.com\z") ||
-                !Regex.IsMatch(parts[1],@"\A[A-Za-z0-9+/]{512}\z") ||
+                parts[1].Length>1025 ||
                 parts[2].Length==0 || !Regex.IsMatch(parts[2],@"\Ar?n?p?\z") || (store && parts[2]!="n"))
                 throw new InvalidDataException();
-            var bytes=Convert.FromBase64String(parts[1]);
-            if(bytes[0]<128 || (bytes[bytes.Length-1]&1)==0) throw new InvalidDataException();
-            return new DeliveryProfile(parts[0],parts[2],bytes);
+            // 仅从嵌入资源加载信任列表，远端清单不能指定或追加公钥。
+            var pins=parts[1].Split(',');
+            if(pins.Length>2 || (pins.Length==2 && pins[0]==pins[1])) throw new InvalidDataException();
+            var keys=new byte[pins.Length][];
+            for(int i=0;i<pins.Length;i++)
+            {
+                if(!Regex.IsMatch(pins[i],@"\A[A-Za-z0-9+/]{512}\z")) throw new InvalidDataException();
+                var bytes=Convert.FromBase64String(pins[i]);
+                if(bytes[0]<128 || (bytes[bytes.Length-1]&1)==0) throw new InvalidDataException();
+                keys[i]=bytes;
+            }
+            return new DeliveryProfile(parts[0],parts[2],keys);
         }
 
         internal bool Verify(byte[] payload,byte[] signature)
         {
-            if(signature.Length!=modulus.Length) return false;
-            using(var rsa=RSA.Create())
+            if(signature.Length!=moduli[0].Length) return false;
+            foreach(var modulus in moduli)
             {
-                rsa.ImportParameters(new RSAParameters{Modulus=modulus,Exponent=new byte[]{1,0,1}});
-                return rsa.VerifyData(payload,signature,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
+                using(var rsa=RSA.Create())
+                {
+                    rsa.ImportParameters(new RSAParameters{Modulus=modulus,Exponent=new byte[]{1,0,1}});
+                    if(rsa.VerifyData(payload,signature,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1)) return true;
+                }
             }
+            return false;
         }
 
 #if !MSIX

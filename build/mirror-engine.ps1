@@ -1,4 +1,5 @@
 #requires -Version 7.5
+# 2026/12/28 10:44:53  Xy9peng  跨机回验两台设备的清单并绑定整组公钥到预览摘要。
 # 同步对象仅来自已确认的 GitHub 稳定发行或 NOTICE.txt。此文件自身不发出请求。
 . "$PSScriptRoot\mirror-transport.ps1"
 . "$PSScriptRoot\publisher-store.ps1"
@@ -10,7 +11,7 @@ function Get-ClearBarMirrorTarget([switch]$Msix) {
     if(!$desktop.ContainsKey('delivery') -or !$store.ContainsKey('delivery')){throw 'Both delivery profiles are required.'}
     $address,$publicKey,$features=$desktop.delivery.Split('|')
     if($store.delivery -cne "$address|$publicKey|n" -or !$features.Contains('n')){
-        throw 'The two profiles must use the same notice source and verification key.'
+        throw 'The two profiles must use the same notice source and verification keys.'
     }
     $profile=if($Msix){$store}else{$desktop}
     return @{Origin=$address;Modulus=$publicKey;Feeds=$profile.delivery.Split('|')[2];Channel=$profile.channel}
@@ -71,14 +72,22 @@ function Read-ClearBarCloudFeed($Session,$Target,[string]$Key,[string]$Kind) {
     $rsa=[Security.Cryptography.RSA]::Create()
     try {
         $params=[Security.Cryptography.RSAParameters]::new()
-        $params.Modulus=[Convert]::FromBase64String($Target.Modulus)
         $params.Exponent=[byte[]](1,0,1)
-        $rsa.ImportParameters($params)
         $envelope=ConvertFrom-Json -InputObject $encoding.GetString($response.Bytes) -AsHashtable -DateKind String -Depth 3
         $payload=[Convert]::FromBase64String($envelope.payload)
         $sig=[Convert]::FromBase64String($envelope.signature)
-        if(!$rsa.VerifyData($payload,$sig,[Security.Cryptography.HashAlgorithmName]::SHA256,
-            [Security.Cryptography.RSASignaturePadding]::Pkcs1)){throw 'Bad signature.'}
+        # 任一被授权的设备都可以接续上一份清单，后续仍须逐项检查版本及递增时间。
+        $verified=$false
+        foreach($pin in $Target.Modulus.Split(',')){
+            $params.Modulus=[Convert]::FromBase64String($pin)
+            $rsa.ImportParameters($params)
+            if($rsa.VerifyData($payload,$sig,[Security.Cryptography.HashAlgorithmName]::SHA256,
+                [Security.Cryptography.RSASignaturePadding]::Pkcs1)){
+                $verified=$true
+                break
+            }
+        }
+        if(!$verified){throw 'Bad signature.'}
         $data=ConvertFrom-Json -InputObject $encoding.GetString($payload) -AsHashtable -DateKind String -Depth 12
         $now=[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
         # 过期清单仍作为防倒退基准，不能作为新发布的有效内容。
@@ -145,7 +154,7 @@ function Invoke-ClearBarMirrorPublish {
     param($Session,$Target,$SigningKey,[string]$Kind,[string]$Digest,[scriptblock]$ReadPlan)
     if($Kind -cnotin 'Release','Notice' -or $Session.Origin -cne $Target.Origin -or
         $Digest -cnotmatch '\A[a-f0-9]{64}\z' -or $SigningKey.KeySize -ne 3072 -or
-        [Convert]::ToBase64String($SigningKey.ExportParameters($false).Modulus) -cne $Target.Modulus){
+        $Target.Modulus.Split(',') -cnotcontains [Convert]::ToBase64String($SigningKey.ExportParameters($false).Modulus)){
         throw 'Invalid publishing target, signer or approval.'
     }
     $plan=& $ReadPlan
@@ -160,6 +169,21 @@ function Invoke-ClearBarMirrorPublish {
         if((Invoke-ClearBarCos $Session GET $lock.Key -Anonymous).Status -ne 403){throw 'Publishing lock was not private.'}
         $plan=& $ReadPlan
         if($plan.Kind -cne $Kind -or $plan.Digest -cne $Digest){throw 'Source changed while waiting for lock.'}
+        if($Kind -ceq 'Notice' -and $plan.Data.pages -gt 0){
+            # 上台设备中断后可能留下同秒的不可变历史页。不同私钥的签名不同，
+            # 保留旧页并在锁内重新取一次编号，内容或授权范围变化时仍拒绝发布。
+            $page="v1/notices/$($plan.Serial)/$($plan.Data.commit)/page-1.json"
+            $occupied=(Invoke-ClearBarCos $Session GET $page).Status
+            if($occupied -eq 200){
+                $prior=$plan.Serial
+                Start-Sleep -Milliseconds 1050
+                Assert-ClearBarLock $Session $lock
+                $plan=& $ReadPlan
+                if($plan.Kind -cne $Kind -or $plan.Digest -cne $Digest -or $plan.Serial -le $prior){
+                    throw 'No fresh history slot or source changed. Pointer unchanged.'
+                }
+            } elseif($occupied -ne 404){throw 'Could not verify history slot.'}
+        }
         if($Kind -ceq 'Release'){
             Assert-ClearBarAdvance $plan (Read-ClearBarCloudFeed $Session $Target 'v1/desktop/latest.json' 'latest')
             Assert-ClearBarAdvance $plan (Read-ClearBarCloudFeed $Session $Target 'v1/desktop/releases.json' 'releases')

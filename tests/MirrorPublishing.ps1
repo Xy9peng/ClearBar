@@ -1,4 +1,5 @@
 #requires -Version 7.5
+# 2026/12/28 10:46:51  Xy9peng  模拟两把独立签名私钥交替发布与双向验签。
 # 完全离线。两个临时身份共享内存中的对象桶。不读取发行配置、Windows 证书库或设备凭据。
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
@@ -83,8 +84,11 @@ function Test-MirrorRefusal([scriptblock]$Run,[string]$Reason){
 }
 $cloud=[ClearBarMemoryObjects]::new()
 $testKey=[Security.Cryptography.RSA]::Create(3072)
+$secondKey=[Security.Cryptography.RSA]::Create(3072)
+$pinA=[Convert]::ToBase64String($testKey.ExportParameters($false).Modulus)
+$pinB=[Convert]::ToBase64String($secondKey.ExportParameters($false).Modulus)
 $spec=@{Origin='https://test-00000.cos.ap-shanghai.myqcloud.com';Channel='github';Feeds='rnp'
-    Modulus=[Convert]::ToBase64String($testKey.ExportParameters($false).Modulus)}
+    Modulus="$pinA,$pinB"}
 function New-OfflineDevice {
     $id=[guid]::NewGuid().ToString('N')
     $password=ConvertTo-SecureString ([guid]::NewGuid().ToString('N')) -AsPlainText -Force
@@ -139,6 +143,11 @@ try {
     Test-MirrorRefusal {New-ClearBarMirrorPlan $storeTarget Release 14 'unused' $false $false} 'Only the desktop'
     $noticePlan={New-ClearBarMirrorPlan $spec Notice 14 '' $true $false}
     $preview=& $noticePlan
+    $one=$spec.Clone()
+    $one.Modulus=$pinA
+    $onePlan=New-ClearBarMirrorPlan $one Notice 14 '' $true $false
+    Confirm-MirrorTest ($onePlan.Digest -cne $preview.Digest) 'approval binds both keys'
+    Test-MirrorRefusal {Invoke-ClearBarMirrorPublish $secondDevice $one $secondKey Notice $preview.Digest $noticePlan} 'Invalid publishing target'
     $sampleNote.RawFails=$true
     $draft=& $noticePlan
     Confirm-MirrorTest ($preview.Digest -ceq $draft.Digest -and $cloud.Count -eq $before) 'raw fallback and preview produce no object requests'
@@ -153,17 +162,32 @@ try {
     $cloud.SwapLock=$true
     Test-MirrorRefusal {Invoke-ClearBarMirrorPublish $firstDevice $spec $testKey Notice $preview.Digest $noticePlan} 'read-back failed'
     $cloud.SwapLock=$false
-    Test-MirrorRefusal {Invoke-ClearBarMirrorPublish $secondDevice $spec $testKey Notice $preview.Digest $noticePlan} 'other device'
+    Test-MirrorRefusal {Invoke-ClearBarMirrorPublish $secondDevice $spec $secondKey Notice $preview.Digest $noticePlan} 'other device'
     Confirm-MirrorTest ($cloud.Files.ContainsKey('locks/notice.lock') -and !$cloud.Uploads.Count) 'foreign lock preserved and no feed changed'
     $cloud.Files.Clear()
     $calls=@{n=0}
     $race={ $calls.n++; if($calls.n -eq 3){$sampleNote.Message='Concurrent change'}; & $noticePlan }
-    Test-MirrorRefusal {Invoke-ClearBarMirrorPublish $secondDevice $spec $testKey Notice $preview.Digest $race} 'Official content changed'
+    Test-MirrorRefusal {Invoke-ClearBarMirrorPublish $secondDevice $spec $secondKey Notice $preview.Digest $race} 'Official content changed'
     Confirm-MirrorTest (!$cloud.Files.ContainsKey($current) -and !$cloud.Files.ContainsKey('locks/notice.lock')) 'no announcement pointer after concurrent source change'
     $sampleNote.Message='Original'
-    $stamp=Invoke-ClearBarMirrorPublish $firstDevice $spec $testKey Notice $preview.Digest $noticePlan
+    # 强制第一次计划与上一台的孤立页同号，下一次读取必须使用新编号。
+    $abandoned=& $noticePlan
+    $path="v1/notices/$($abandoned.Serial)/$($abandoned.Data.commit)/page-1.json"
+    $orphan=New-ClearBarEnvelope $abandoned.Objects[$path] $secondKey
+    $cloud.Files[$path]=$orphan
+    $null=$cloud.Public.Add($path)
+    $attempt=@{count=0}
+    $resume={ $attempt.count++; if($attempt.count -le 2){$abandoned}else{& $noticePlan} }
+    $stamp=Invoke-ClearBarMirrorPublish $firstDevice $spec $testKey Notice $preview.Digest $resume
+    Confirm-MirrorTest ($stamp -gt $abandoned.Serial -and [object]::ReferenceEquals($cloud.Files[$path],$orphan)) 'abandoned same-second B page preserved on A retry'
     $data=Read-ClearBarCloudFeed $secondDevice $spec $current current
     Confirm-MirrorTest ($data.text -ceq 'Original' -and $data.serial -eq $stamp -and $cloud.Uploads[-1] -ceq $current) 'second device verifies notice after history'
+    # 跨过一秒的清单序号边界，再用另一台设备续签相同内容。
+    while([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -le $stamp){Start-Sleep -Milliseconds 60}
+    $updated=Invoke-ClearBarMirrorPublish $secondDevice $spec $secondKey Notice $preview.Digest $noticePlan
+    $data=Read-ClearBarCloudFeed $firstDevice $spec $current current
+    Confirm-MirrorTest ($data.serial -eq $updated -and $updated -gt $stamp) 'B renews A notice and A verifies B'
+    Test-MirrorRefusal {Read-ClearBarCloudFeed $firstDevice $one $current current} 'failed verification'
     $oldPlan=$preview.Clone()
     $oldPlan.Serial=$data.serial
     Test-MirrorRefusal {Assert-ClearBarAdvance $oldPlan $data} 'Signing time'
@@ -191,13 +215,18 @@ try {
     $dry=& $releasePlan
     $packageKey="v1/desktop/$tag/$fileName"
     $cloud.FailUpload=$packageKey
-    Test-MirrorRefusal {Invoke-ClearBarMirrorPublish $secondDevice $spec $testKey Release $dry.Digest $releasePlan} 'Public upload failed'
+    Test-MirrorRefusal {Invoke-ClearBarMirrorPublish $secondDevice $spec $secondKey Release $dry.Digest $releasePlan} 'Public upload failed'
     Confirm-MirrorTest (!$cloud.Files.ContainsKey($latest) -and !$cloud.Files.ContainsKey('locks/release.lock')) 'no version pointer when installer fails'
     $cloud.FailUpload=''
-    $null=Invoke-ClearBarMirrorPublish $secondDevice $spec $testKey Release $dry.Digest $releasePlan
+    $null=Invoke-ClearBarMirrorPublish $secondDevice $spec $secondKey Release $dry.Digest $releasePlan
     $record=Read-ClearBarCloudFeed $firstDevice $spec $latest latest
     Confirm-MirrorTest ($record.releases[0].sha256 -ceq $digest -and $cloud.Uploads[-3] -ceq $packageKey -and
         $cloud.Uploads[-2] -ceq 'v1/desktop/releases.json' -and $cloud.Uploads[-1] -ceq $latest) 'installer then index then latest with verified signature'
+    while([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -le $record.serial){Start-Sleep -Milliseconds 60}
+    $renewed=Invoke-ClearBarMirrorPublish $firstDevice $spec $testKey Release $dry.Digest $releasePlan
+    $record=Read-ClearBarCloudFeed $secondDevice $spec $latest latest
+    $index=Read-ClearBarCloudFeed $secondDevice $spec 'v1/desktop/releases.json' releases
+    Confirm-MirrorTest ($record.serial -eq $renewed -and $index.serial -eq $renewed) 'A renews B release and B verifies both pointers'
     $dry.Serial=$record.serial+1
     $record.releases[0].sha256='0'*64
     Test-MirrorRefusal {Assert-ClearBarAdvance $dry $record} 'changed installer'
@@ -208,5 +237,6 @@ try {
     if($samplePath -and [IO.File]::Exists($samplePath)){[IO.File]::Delete($samplePath)}
     foreach($device in $firstDevice,$secondDevice){$device.Http.Dispose();$device.Credential.Password.Dispose()}
     $testKey.Dispose()
+    $secondKey.Dispose()
     $cloud.Dispose()
 }

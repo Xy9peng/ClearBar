@@ -1,4 +1,5 @@
 #requires -Version 7.0
+# 2026/12/28 10:44:53  Xy9peng  指定证书离线生成清单时接受任一已配置信任公钥。
 # 本地生成签名清单。没有上传、开权限、创建发布或替换用户程序的操作。
 [CmdletBinding()]
 param(
@@ -59,7 +60,7 @@ try {
     if(!$signer -or $signer.KeySize -ne 3072){throw 'RSA-3072 is required.'}
     $public=$signer.ExportParameters($false)
     $modulus=[Convert]::ToBase64String($public.Modulus)
-    if([Convert]::ToBase64String($public.Exponent) -cne 'AQAB' -or ($Kind -ne 'Fixture' -and $pinned -cne $modulus)){
+    if([Convert]::ToBase64String($public.Exponent) -cne 'AQAB' -or ($Kind -ne 'Fixture' -and $pinned.Split(',') -cnotcontains $modulus)){
         throw 'Signing key does not match the trusted profile.'
     }
     if($Kind -eq 'Fixture'){New-ClearBarFixture}

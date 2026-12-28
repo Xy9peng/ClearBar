@@ -1,3 +1,4 @@
+# 2026/12/28 10:44:53  Xy9peng  双渠道支持第二把清单公钥，Actions 复用本地配置校验。
 # 直接运行时仅检查两份配置，不编译、不联网、不打印值。构建时由脚本显式选择渠道。
 function Get-ClearBarConfigDirectory {
     if($env:CLEARBAR_CONFIG_DIR) {
@@ -29,17 +30,23 @@ function Assert-ClearBarCloudOrigin([string]$Origin) {
 function Get-ClearBarDeliveryResource([string]$Channel,$Value) {
     $fields=@{}
     foreach($entry in $Value.EnumerateObject()){
-        if($entry.Name -cnotin 'origin','modulus','feeds' -or $fields.ContainsKey($entry.Name)){throw 'Invalid field'}
+        if($entry.Name -cnotin 'origin','modulus','secondaryModulus','feeds' -or $fields.ContainsKey($entry.Name)){throw 'Invalid field'}
         $fields[$entry.Name]=$entry.Value.GetString()
     }
     Assert-ClearBarCloudOrigin $fields.origin
-    if($fields.Count -ne 3 -or
-       $fields.modulus -cnotmatch '\A[A-Za-z0-9+/]{512}\z' -or
-       !$fields.feeds -or $fields.feeds -cnotmatch '\Ar?n?p?\z' -or
+    if(!$fields.modulus -or !$fields.feeds -or $fields.feeds -cnotmatch '\Ar?n?p?\z' -or
        ($Channel -ceq 'store' -and $fields.feeds -cne 'n')){throw 'Invalid fields'}
-    $modulus=[Convert]::FromBase64String($fields.modulus)
-    if($modulus[0] -lt 128 -or !($modulus[-1] -band 1)){throw 'Invalid public key'}
-    return ($fields.origin,$fields.modulus,$fields.feeds -join '|')
+    $pins=@($fields.modulus)
+    if($fields.ContainsKey('secondaryModulus')){
+        if(!$fields.secondaryModulus -or $fields.secondaryModulus -ceq $fields.modulus){throw 'Expected two distinct public keys'}
+        $pins+=$fields.secondaryModulus
+    }
+    foreach($pin in $pins){
+        if($pin -cnotmatch '\A[A-Za-z0-9+/]{512}\z'){throw 'Invalid public key'}
+        $bytes=[Convert]::FromBase64String($pin)
+        if($bytes[0] -lt 128 -or !($bytes[-1] -band 1)){throw 'Invalid public key'}
+    }
+    return ($fields.origin,($pins -join ','),$fields.feeds -join '|')
 }
 
 function Get-ClearBarReleaseConfig([switch]$Msix,[switch]$UseLocalConfig) {
@@ -86,6 +93,16 @@ function Get-ClearBarReleaseConfig([switch]$Msix,[switch]$UseLocalConfig) {
         $settings=@{channel='store';feedbackUrl=$env:CLEARBAR_STORE_FEEDBACK_URL}
     } else {
         $settings=@{channel='github';feedbackUrl=$env:CLEARBAR_FEEDBACK_URL;countUrl=$env:CLEARBAR_COUNT_URL}
+        # 只读取桌面分流的公开字段。手动工作流必须配置完整，普通源码构建仍允许省略。
+        if($env:CLEARBAR_DELIVERY_JSON){
+            $doc=$null
+            try {
+                if($env:CLEARBAR_DELIVERY_JSON.Length -gt 4096){throw 'Invalid size'}
+                $doc=[Text.Json.JsonDocument]::Parse($env:CLEARBAR_DELIVERY_JSON)
+                $settings.delivery=Get-ClearBarDeliveryResource 'github' $doc.RootElement
+            } catch {throw 'Invalid desktop delivery variable.'}
+            finally {if($doc){$doc.Dispose()}}
+        }
     }
     foreach($url in $settings['feedbackUrl'],$settings['countUrl']) {
         if($url -and $url -cnotmatch '\Ahttps://script\.google\.com/macros/s/[A-Za-z0-9_-]+/exec\z') {
