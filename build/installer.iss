@@ -89,7 +89,9 @@ Name: "login"; Description: "{cm:StartLogin}"; Flags: checkablealone; Check: Fre
 Name: "login\quick"; Description: "{cm:TryQuick}"; Check: FreshInstall
 
 [Files]
-Source: "{#Program}"; DestDir: "{app}"; Flags: ignoreversion
+; 交互安装失败时从本次安装包解出报告入口，不运行目标目录中的残留文件。
+Source: "{#Program}"; DestName: "ClearBar.Failure.exe"; Flags: dontcopy
+Source: "{#Program}"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: ProgramCopied
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion; Check: not KeepFolderLicense
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "ClearBar.LICENSE.txt"; Flags: ignoreversion; Check: KeepFolderLicense
 
@@ -113,6 +115,49 @@ Type: dirifempty; Name: "{app}"
 var
     NewProfile: Boolean;
     RemovalEvent: THandle;
+    InstallStarted, ProgramWritten, InstallDone, CancelledByUser: Boolean;
+
+procedure ProgramCopied;
+begin
+    ProgramWritten := True;
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+    if CurStep = ssInstall then InstallStarted := True;
+    if CurStep = ssDone then InstallDone := True;
+end;
+
+procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
+begin
+    if InstallStarted and Cancel and not WizardSilent then
+    begin
+        if Confirm then
+        begin
+            Confirm := False;
+            Cancel := MsgBox(SetupMessage(msgExitSetupMessage), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES;
+        end;
+        CancelledByUser := Cancel;
+    end;
+end;
+
+// 仅在实际进入安装步骤且未正常完成时尝试。绝不上传原始安装日志或用户目录。
+procedure DeinitializeSetup;
+var
+    Stage: String;
+    Status: Integer;
+begin
+    if (not InstallStarted) or InstallDone or CancelledByUser or WizardSilent then Exit;
+    if ProgramWritten then Stage := 'InstallFinish' else Stage := 'InstallFiles';
+    try
+        ExtractTemporaryFile('ClearBar.Failure.exe');
+        if not Exec(ExpandConstant('{tmp}\ClearBar.Failure.exe'), '--failure-report ' + Stage + ' 00000000',
+            ExpandConstant('{tmp}'), SW_SHOWNORMAL, ewWaitUntilTerminated, Status) then
+            Log('ClearBar feedback unavailable');
+    except
+        Log('ClearBar feedback unavailable');
+    end;
+end;
 
 // 只供原位便携更新使用，返回是否免注册安装。无参数及副作用。
 function PortableUpdate: Boolean;

@@ -39,6 +39,13 @@ try {
             $zip.Write($data,0,$data.Length)
         } finally { $zip.Dispose() }
     } finally { $output.Dispose() }
+    # 由 WPF 从包资源读取字库，无需安装、解压或写入用户字体目录。
+    $fonts=[Resources.ResourceWriter]::new("$PSScriptRoot\$obj\Fonts.resources")
+    try {
+        foreach($face in 'Medium','Bold') {
+            $fonts.AddResource("fonts/$($face.ToLowerInvariant()).ttf",[IO.File]::OpenRead("$PSScriptRoot\src\UI\Fonts\$face.ttf"),$true)
+        }
+    } finally { $fonts.Dispose() }
     $csc = "$env:windir\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
     & $csc /nologo /codepage:65001 "/out:$obj\Icon.exe" build\Icon.cs
     if($LASTEXITCODE){throw 'Icon build failed'}
@@ -52,15 +59,16 @@ try {
         '/reference:System.Numerics.dll,System.Numerics.Vectors.dll,System.Runtime.dll,System.Runtime.WindowsRuntime.dll,System.Runtime.InteropServices.WindowsRuntime.dll')
     # 显式列出应用与测试共用的模块，避免把本地实验、测试宿主和生成器编入主程序。
     $shared=@(
-        'src\Engine.cs','src\Taskbar\DisplayProfiles.cs','src\MediaHistory.cs','src\ExitCommand.cs','src\LoginStartup.cs','src\Taskbar\WindowPolicy.cs',
+        'src\Engine.cs','src\Taskbar\DisplayProfiles.cs','src\Taskbar\StartOptions.cs','src\UI\StartEditor.cs','src\MediaHistory.cs','src\ExitCommand.cs','src\LoginStartup.cs','src\Taskbar\WindowPolicy.cs',
         'src\UI\Locale.cs','src\UI\Scenes.cs','src\UI\WindowSettings.cs','src\UI\MediaChooser.cs','src\UI\MediaCovers.cs','src\UI\HelpTips.cs','src\UI\NoticeReader.cs',
         'src\Taskbar\NativeTaskbar.cs','src\Taskbar\Probe.cs','src\Taskbar\Recovery.cs',
-        'src\Taskbar\Segments.cs','src\Taskbar\GapMaterial.cs','src\Taskbar\TaskbarLayer.cs',
+        'src\Taskbar\Segments.cs','src\Taskbar\GlassEffect.cs','src\Taskbar\Refraction.cs','src\Taskbar\EdgeProjection.cs','src\Taskbar\EdgeWorker.cs',
+        'src\UI\GlassPreview.cs','src\UI\PanelGlass.cs','src\Taskbar\GapMaterial.cs','src\Taskbar\TaskbarLayer.cs',
         'src\Taskbar\TaskbarGuard.cs','src\Taskbar\Motion.cs',
         'src\Updates\Upgrade.cs','src\Updates\NoticeHistory.cs','src\Updates\Updates.cs','src\Updates\NewsAlerts.cs',
         'src\Updates\Delivery.cs','src\Updates\SignedFeed.cs','src\Updates\DeliveryState.cs',
-        'src\Feedback\Participation.cs','src\Feedback\Diagnostics.cs','src\Feedback\Feedback.cs','src\Feedback\Attachments.cs',
-        "/resource:$obj\Languages.gz,Languages.gz",'/resource:src\UI\Panel.xaml,Panel.xaml',
+        'src\Feedback\Participation.cs','src\Feedback\Diagnostics.cs','src\Feedback\Feedback.cs','src\Feedback\FailureReport.cs','src\Feedback\Attachments.cs',
+        '/resource:src\UI\Fonts\OFL.txt,ClearBar.Rounded.OFL.txt',"/resource:$obj\Languages.gz,Languages.gz",'/resource:src\UI\Panel.xaml,Panel.xaml',
         '/reference:PresentationCore.dll,PresentationFramework.dll,System.Xaml.dll'
     )
     $ui=@('src\App.cs','src\Taskbar\BarSession.cs','src\UI\Displays.cs','src\UI\Console.cs','src\UI\Appearance.cs','src\UI\WindowBehavior.cs')
@@ -77,7 +85,7 @@ try {
             [IO.File]::WriteAllText($file,$item.Value)
             $endpoint+="/resource:$obj\$($item.Key),$($item.Key)"
         }
-        & $csc /nologo /codepage:65001 /utf8output $flavor /lib:$wpf $desktop @composition @renderer /target:winexe /platform:x64 /optimize+ "/out:$bin\ClearBar.exe" "/win32icon:$obj\ClearBar.ico" /win32manifest:src\app.manifest @ui @endpoint @shared
+        & $csc /nologo /codepage:65001 /utf8output $flavor /lib:$wpf $desktop @composition @renderer "/resource:$obj\Fonts.resources,ClearBar.g.resources" /target:winexe /platform:x64 /optimize+ "/out:$bin\ClearBar.exe" "/win32icon:$obj\ClearBar.ico" /win32manifest:src\app.manifest @ui @endpoint @shared
         if($LASTEXITCODE){throw 'ClearBar build failed'}
     } finally {
         foreach($file in $tempFiles){[IO.File]::Delete($file)}
@@ -89,7 +97,7 @@ try {
             '/reference:System.Runtime.dll,System.Runtime.WindowsRuntime.dll,System.Runtime.WindowsRuntime.UI.Xaml.dll,System.Runtime.InteropServices.WindowsRuntime.dll',
             'tests\Native\XamlAppearance.cs')
     }
-    & $csc /nologo /codepage:65001 /utf8output /lib:$wpf $desktop /platform:x64 "/out:$obj\Tests.exe" @composition @renderer @shared tests\Tests.cs tests\PanelTests.cs tests\DeliveryTests.cs @native
+    & $csc /nologo /codepage:65001 /utf8output /lib:$wpf $desktop /platform:x64 "/out:$obj\Tests.exe" "/resource:$obj\Fonts.resources,Tests.g.resources" @composition @renderer @shared tests\Tests.cs tests\PanelTests.cs tests\GlassTests.cs tests\FailureTests.cs tests\DeliveryTests.cs @native
     if($LASTEXITCODE){throw 'Test build failed'}
     $testArgs=@('--candidate')
     if($TestXaml){$testArgs+='--native'}

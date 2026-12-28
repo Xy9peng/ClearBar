@@ -18,6 +18,7 @@ namespace ClearBar
     internal static class Diagnostics
     {
         internal const int MaxReport=960;
+        internal const int GaussianFallback=9;
         const int MaxFile=32768;
         internal const int MaxDetail=36*1024;
         static readonly string Folder=Path.GetDirectoryName(Engine.Regions);
@@ -59,8 +60,13 @@ namespace ClearBar
             return data.ToArray();
         }
 
+        internal static string[] ReportEvents()
+        {
+            lock(Gate)return Engine.Logging?Recent(FileName,Engine.KeepDays,DateTime.UtcNow):new string[0];
+        }
+
         static readonly Regex Allowed=new Regex(
-            @"\A[0-9]{14} (?:[0-5] [0-8] 0x[A-F0-9]{8} [01][0-2]|"+
+            @"\A[0-9]{14} (?:(?:[0-7] [0-8]|[36] 9) 0x[A-F0-9]{8} [01][0-2]|"+
             @"! (?:login|readTask|register|verifyTask|media|update|notice|feedback|crash|exit|app|taskbar) 0x[A-F0-9]{8}|"+
             @"@ (?:Verify|Open|Init|Bridge|Connect|Retry|Wait|Partial|Send|Ready|Late) [0-9]{1,5} [0-9]{1,2}/[0-9]{1,2} 0x[A-F0-9]{8}|"+
             @"# ("+string.Join("|",Enum.GetNames(typeof(Step)))+@") [0-9]{1,6} [0-5][0-9]{2} "+
@@ -333,8 +339,8 @@ namespace ClearBar
             }
             catch(Exception){result.Append("DPI unavailable");}
             finally{if(before!=IntPtr.Zero){SetThreadDpiAwarenessContext(before);}}
-            result.Append("\nmode 0=clear 1=acrylic 2=dark 3=split 4=motion 5=picture");
-            result.Append("\npath 0=starting 1=XAML 2=composite 3=split 4=pending 5=error 6=legacy 7=paused 8=stopped");
+            result.Append("\nmode 0=clear 1=acrylic 2=dark 3=split 4=motion 5=picture 6=liquid 7=gaussian");
+            result.Append("\npath 0=starting 1=XAML 2=composite 3=split 4=pending 5=error 6=legacy 7=paused 8=stopped 9=gaussian-fallback");
             if(Engine.Logging)
             {
                 try

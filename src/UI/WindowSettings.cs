@@ -35,7 +35,10 @@ namespace ClearBar
                 layer.Clip=null;
                 return;
             }
-            if(layer.Visibility==Visibility.Visible && split==(layer.Clip!=null)) return;
+            var island=(Canvas)panel.FindName("Island");
+            bool third=island.Children[0].Visibility==Visibility.Visible;
+            if(layer.Visibility==Visibility.Visible && split==(layer.Clip!=null) &&
+                (!split || ((GeometryGroup)layer.Clip).Children.Count==(third?3:2))) return;
             if(layer.Children.Count==0)
             {
                 // 多取一圈像素，左右和下侧镜像延伸，防止高斯模糊产生透明边缘。
@@ -55,13 +58,13 @@ namespace ClearBar
             if(split)
             {
                 var ends=new GeometryGroup();
-                var island=(Canvas)panel.FindName("Island");
                 foreach(Border piece in island.Children)
                 {
+                    if(piece.Visibility!=Visibility.Visible)continue;
                     double x=Canvas.GetLeft(piece);
                     bool left=double.IsNaN(x) || x==0;
                     double r=left?piece.CornerRadius.TopRight:piece.CornerRadius.TopLeft;
-                    ends.Children.Add(new RectangleGeometry(new Rect(left?-r:x,0,piece.Width+r,piece.Height),r,r));
+                    ends.Children.Add(new RectangleGeometry(new Rect(left?-r:x,0,piece.Width+(piece==island.Children[0]?0:r),piece.Height),r,r));
                 }
                 ends.Freeze();
                 layer.Clip=ends;

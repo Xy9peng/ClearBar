@@ -40,8 +40,8 @@ using Forms=System.Windows.Forms;
 
 [assembly: AssemblyTitle("澄栏 ClearBar")]
 [assembly: AssemblyProduct("ClearBar")]
-[assembly: AssemblyVersion("1.0.15.0")]
-[assembly: AssemblyInformationalVersion("1.0.20261228.15")]
+[assembly: AssemblyVersion("1.0.16.0")]
+[assembly: AssemblyInformationalVersion("1.0.20261228.16")]
 [assembly: AssemblyCompany("Xy9peng")]
 
 namespace ClearBar {
@@ -53,10 +53,11 @@ namespace ClearBar {
         readonly DispatcherTimer saveTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(150)};
         readonly RadioButton[] styles=new RadioButton[Engine.Modes.Length];
         readonly TextBlock status,detail,panelValue,barValue;
-        readonly Border tint,badge;
+        readonly Border badge;
         readonly System.Windows.Shapes.Ellipse dot;
         readonly System.Windows.Shapes.Rectangle strip;
         readonly Canvas island,previewApps,previewTray;
+        readonly StartEditor startEditor;
         readonly StackPanel barOptions;
         readonly Stopwatch launch;
         readonly bool atLogin;
@@ -66,7 +67,7 @@ namespace ClearBar {
         ExitCommand exitCommand;
         bool commandExit,saveFailed;
         readonly Segments segments=new Segments();
-        readonly TaskbarGuard guard=new TaskbarGuard();
+        readonly TaskbarGuard guard;
         readonly TextBlock renderer;
         IntPtr Controller { get { return new WindowInteropHelper(this).Handle; } }
         bool readyLogged;
@@ -93,8 +94,9 @@ namespace ClearBar {
         static extern IntPtr SendMessage(IntPtr h,uint msg,IntPtr kind,IntPtr image);
 
         /// <summary>初始化面板与托盘。登录时从主入口起计时，有限等待任务栏内容层。</summary>
-        public App(EventWaitHandle show,int initialStyle,bool atLogin,Stopwatch clock)
+        public App(EventWaitHandle show,int initialStyle,bool atLogin,Stopwatch clock,TaskbarGuard monitor)
         {
+            guard=monitor;
             signal=show;
             launch=clock;
             this.atLogin=atLogin;
@@ -115,6 +117,7 @@ namespace ClearBar {
             using(var stream=typeof(App).Assembly.GetManifestResourceStream("Panel.xaml"))
                 panel=(Grid)XamlReader.Load(stream);
             Content=panel;
+            GlassPreview.Bind(panel);
             double scale=Math.Min(1,Math.Max(0.1,Math.Min((SystemParameters.WorkArea.Height-30)/panel.Height,
                 (SystemParameters.WorkArea.Width-20)/panel.Width)));
             Width=Math.Ceiling(panel.Width*scale);
@@ -124,7 +127,6 @@ namespace ClearBar {
             {
                 if(e.LeftButton==System.Windows.Input.MouseButtonState.Pressed) DragMove();
             };
-            tint=(Border)panel.FindName("Tint");
             badge=(Border)panel.FindName("Badge");
             dot=(System.Windows.Shapes.Ellipse)panel.FindName("Dot");
             strip=(System.Windows.Shapes.Rectangle)panel.FindName("Strip");
@@ -147,6 +149,7 @@ namespace ClearBar {
             IsVisibleChanged+=delegate
             {
                 if(!IsVisible && mediaChooser!=null) mediaChooser.Close();
+                if(!IsVisible && startEditor!=null) startEditor.Close();
                 if(IsVisible && Engine.IsMedia(normalStyle)) ShowMediaSettings();
                 else ShowPreview();
                 if(!IsVisible && swatch!=null)
@@ -182,7 +185,9 @@ namespace ClearBar {
             panelSlider.ValueChanged+=delegate
             {
                 Engine.PanelTransparency=(int)panelSlider.Value;
-                DelaySave();
+                panelValue.Text=Engine.PanelTransparency+"%";
+                PanelGlass.Transparency(panel,glass,Engine.PanelTransparency,lenses);
+                ScheduleSave();
             };
             barSlider.ValueChanged+=delegate
             {
@@ -208,6 +213,22 @@ namespace ClearBar {
             };
             applyTimer.Tick+=delegate{applyTimer.Stop();Try(ApplyDisplays);};
             saveTimer.Tick+=delegate{Try(SaveChanges);};
+            startEditor=new StartEditor(panel,delegate(DisplayProfile target,StartOptions choice)
+            {
+                if(Engine.Editing!=target || editing==null || !CanEdit(editing))return false;
+                var old=target.Start;
+                target.Start=choice;
+                try { SaveChanges(); }
+                catch(Exception error)
+                {
+                    target.Start=old;
+                    TaskbarGuard.Log("start settings",error);
+                    return false;
+                }
+                Try(delegate{Highlight();Check();});
+                return true;
+            },delegate{return editing==null || !NativeTransport.Included || !Engine.NativePreferred?
+                (bool?)null:editing.native.StartSupport(editing.target.Bar);});
             var nativeOption=(CheckBox)panel.FindName("Native");
             if(!NativeTransport.Included)
             {
@@ -1170,6 +1191,7 @@ namespace ClearBar {
                 Application.Current.Resources["CB"+item.Key]=item.Value[Locale.Index+1];
             }
             var panel=(Grid)Content;
+            Locale.Typography(panel);
             string name=Locale.Index==0?"澄栏":Locale.Index<4?"澄欄":"ClearBar";
             Title=Locale.Index<4?name+"  ClearBar":name;
             ((TextBlock)panel.FindName("Brand")).Text=name;
@@ -1398,6 +1420,11 @@ namespace ClearBar {
         void DelaySave()
         {
             Highlight();
+            ScheduleSave();
+        }
+
+        void ScheduleSave()
+        {
             saveTimer.Stop();
             saveTimer.Start();
         }
@@ -1469,10 +1496,11 @@ namespace ClearBar {
         /// <summary>切换外观索引 i，更新面板并尝试设置当前系统窗口。无返回值。</summary>
         void Choose(int i)
         {
+            if(startEditor!=null) startEditor.Close();
             if(mediaChooser!=null) mediaChooser.Close();
             if(palette!=null && palette.Visibility==Visibility.Visible){OpenPalette(false);}
             // 首页与托盘只改常规样式，最大化的临时选择由控制台单独管理。
-            if(Engine.IsMedia(i) && swatch!=null){swatch.Close();}
+            if((Engine.IsMedia(i) || Engine.Optical(i)) && swatch!=null){swatch.Close();}
             if(i==Engine.Split)
             {
                 if(swatch!=null)
@@ -1496,8 +1524,8 @@ namespace ClearBar {
             DelaySave();
             if(IsVisible && page==0)
             {
-                // 按六种样式在两行三列中的相对位置切入新设置，不移动选项本身。
-                int column=i%3-previous%3;
+                // 按八种样式在两行四列中的相对位置切入新设置，不移动选项本身。
+                int column=i%4-previous%4;
                 var card=(FrameworkElement)panel.FindName("StyleCard");
                 EnterPage(card,Math.Sign(column)*12,column==0?Math.Sign(i-previous)*9:0);
             }
@@ -1537,12 +1565,13 @@ namespace ClearBar {
             ((StackPanel)panel.FindName("MediaOptions")).Visibility=motion?Visibility.Visible:Visibility.Collapsed;
             if(motion){ShowMediaSettings();}
             else{ShowPreview();}
-            sample.Visibility=normalStyle==Engine.Split || motion?Visibility.Collapsed:Visibility.Visible;
+            sample.Visibility=normalStyle==Engine.Split || motion || Engine.Optical(normalStyle)?Visibility.Collapsed:Visibility.Visible;
             bool split=normalStyle==Engine.Split;
             ((Grid)panel.FindName("SplitOptions")).Visibility=split?Visibility.Visible:Visibility.Collapsed;
             foreach(Border piece in island.Children)
             {
-                if(Engine.SplitGlass)
+                if(Engine.Optical(basis)) piece.Background=Brushes.Transparent;
+                else if(Engine.SplitGlass)
                 {
                     uint value=Engine.ColorValue(1);
                     piece.Background=new SolidColorBrush(Color.FromArgb((byte)(value>>24),(byte)value,(byte)(value>>8),(byte)(value>>16)));
@@ -1555,19 +1584,28 @@ namespace ClearBar {
                 }
             }
             island.Visibility=split?Visibility.Visible:Visibility.Collapsed;
-            Canvas.SetLeft(previewApps,split?22:131);
-            Canvas.SetLeft(previewTray,split?239:131);
+            ShowAppliedStart();
             panelValue.Text=Engine.PanelTransparency+"%";
             barValue.Text=Engine.BarTransparency+"%";
             bool edge=Engine.ClearGlass && !SystemParameters.HighContrast;
             ApplyLiquid(panel,edge);
-            tint.Opacity=glass?1-.88*Engine.PanelTransparency/100.0:1;
             uint selected=normalStyle==2?Engine.DarkTint:Engine.Tint;
             ((Border)panel.FindName("TintChip")).Background=new SolidColorBrush(Rgb(selected));
             ((TextBlock)panel.FindName("TintHex")).Text="#"+selected.ToString("X6");
-            ShowUntintedPreview(panel,Engine.AutoAcrylic && (normalStyle==1 || (normalStyle==Engine.Split && Engine.SplitGlass)));
+            ShowUntintedPreview(panel,Engine.AutoAcrylic && (normalStyle==1 || (normalStyle==Engine.Split && Engine.Editing.SplitMaterial==1)));
+            GlassPreview.Show(panel,basis,split);
             uint color=Engine.ColorValue(normalStyle);
             material.Color=Color.FromArgb((byte)(color>>24),(byte)color,(byte)(color>>8),(byte)(color>>16));
+        }
+
+        // 主页只展示该屏已经确认的按钮。未应用的图标和布局只存在于草稿预览中。
+        void ShowAppliedStart()
+        {
+            bool split=normalStyle==Engine.Split;
+            bool acknowledged=editing!=null && editing.native.AppliedStart==Engine.Editing.Start &&
+                NativeTransport.Included && Engine.NativePreferred && !SystemParameters.HighContrast;
+            StartEditor.Preview(Engine.Editing.Start,previewApps,island,split,acknowledged);
+            Canvas.SetLeft(previewTray,split?239:Canvas.GetLeft(previewApps));
         }
 
         void Reveal(){Show();WindowState=WindowState.Normal;Activate();}
@@ -1575,7 +1613,7 @@ namespace ClearBar {
         bool ExitBlocked()
         {
             if(quitting || downloading || sending || addingFile ||
-                feedbackFiles.Count!=0 || ComponentDispatcher.IsThreadModal || (mediaChooser!=null && mediaChooser.IsOpen)) return true;
+                feedbackFiles.Count!=0 || ComponentDispatcher.IsThreadModal || (mediaChooser!=null && mediaChooser.IsOpen) || (startEditor!=null && startEditor.IsOpen)) return true;
 #if !MSIX
             if(changingLogin || removal!=null || pending!=null) return true;
 #endif
@@ -1618,6 +1656,7 @@ namespace ClearBar {
                 return;
             }
             exitStarted=true;
+            if(startEditor!=null) startEditor.Close();
             if(mediaChooser!=null) mediaChooser.Close();
             windows.Dispose();
             StopScenes();
@@ -1665,6 +1704,8 @@ namespace ClearBar {
         /// <summary>处理启动参数 args 和单实例唤醒，运行桌面消息循环，无返回值。</summary>
         [STAThread] static void Main(string[] args)
         {
+            if(args.Length>0 && args[0]=="--failure-report"){FailureReport.Run(args);return;}
+            if(args.Length==1 && args[0]=="--glass-edge"){EdgeWorker.Run();return;}
             // 必须先于单实例唤醒、偏好读取和任何窗口创建。未运行时退出命令不启动应用。
             if(args.Length>0 && args[0]=="--exit")
             {
@@ -1695,7 +1736,7 @@ namespace ClearBar {
                     }
                     else{new LoginStartup().Setup(args[0]=="--setup-quick",false);}
                 }
-                catch(Exception ex){TaskbarGuard.Log("setup login",ex);}
+                catch(Exception ex){TaskbarGuard.Log("setup login",ex);if(args[0]!="--remove-login")FailureReport.Launch(FailureStage.LoginSetup,ex.HResult);}
                 return;
             }
 #endif
@@ -1725,6 +1766,8 @@ namespace ClearBar {
                     return;
                 }
                 App app=null;
+                var monitor=new TaskbarGuard{Restarted=restarting};
+                bool started=false;
                 AppDomain.CurrentDomain.UnhandledException+=delegate(object sender,UnhandledExceptionEventArgs e)
                 {
                     TaskbarGuard.Log("unhandled",e.ExceptionObject as Exception);
@@ -1740,17 +1783,20 @@ namespace ClearBar {
                         MessageBox.Show(Locale.Text("NoBar"),"ClearBar");
                         return;
                     }
+                    // 在载入主界面前复用还原监护，覆盖 XAML、字体及首次渲染故障。
+                    try{monitor.EnsureMonitor();}
+                    catch(Exception error){TaskbarGuard.Log("early monitor",error);}
                     var application=new Application();
-                    app=new App(show,initialStyle,atLogin,clock);
+                    app=new App(show,initialStyle,atLogin,clock,monitor);
                     try { app.exitCommand=new ExitCommand(ExitCommand.Name); }
                     catch(UnauthorizedAccessException ex){TaskbarGuard.Log("exit event",ex);}
                     catch(WaitHandleCannotBeOpenedException ex){TaskbarGuard.Log("exit event",ex);}
-                    app.guard.Restarted=restarting;
                     application.MainWindow=app;
 #if !MSIX
                     if(args.Length==1 && args[0]=="--update-failed")
                     {
                         app.Dispatcher.BeginInvoke(new Action(delegate{app.ShowWarning(true);}));
+                        FailureReport.Launch(FailureStage.Update,0);
                     }
                     Task.Delay(4200).ContinueWith(delegate(Task elapsed){Upgrade.CleanOldFiles();},TaskScheduler.Default);
 #endif
@@ -1763,6 +1809,7 @@ namespace ClearBar {
                     {
                         app.Show();
                     }
+                    started=true;
                     application.Run();
                     if(!app.quitting)
                     {
@@ -1813,9 +1860,10 @@ namespace ClearBar {
                         try { app.tray.Dispose(); }
                         catch(Exception cleanupError) { TaskbarGuard.Log("tray cleanup",cleanupError); }
                     }
-                    if(app==null || !app.guard.Alive)
+                    if(app==null || !app.ending)
                     {
-                        MessageBox.Show(error.Message,"ClearBar");
+                        if(monitor.Alive)monitor.NotifyFault(started,error.HResult);
+                        else if(!restarting)FailureReport.Launch(started?FailureStage.Runtime:FailureStage.Startup,error.HResult);
                     }
                 }
                 finally

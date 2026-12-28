@@ -174,6 +174,22 @@ partial class Tests
         Assert(second.FindGap() && second.Start==649 && second.End==1778,"secondary 100 percent");
         second.Add("unknown",new Rect(1150.5,0,59.2,48));
         Assert(second.FindGap() && second.Start==1258 && second.End==1778,"round outward around unknown controls");
+        var trio=new Segments.Layout{Width=1920,Height=48};
+        trio.Add("Taskbar.TaskbarFrameAutomationPeer",new Rect(0,0,1920,48));
+        trio.Add("Taskbar.TaskListButtonAutomationPeer",new Rect(840,0,240,48));
+        trio.Add("TrayNotifyWnd",new Rect(1660,0,260,48));
+        Assert(!trio.FindGap(true),"unverified start cannot trigger three islands");
+        trio.Add("StartButton",new Rect(4,0,48,48));
+        Assert(trio.FindGap(true) && trio.Start==100 && trio.End==792 && trio.SecondStart==1128 &&
+            trio.SecondEnd==1612 && trio.ContainsGap(300) && trio.ContainsGap(1400) &&
+            !trio.ContainsGap(41) && !trio.ContainsGap(906) && !trio.ContainsGap(1720),
+            "three islands protect start, centered apps and tray");
+        trio.Add("battery",new Rect(1390,0,70,48));
+        Assert(trio.FindGap(true) && !trio.ContainsGap(1400) && !trio.ContainsGap(1464),"unknown monitor keeps a margin");
+        Assert(trio.FindGap() && trio.SecondStart==0 && trio.SecondEnd==0,"disabled layout uses one gap");
+        Assert(Segments.Decode(childRecord+" 1700 2222 11",out window)==null &&
+            Segments.Decode(childRecord+" 2147483647 2222 11",out window)==null &&
+            Segments.Decode(childRecord+" 2000 2120 11",out window)==null,"invalid second cut cannot be restored");
         var thin=new Segments.Layout{Width=1920,Height=2};
         thin.Add("Taskbar.TaskbarFrameAutomationPeer",new Rect(0,0,1920,2));
         thin.Add("Taskbar.TaskListButtonAutomationPeer",new Rect(0,0,60,2));
@@ -302,6 +318,21 @@ partial class Tests
                 Assert(restart.Update(scan,out failed)==1 && failed==0,"original region can be reused");
                 restart.Update(null,out failed);
                 Assert(failed==0 && !File.Exists(path),"second cycle clears only the test journal");
+                foreach(bool square in new[]{false,true})
+                {
+                    var areas=new Segments.Layout{Content=child.Handle,Owner=probe.Owner(form.Handle),Width=1280,Height=120,
+                        Start=172,End=455,SecondStart=812,SecondEnd=1080,Square=square};
+                    scan[form.Handle]=areas;
+                    Assert(restart.Update(scan,out failed)==1 && failed==0,"owned window accepts two gaps");
+                    var loaded=Segments.Decode(File.ReadAllText(path).Trim(),out recorded);
+                    Assert(loaded!=null && loaded.SecondStart==812 && loaded.SecondEnd==1080 &&
+                        loaded.Square==square,"two gap journal preserves shape");
+                    var restoredGuard=new Segments(probe,path,System.Diagnostics.Process.GetCurrentProcess().Id);
+                    restoredGuard.Update(null,out failed);
+                    Assert(failed==0 && !File.Exists(path),"same controller recovers three islands");
+                    restart=new Segments(probe,path);
+                }
+                scan[form.Handle]=gap;
                 child.Region=new System.Drawing.Region(new System.Drawing.Rectangle(0,0,1280,120));
                 gap.Square=true;
                 Assert(restart.Update(scan,out failed)==1 && !gap.NoRegion,"square mode preserves original rectangle");
@@ -944,6 +975,14 @@ partial class Tests
         int[] split=render();
         Assert(contrast(split,42)<50 && contrast(split,202)>220 && contrast(split,362)<50,
             "split acrylic preview blurs only both ends");
+        var apps=(System.Windows.Controls.Canvas)panel.FindName("PreviewApps");
+        var islands=(System.Windows.Controls.Canvas)panel.FindName("Island");
+        StartEditor.Preview(new StartOptions(true,true,1,""),apps,islands,true,true);
+        WindowSettings.ShowUntintedPreview(panel,true,true);
+        var three=render();
+        Assert(contrast(three,22)<50 && contrast(three,122)>200 && contrast(three,202)<50 &&
+            contrast(three,302)>200 && contrast(three,362)<50,"three island acrylic masks refresh when already split");
+        StartEditor.Preview(StartOptions.Off,apps,islands,false,true);
         WindowSettings.ShowUntintedPreview(panel,false,false);
         Assert(layer.CacheMode==null && layer.Children.Count==0 && layer.Clip==null &&
             System.Linq.Enumerable.SequenceEqual(original,render()),"manual mode removes preview and restores original pixels");
@@ -984,6 +1023,9 @@ partial class Tests
                 app.Resources["CB"+row.Key]=Locale.Text(row.Key);
             }
             var panel=(System.Windows.Controls.Grid)System.Windows.Markup.XamlReader.Parse(template);
+            Locale.Typography(panel);
+            GlassPreview.Bind(panel);
+            if(index==0)CheckOpticalPreview(panel);
             HelpTips.Bind(panel);
             CheckWindowControls(panel);
             ((FrameworkElement)panel.FindName("MediaOptions")).Visibility=Visibility.Visible;
@@ -991,6 +1033,7 @@ partial class Tests
             panel.Arrange(new Rect(panel.DesiredSize));
             panel.UpdateLayout();
             CheckHelp(panel,template);
+            CheckStartEditor(panel);
             for(int i=0;i<Engine.Modes.Length;i++)
             {
                 var button=(System.Windows.Controls.RadioButton)panel.FindName("Style"+i);
@@ -1369,7 +1412,7 @@ partial class Tests
         Assert(Engine.Decode(legacy)==Engine.Split && Engine.Fullscreen==FullscreenAction.Stop,
             "first .12 profile retains normal style and global fullscreen action");
         for(int n=0;n<Engine.Modes.Length;n++)
-            Assert(Engine.MaximizedFor(n)==1,"previous global target initializes mode "+n);
+            Assert(Engine.MaximizedFor(n)==(n<Engine.Liquid?1:-1),"previous global target initializes legacy mode "+n);
         Engine.SetMaximized(Engine.Motion,2);
         Engine.SetMaximized(Engine.Split,-1);
         var snapshot=Engine.Encode(Engine.Motion,true);
@@ -1436,8 +1479,8 @@ partial class Tests
             int target=Engine.MaximizedFor(source);
             var decision=WindowDecision.Resolve(WindowCondition.Maximized,source,target,Engine.Fullscreen);
             var fullscreen=WindowDecision.Resolve(WindowCondition.Fullscreen,source,target,Engine.Fullscreen,decision.Override);
-            Assert(target==(source+5)%6 && decision.Style==target && decision.Override && fullscreen.Style==target &&
-                fullscreen.Action==FullscreenAction.Pause,"all six distinct targets persist without chaining "+source);
+            Assert(target==(source+Engine.Modes.Length-1)%Engine.Modes.Length && decision.Style==target && decision.Override && fullscreen.Style==target &&
+                fullscreen.Action==FullscreenAction.Pause,"all distinct targets persist without chaining "+source);
         }
         foreach(FullscreenAction policy in Enum.GetValues(typeof(FullscreenAction)))
         {
@@ -1497,7 +1540,7 @@ partial class Tests
         valid&=Engine.AutoAcrylic;
         untinted.IsChecked=false;
         untinted.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-        Assert(valid && !Engine.AutoAcrylic && !Engine.WatchWindows(0) && changed==12,"localized window controls "+Locale.Codes[Locale.Index]);
+        Assert(valid && !Engine.AutoAcrylic && !Engine.WatchWindows(0) && changed==Engine.Modes.Length+6,"localized window controls "+Locale.Codes[Locale.Index]);
         var section=(FrameworkElement)panel.FindName("WindowRules");
         var home=(FrameworkElement)panel.FindName("HomeSettings");
         var console=(FrameworkElement)panel.FindName("ConsolePage");
@@ -1512,14 +1555,14 @@ partial class Tests
             int before=changed;
             rules.SelectMode(i);
             valid&=max.SelectedIndex==0 && changed==before;
-            max.SelectedIndex=(i+1)%6+1;
+            max.SelectedIndex=(i+1)%Engine.Modes.Length+1;
             valid&=changed==before+1;
         }
         int edits=changed;
         for(int i=Engine.Modes.Length-1;i>=0;i--)
         {
             rules.SelectMode(i);
-            valid&=max.SelectedIndex==(i+1)%6+1 && label.Text.Contains(Locale.Text(Engine.Modes[i])) &&
+            valid&=max.SelectedIndex==(i+1)%Engine.Modes.Length+1 && label.Text.Contains(Locale.Text(Engine.Modes[i])) &&
                 full.SelectedIndex==2 && Engine.Fullscreen==FullscreenAction.Stop && changed==edits;
         }
         Assert(valid,"switching modes restores each dropdown without writes or fullscreen changes "+Locale.Codes[Locale.Index]);
@@ -1644,7 +1687,12 @@ partial class Tests
     {
         internal uint Explorer=42;
         internal int Receivers=2,Displays=2,Connects,Failures;
-        internal bool RejectSecond,HoldRestore;
+        internal bool RejectSecond,HoldRestore,RecognizeStart,Older;
+        internal override bool SendStart(IntPtr bar,IntPtr receiver,IntPtr client,byte[] data,out bool applied)
+        {
+            applied=!Older && RecognizeStart;
+            return !Older && Send(bar,receiver,client,BitConverter.ToInt32(data,0));
+        }
         internal bool Bridge=true;
         internal int Now,Result=unchecked((int)0x80070005);
         internal System.Threading.Tasks.Task<int> Pending;
@@ -2133,7 +2181,7 @@ partial class Tests
     static void CheckUpgrade(string path)
     {
         CheckRollback();
-        const string next="1.0.20261228.15",before="1.0.20261227.13";
+        const string next="1.0.20261228.16",before="1.0.20261227.13";
         string name="ClearBar-"+next+"-win-x64-Setup.exe";
         string url="https://github.com/Xy9peng/ClearBar/releases/download/"+next+"/"+name;
         var file=new ReleaseFile{Name=name,State="uploaded",Url=url,Size=new FileInfo(path).Length};
@@ -2239,6 +2287,8 @@ partial class Tests
                 "purge expired, future and untrusted log text");
             File.WriteAllLines(path,new[]{valid.Replace(" 1 2 "," 1 7 "),valid.Replace(" 1 2 "," 1 8 "),valid.Replace(" 1 2 "," 1 9 ")});
             Assert(Diagnostics.Recent(path,1,now).Length==2,"paused and stopped paths recorded without accepting unknown states");
+            File.WriteAllLines(path,new[]{valid.Replace(" 1 2 "," 6 9 "),valid.Replace(" 1 2 "," 3 9 "),valid.Replace(" 1 2 "," 7 9 ")});
+            Assert(Diagnostics.Recent(path,1,now).Length==2,"only liquid and split report refraction fallback");
             const string failure="20261224110100 ! login 0x80004005";
             File.WriteAllLines(path,new[]{failure,"20261224110100 ! private 0x80004005",failure+" file.txt",valid+" user"});
             recent=Diagnostics.Recent(path,7,now);
@@ -2974,6 +3024,9 @@ partial class Tests
         CheckUntintedPreview();
         CheckRecovery();
         CheckSegments();
+        CheckStartSettings();
+        CheckGlassSettings();
+        CheckFailureReport();
         CheckForeground();
         CheckColorEdges();
         CheckSolidIcons();
@@ -3018,21 +3071,23 @@ partial class Tests
         int channels=(Array.IndexOf(resources,"Feedback.url")>=0?1:0)+(Array.IndexOf(resources,"Count.url")>=0?1:0)
             +(Array.IndexOf(resources,"Delivery.public")>=0?1:0);
         Assert(Array.IndexOf(resources,"Panel.xaml")>=0 && Array.IndexOf(resources,"Languages.gz")>=0,"panel and compressed languages embedded");
+        Assert(Array.IndexOf(resources,"ClearBar.g.resources")>=0 && Array.IndexOf(resources,"ClearBar.Rounded.OFL.txt")>=0,
+            "rounded fonts and OFL notice in both channels");
 #if TASKBAR_XAML
-        Assert(resources.Length==3+channels && Array.IndexOf(resources,"ClearBar.Xaml.dll")>=0,"fixed XAML extension embedded");
+        Assert(resources.Length==5+channels && Array.IndexOf(resources,"ClearBar.Xaml.dll")>=0,"fixed XAML extension embedded");
 #else
-        Assert(resources.Length==2+channels && !NativeTransport.Included,"no native component in composite-only builds");
+        Assert(resources.Length==4+channels && !NativeTransport.Included,"no native component in composite-only builds");
 #endif
         CheckUpgrade(path);
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.0.15.0","candidate version");
-        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261228.15","release product version");
+        Assert(app.GetName().Version.ToString()=="1.0.16.0","candidate version");
+        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261228.16","release product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||
                 item.Name=="PresentationFramework" || item.Name=="System" || item.Name=="System.Core" || item.Name=="Microsoft.CSharp" || item.Name=="Microsoft.VisualBasic" ||
                 item.Name=="System.Runtime.WindowsRuntime" || item.Name=="System.Numerics" ||
-                ((item.Name=="Windows.System" || item.Name=="Windows.UI") && item.ContentType==AssemblyContentType.WindowsRuntime) ||
+                ((item.Name=="Windows.System" || item.Name=="Windows.UI" || item.Name=="Windows.Foundation" || item.Name=="Windows.Graphics") && item.ContentType==AssemblyContentType.WindowsRuntime) ||
                 item.Name=="UIAutomationClient" || item.Name=="UIAutomationTypes" ||
                 item.Name=="System.Runtime.Serialization" || item.Name=="System.Xaml" || item.Name=="System.Drawing" || item.Name=="System.Windows.Forms",item.Name);
         }

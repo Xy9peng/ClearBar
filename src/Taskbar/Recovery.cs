@@ -63,7 +63,7 @@ namespace ClearBar
                     continue;
                 }
                 // 窗口级策略只能覆盖整条任务栏，无法表示分段区域。
-                if(style==Engine.Split) continue;
+                if(style==Engine.Split || Engine.Optical(style)) continue;
                 uint owner=probe.Owner(window);
                 var current=new Accent{Mode=-1};
                 if(owner==0 || !probe.Access(window,ref current,false))

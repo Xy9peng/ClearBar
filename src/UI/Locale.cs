@@ -12,6 +12,23 @@ namespace ClearBar
         internal static readonly string[] Codes={"zh-CN","zh-TW","zh-HK","yue-HK","en-US","en-GB","ja-JP","ko-KR","ru-RU","de-DE","vi-VN","pl-PL"};
         internal static readonly Dictionary<string,string[]> Rows=new Dictionary<string,string[]>();
         internal static int Index;
+        static class Faces
+        {
+            internal static readonly System.Windows.Media.FontFamily SystemFace=
+                new System.Windows.Media.FontFamily("Segoe UI Variable Text, Microsoft YaHei UI");
+            internal static readonly System.Windows.Media.FontFamily Rounded=
+                new System.Windows.Media.FontFamily(new Uri("pack://application:,,,/"),
+                    "./fonts/#ClearBar Rounded, Segoe UI Variable Text, Microsoft YaHei UI");
+        }
+        internal static System.Windows.Media.FontFamily PanelFace {get{return Index<4?Faces.Rounded:Faces.SystemFace;}}
+        internal static void Typography(System.Windows.Controls.Grid panel)
+        {
+            System.Windows.Documents.TextElement.SetFontFamily(panel,PanelFace);
+            System.Windows.Documents.TextElement.SetFontWeight(panel,Index<4?System.Windows.FontWeights.Medium:System.Windows.FontWeights.Normal);
+            // 资源圆体没有小字号位图。固定使用双轴平滑，避免滑入结束时细笔画跳回整像素。
+            System.Windows.Media.TextOptions.SetTextHintingMode(panel,Index<4?
+                System.Windows.Media.TextHintingMode.Animated:System.Windows.Media.TextHintingMode.Auto);
+        }
 
         /// <summary>首次使用时解压内嵌词表，按系统界面语言选列。不访问网络或用户文件。</summary>
         static Locale()

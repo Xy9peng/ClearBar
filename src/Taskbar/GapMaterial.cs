@@ -66,18 +66,111 @@ namespace ClearBar
             DesktopWindowTarget target;
             SpriteVisual root,tint;
             CompositionBackdropBrush blur;
-            int left=-1,right,span,depth;
+            CompositionEffectBrush filter;
+            ShapeVisual rim;
+            readonly List<CompositionObject> optics=new List<CompositionObject>();
+            EdgeWorker edges;
+            bool degraded;
+            int mode,glassHeight,glassWidth;
+            internal bool Degraded {get{return degraded;}}
+            internal bool Pending {get{return edges!=null && !edges.Ready;}}
+            void ClearOptics()
+            {
+                if(edges!=null){edges.Dispose();edges=null;}
+                if(rim!=null){if(rim.Parent!=null)root.Children.Remove(rim);rim.Dispose();rim=null;}
+                foreach(var item in optics)item.Dispose();
+                optics.Clear();
+                if(filter!=null){root.Brush=null;filter.Dispose();filter=null;}
+                degraded=false;
+                glassHeight=0;
+            }
+            CompositionLinearGradientBrush Gradient(Compositor c,Vector2 end,Refraction.Stop[] colors)
+            {
+                var brush=c.CreateLinearGradientBrush();
+                optics.Add(brush);
+                brush.MappingMode=CompositionMappingMode.Absolute;
+                brush.StartPoint=Vector2.Zero;
+                brush.EndPoint=end;
+                foreach(var color in colors)
+                {
+                    uint v=color.Color;
+                    var stop=c.CreateColorGradientStop(color.Position,
+                        Windows.UI.Color.FromArgb((byte)(v>>24),(byte)(v>>16),(byte)(v>>8),(byte)v));
+                    brush.ColorStops.Add(stop);
+                    optics.Add(stop);
+                }
+                return brush;
+            }
+            void Contour(Compositor c,Refraction.Pane pane,CompositionBrush stroke,float thickness)
+            {
+                var outline=c.CreateRoundedRectangleGeometry();
+                optics.Add(outline);
+                float inset=thickness*.5f;
+                outline.Offset=new Vector2(inset,inset);
+                outline.Size=new Vector2(pane.Right-pane.Left-thickness,glassHeight-thickness);
+                outline.CornerRadius=new Vector2(Math.Max(0,pane.Radius-inset));
+                var band=c.CreateSpriteShape(outline);
+                optics.Add(band);
+                band.Offset=new Vector2(pane.Left,0);
+                band.StrokeBrush=stroke;
+                band.StrokeThickness=thickness;
+                rim.Shapes.Add(band);
+            }
+            // 用每段自己的像素坐标布光。只画窄阴影与局部反光，中央完全透出背景。
+            void Highlight(Compositor c,Segments.Layout clip)
+            {
+                rim=c.CreateShapeVisual();
+                rim.Size=new Vector2(glassWidth,glassHeight);
+                var shadow=Gradient(c,new Vector2(0,glassHeight),Refraction.Shadow);
+                float unit=Refraction.StrokeUnit(glassHeight);
+                foreach(var pane in Refraction.Panes(glassWidth,glassHeight,clip))
+                {
+                    float w=pane.Right-pane.Left,k=Refraction.LightSlope;
+                    // 沿 (1,k) 的投影，渐变位置为 (x+k*y)/(w+k*h)。
+                    float length=(w+k*glassHeight)/(1+k*k);
+                    var light=Gradient(c,new Vector2(length,k*length),Refraction.Reflections(w,glassHeight));
+                    Contour(c,pane,shadow,unit*Refraction.ShadowWidth);
+                    Contour(c,pane,light,unit*Refraction.LightWidth);
+                }
+                root.Children.InsertAtTop(rim);
+            }
+            internal void Optics(Compositor c,IntPtr bar,IntPtr front,int x,int y,int w,int h,Segments.Layout clip)
+            {
+                if(mode!=Engine.Liquid || degraded)return;
+                if(edges!=null && !edges.Matches(bar,front,x,y,w,h)){edges.Dispose();edges=null;}
+                if(edges==null)edges=new EdgeWorker();
+                try{if(edges.Place(bar,front,Handle,x,y,w,h,clip))return;}
+                catch(System.ComponentModel.Win32Exception){}
+                catch(System.IO.IOException){}
+                catch(DllNotFoundException){}
+                catch(EntryPointNotFoundException){}
+                catch(InvalidOperationException){}
+                // 系统不支持边缘投影时，明确回退到纯高斯，保留原选择。
+                ClearOptics();
+                SetMode(c,Engine.Gaussian,h);
+                degraded=true;
+            }
+            int left=-1,right,secondLeft,secondRight,span,depth;
+            bool square;
+            bool SameClip(Segments.Layout layout)
+            {
+                return layout==null?left<0:left==layout.Start && right==layout.End &&
+                    secondLeft==layout.SecondStart && secondRight==layout.SecondEnd &&
+                    square==layout.Square && span==layout.Width && depth==layout.Height;
+            }
 
             /// <summary>按 layout 只裁剪自有磨砂窗口，空值恢复整条。返回区域设置结果，不裁剪系统输入窗口。</summary>
             internal bool Clip(Segments.Layout layout)
             {
                 if(layout==null)
                 {
+                    if(left>=0 && edges!=null){edges.Dispose();edges=null;}
                     if(left>=0 && SetWindowRgn(Handle,IntPtr.Zero,true)==0){return false;}
                     left=-1;
                     return true;
                 }
-                if(left==layout.Start && right==layout.End && span==layout.Width && depth==layout.Height){return true;}
+                if(SameClip(layout))return true;
+                if(edges!=null){edges.Dispose();edges=null;}
                 IntPtr region=layout.Region(true);
                 if(region==IntPtr.Zero){return false;}
                 if(SetWindowRgn(Handle,region,true)==0)
@@ -87,6 +180,9 @@ namespace ClearBar
                 }
                 left=layout.Start;
                 right=layout.End;
+                secondLeft=layout.SecondStart;
+                secondRight=layout.SecondEnd;
+                square=layout.Square;
                 span=layout.Width;
                 depth=layout.Height;
                 return true;
@@ -118,16 +214,42 @@ namespace ClearBar
             }
 
             /// <summary>按 style 调整本屏的实时模糊。compositor 提供背景画刷。首次启用亚克力时才创建一次，其他模式不采样。无返回值。</summary>
-            internal void SetMode(Compositor compositor,int style)
+            internal void SetMode(Compositor compositor,int style,int height=0,int width=0,Segments.Layout clip=null)
             {
-                if(style==1 && blur==null)
+                if(style==mode && glassHeight==height && Engine.Optical(style) &&
+                    (style==Engine.Gaussian || (glassWidth==width && SameClip(clip))))return;
+                ClearOptics();
+                mode=style;
+                if((style==1 || style==Engine.Gaussian) && blur==null)
                 {
                     // DWMWA_USE_HOSTBACKDROPBRUSH 只作用于澄栏自己的材质窗口。
                     int enable=1;
                     Marshal.ThrowExceptionForHR(DwmSetWindowAttribute(Handle,17,ref enable,4));
                     blur=compositor.CreateHostBackdropBrush();
                 }
-                root.Brush=style==1?blur:null;
+                if(Engine.Optical(style))
+                {
+                    if(height<28 || height>180)throw new InvalidOperationException();
+                    glassHeight=height;
+                    // HostBackdrop 已有系统模糊。液态模式保留中心的真实背景，让下层的窄带折射透出来。
+                    if(style==Engine.Liquid)
+                    {
+                        root.Brush=null;
+                        glassWidth=width;
+                        try{Highlight(compositor,clip);}
+                        catch(COMException)
+                        {
+                            SetMode(compositor,Engine.Gaussian,height);
+                            degraded=true;
+                        }
+                    }
+                    else
+                    {
+                        filter=GlassEffect.Blur(compositor,blur,GlassEffect.Sigma(height));
+                        root.Brush=filter;
+                    }
+                }
+                else root.Brush=style==1?blur:null;
                 // 隐藏窗口时移除旧画面，下一次出现时只会显示新选择的材质。
                 target.Root=style==0?null:root;
                 if(style==0 && IsWindowVisible(Handle))
@@ -154,6 +276,7 @@ namespace ClearBar
             /// <summary>释放本屏合成对象并销毁自有窗口，保留其他屏幕共用的画刷。无参数和返回值。</summary>
             public void Dispose()
             {
+                ClearOptics();
                 if(target!=null)
                 {
                     target.Root=null;
@@ -284,6 +407,7 @@ namespace ClearBar
 
         void HideSurfaces()
         {
+            Pending=false;
             if(current>0)
             {
                 foreach(var surface in surfaces.Values)
@@ -295,6 +419,8 @@ namespace ClearBar
         }
 
         internal IReadOnlyDictionary<IntPtr,Segments.Layout> SplitAreas {get;set;}
+        internal bool Degraded {get;private set;}
+        internal bool Pending {get;private set;}
         internal int SplitApplied {get;private set;}
         internal int SplitTotal {get;private set;}
         internal bool HasSplit(IntPtr bar){return surfaces.ContainsKey(bar);}
@@ -308,8 +434,7 @@ namespace ClearBar
                 clip.Owner==0 || clip.Content==IntPtr.Zero || clip.Owner!=frame.Owner || clip.Content!=frame.Content ||
                 clip.Width!=frame.Width || clip.Height!=frame.Height || clip.Left!=left || clip.Top!=top ||
                 clip.Height<28 || clip.Height>180 || clip.Width<8*clip.Height ||
-                clip.Start<clip.Height || clip.End>clip.Width-clip.Height || clip.End<=clip.Start ||
-                clip.End-clip.Start<2*clip.Height) return null;
+                !clip.ValidGaps()) return null;
             return clip;
         }
 
@@ -355,13 +480,14 @@ namespace ClearBar
             SplitApplied=0;
             bool picture=style==Engine.Picture;
             bool hasMedia=Engine.IsMedia(style);
-            style=split?1:profile.Material(style);
+            Pending=Degraded=false;
+            style=profile.Material(style);
             if(!warm && style==0 && !hasMedia)
             {
                 Hide();
                 return true;
             }
-            if(style==1 && (SystemParameters.HighContrast ||
+            if((style==1 || Engine.Optical(style)) && (SystemParameters.HighContrast ||
                 object.Equals(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","EnableTransparency",1),0)))
             {
                 Dispose();
@@ -440,11 +566,18 @@ namespace ClearBar
                             surfaces.Add(bar,surface);
                             surface.Create(this,w,h);
                         }
-                        if(added || current!=style) surface.SetMode(compositor,style);
+                        if(added || current!=style || (Engine.Optical(style) && !surface.Degraded))
+                            surface.SetMode(compositor,style,h,w,clip);
                         if(!surface.Clip(clip) || (!warm && !surface.Place(front,x,y,w,h)))
                         {
                             if(split){DropSurface(bar);continue;}
                             return false;
+                        }
+                        if(!warm && style==Engine.Liquid)
+                        {
+                            surface.Optics(compositor,bar,front,x,y,w,h,clip);
+                            Degraded|=surface.Degraded;
+                            Pending|=surface.Pending;
                         }
                     }
                     catch(Exception error)
@@ -506,6 +639,7 @@ namespace ClearBar
                 compositor=null;
             }
             current=-1;
+            Pending=Degraded=false;
         }
     }
 }

@@ -82,13 +82,19 @@ namespace ClearBar
             bool visible=home && IsVisible && WindowState!=WindowState.Minimized && !quitting && !Suspended;
             background.Visibility=home?Visibility.Visible:Visibility.Collapsed;
             var panel=(Grid)Content;
-            bool night=home && sky!=null;
-            ((TextBlock)panel.FindName("Brand")).Foreground=!night?new SolidColorBrush(Color.FromRgb(21,42,66)):Brushes.White;
-            ((TextBlock)panel.FindName("EnglishBrand")).Foreground=!night?new SolidColorBrush(Color.FromRgb(81,104,125)):Brushes.LightCyan;
-            ((Button)panel.FindName("ClosePanel")).Background=new SolidColorBrush(Color.FromArgb(!night?(byte)38:(byte)220,198,219,244));
-            ((Button)panel.FindName("Quit")).Foreground=!night?new SolidColorBrush(Color.FromRgb(163,55,68)):Brushes.MistyRose;
+            UpdateHeader(panel);
             if(sky!=null){sky.Running=visible;}
             if(landscape!=null){landscape.Running=visible;}
+        }
+
+        void UpdateHeader(Grid panel)
+        {
+            bool glass=liquidScene!=null && liquidScene.Visibility==Visibility.Visible;
+            bool night=glass || (page==0 && sky!=null);
+            ((TextBlock)panel.FindName("Brand")).Foreground=!night?new SolidColorBrush(Color.FromRgb(21,42,66)):Brushes.White;
+            ((TextBlock)panel.FindName("EnglishBrand")).Foreground=!night?new SolidColorBrush(Color.FromRgb(81,104,125)):Brushes.LightCyan;
+            ((Button)panel.FindName("ClosePanel")).Background=new SolidColorBrush(Color.FromArgb(glass?(byte)44:!night?(byte)38:(byte)220,198,219,244));
+            ((Button)panel.FindName("Quit")).Foreground=!night?new SolidColorBrush(Color.FromRgb(163,55,68)):Brushes.MistyRose;
         }
 
         /// <summary>为首次序列匹配的按键 key 执行单次轻量变换，替换未完成的同类动画，不改变窗口边界。</summary>
@@ -151,7 +157,7 @@ namespace ClearBar
             preview.Children.Clear();
             ((FrameworkElement)panel.FindName("OriginalScene")).Visibility=theme==2?Visibility.Hidden:Visibility.Visible;
             ((FrameworkElement)panel.FindName("PreviewFrame")).Height=theme==2?204:142;
-            ShowUntintedPreview(panel,Engine.AutoAcrylic && (normalStyle==1 || (normalStyle==Engine.Split && Engine.SplitGlass)));
+            ShowUntintedPreview(panel,Engine.AutoAcrylic && (normalStyle==1 || (normalStyle==Engine.Split && Engine.Editing.SplitMaterial==1)));
             if(theme!=0)
             {
                 sky=new NightArt(theme,false,false);
@@ -376,11 +382,12 @@ namespace ClearBar
                 Try(delegate{Process.Start(new ProcessStartInfo("https://github.com/Xy9peng/ClearBar"){UseShellExecute=true});});
             };
             var ends=(ComboBox)panel.FindName("SplitBase");
-            ends.SelectedIndex=Engine.SplitGlass?1:0;
+            ends.SelectedIndex=Engine.Editing.SplitIndex;
             ends.SelectionChanged+=delegate
             {
                 if(syncDisplay){return;}
-                Engine.SplitGlass=ends.SelectedIndex==1;
+                if(ends.SelectedIndex<0)return;
+                Engine.Editing.SplitIndex=ends.SelectedIndex;
                 DelaySave();
                 Try(Check);
             };
@@ -394,6 +401,7 @@ namespace ClearBar
         void Navigate(int next)
         {
             ShowDisplayPlan(false);
+            if(startEditor!=null) startEditor.Close();
             if(mediaChooser!=null) mediaChooser.Close();
             if(palette!=null && palette.Visibility==Visibility.Visible){OpenPalette(false);}
             int previous=page;

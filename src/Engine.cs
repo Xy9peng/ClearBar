@@ -23,8 +23,9 @@ namespace ClearBar
         internal static readonly string Regions=Path.Combine(Root,"segments.txt");
         public static int PanelTransparency=55;
         internal static bool RestartOnCrash=true;
-        internal const int Split=3,Motion=4,Picture=5;
-        internal static readonly string[] Modes={"Clear","Acrylic","Dark","Split","Motion","Picture"};
+        internal const int Split=3,Motion=4,Picture=5,Liquid=6,Gaussian=7;
+        internal static bool Optical(int style){return style==Liquid || style==Gaussian;}
+        internal static readonly string[] Modes={"Clear","Acrylic","Dark","Split","Motion","Picture","Liquid","Gaussian"};
         internal static DisplayMap Displays=new DisplayMap();
         internal static DisplayProfile Editing=Displays.Shared;
         internal static int BarTransparency {get{return Editing.BarTransparency;} set{Editing.BarTransparency=value;}}
@@ -95,7 +96,7 @@ namespace ClearBar
         internal static readonly int[] Retention={1,7,30};
         internal static int KeepDays=7;
 
-        /// <summary>按模式 style 返回实际底色模式，图片与动画独立保存，分段两端共用磨砂。无副作用。</summary>
+        /// <summary>按模式 style 返回实际底色模式，图片与动画独立保存，分段可见区域共用所选材质。无副作用。</summary>
         internal static int Material(int style)
         {
             return Editing.Material(style);
@@ -113,6 +114,7 @@ namespace ClearBar
         {
             Displays=new DisplayMap();
             Editing=Displays.Shared;
+            SplitGlass=lines.Length>14 && lines[14]=="1";
             Displays.Read(lines);
             int panel,bar,style;
             RestartOnCrash=lines.Length<4 || lines[3]=="1";
@@ -137,7 +139,6 @@ namespace ClearBar
             {
                 Tint=DefaultTint;
             }
-            SplitGlass=lines.Length>14 && lines[14]=="1";
             Notices=lines.Length<=15?Notifications:lines[15]=="1";
             int minutes;
             ReleaseMinutes=lines.Length>18 && int.TryParse(lines[18],out minutes) && Array.IndexOf(Intervals,minutes)>=0?minutes:360;
@@ -166,10 +167,10 @@ namespace ClearBar
             string[] targets=lines.Length>30?lines[30].Split(','):null;
             for(int mode=0;mode<Modes.Length;mode++)
             {
-                string value=targets==null?(lines.Length>29?lines[29]:null):
+                string value=targets==null?(mode<Liquid && lines.Length>29?lines[29]:null):
                     (mode<targets.Length?targets[mode]:null);
                 int target;
-                SetMaximized(mode,int.TryParse(value,out target)?target:-1);
+                SetMaximized(mode,int.TryParse(value,out target) && (targets!=null || target<Liquid)?target:-1);
             }
             PictureSelected=false;
             PanelTransparency=55;
@@ -187,6 +188,24 @@ namespace ClearBar
                 return style;
             }
             return 0;
+        }
+
+        // 故障窗口不运行完整的偏好、媒体或显示器解析。无法确认原设置时不读取历史。
+        internal static void ReadReportPreferences()
+        {
+            Logging=false;
+            if(!File.Exists(Preferences))return;
+            var file=new FileInfo(Preferences);
+            if(file.Length>1024*1024 || (file.Attributes&FileAttributes.ReparsePoint)!=0)return;
+            using(var stream=new StreamReader(Preferences))
+            {
+                var lines=new string[27];
+                for(int i=0;i<lines.Length;i++)lines[i]=stream.ReadLine();
+                if(lines[4]!=null)Locale.Index=Locale.Detect(lines[4]);
+                int days;
+                KeepDays=int.TryParse(lines[26],out days) && Array.IndexOf(Retention,days)>=0?days:7;
+                Logging=lines[25]=="1";
+            }
         }
 
         /// <summary>读取本机偏好，返回上次选中的外观并恢复两个滑块。无参数。</summary>

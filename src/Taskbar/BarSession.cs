@@ -26,6 +26,7 @@ namespace ClearBar
             internal bool Suspended {get{return fullscreenAction!=FullscreenAction.Keep;}}
             internal string renderer="",title="",detail="";
             string reportedRenderer;
+            StartOptions reportedStart;
             internal bool ok;
             internal bool Dirty=true;
             internal bool Retired {get{return retired;}}
@@ -86,6 +87,7 @@ namespace ClearBar
                 Dirty=refreshLayout=true;
                 if(retry)
                 {
+                    if(gaps.Degraded)gaps.Dispose();
                     native.Retry();
                     usingFallback=false;
                     if(gaps.MediaFailed){gaps.StopMedia();}
@@ -96,9 +98,33 @@ namespace ClearBar
             void Set(string text,string more,bool passed)
             {
                 if(quitting){return;}
-                int next=!passed?(text==Locale.Text("Wait")?4:5):
+                bool liquid=passed && !Suspended && profile.Material(style)==Engine.Liquid;
+                bool loadingGlass=liquid && gaps.Pending;
+                bool glassFallback=liquid && gaps.Degraded && !loadingGlass;
+                if(loadingGlass)
+                {
+                    // 原生前景已就绪并不能证明折射层也已启动。
+                    untilCheck=1;
+                    text=Locale.Text("Loading");
+                    more=Locale.Text("Liquid")+" · "+text;
+                    passed=false;
+                }
+                if(glassFallback)
+                {
+                    text=Locale.Text(style==Engine.Split?"Split":"Gaussian");
+                    string suffix=" · "+Locale.Text("Gaussian");
+                    if(!renderer.EndsWith(suffix,StringComparison.Ordinal))renderer+=suffix;
+                    more=Locale.Text("GlassFallback")+" · "+more;
+                }
+                if(passed && !Suspended && NativeTransport.Included && profile.Start.Requested && !native.StartApplied)
+                {
+                    more=Locale.Text("StartFallback")+" · "+more;
+                }
+                int next=glassFallback?Diagnostics.GaussianFallback:!passed?(loadingGlass || text==Locale.Text("Wait")?4:5):
                     Suspended?(fullscreenAction==FullscreenAction.Pause?7:8):style==Engine.Split?3:native.Active?1:allXaml?2:6;
                 bool changed=title!=text || detail!=more || ok!=passed || route!=next || renderer!=reportedRenderer;
+                changed|=reportedStart!=native.AppliedStart;
+                reportedStart=native.AppliedStart;
                 reportedRenderer=renderer;
                 title=text;
                 detail=more;
@@ -153,8 +179,8 @@ namespace ClearBar
                 if(!renderingParked)
                 {
                     int failed;
-                    bool restored=native.Restore(Controller);
                     segments.Update(null,out failed,target.Bar);
+                    bool restored=native.Restore(Controller);
                     restored&=whole.Stop(park);
                     restored&=recovery.Restore()==0;
                     if(park) gaps.Park(); else gaps.Dispose();
@@ -194,13 +220,20 @@ namespace ClearBar
                     // 先移除自有材质，让 Windows 在读取布局期间按真实背景刷新自身的磨砂采样。
                     // 延后到裁剪时才隐藏会使静止桌面缓存上一种模式的颜色。
                     gaps.Hide();
-                    var layouts=await Task.Run(()=>scanner.Scan(refresh));
+                    bool separate=native.StartMoved;
+                    var layouts=await Task.Run(()=>scanner.Scan(refresh || separate,separate));
                     if(quitting || generation!=version)
                     {
                         return;
                     }
                     int failed;
                     int count=segments.Update(layouts,out failed,target.Bar);
+                    if(separate && count==0 && failed==0)
+                    {
+                        native.DeclineStart(profile.Start);
+                        if(native.Restore(Controller)){refreshLayout=Dirty=true;return;}
+                        failed++;
+                    }
                     bool foregroundRestored=whole.Stop(true);
                     if(!foregroundRestored) failed++;
                     // 其他屏幕仍可继续跟踪分段区域。
@@ -291,10 +324,12 @@ namespace ClearBar
                 {
                     bool refresh=refreshLayout;
                     refreshLayout=false;
-                    var layouts=await Task.Run(()=>scanner.Scan(refresh));
+                    bool separate=native.StartMoved;
+                    var layouts=await Task.Run(()=>scanner.Scan(refresh || separate,separate));
                     if(quitting || version!=generation){return;}
                     if(!System.Linq.Enumerable.Any(layouts.Values,layout=>layout!=null))
                     {
+                        if(separate){native.DeclineStart(profile.Start);refreshLayout=true;}
                         RestoreSplit(layouts.Count==0?"NoBar":"NoSpace");
                         return;
                     }
@@ -386,10 +421,11 @@ namespace ClearBar
             {
                 bool glassSplit=style==Engine.Split && profile.SplitGlass;
                 bool media=Engine.IsMedia(style);
-                bool textOnly=style==Engine.Split && !glassSplit && profile.LetterMode!=0 && !SystemParameters.HighContrast;
-                bool custom=glassSplit || media || (style==2 && profile.DarkTint!=Engine.DefaultDark) ||
+                bool textOnly=style==Engine.Split && !glassSplit && (profile.LetterMode!=0 || profile.Start.Requested) &&
+                    !SystemParameters.HighContrast;
+                bool custom=Engine.Optical(style) || glassSplit || media || (style==2 && profile.DarkTint!=Engine.DefaultDark) ||
                     (style==1 && !profile.AutoAcrylic && profile.Tint!=Engine.DefaultTint);
-                bool wanted=NativeTransport.Included && Engine.NativePreferred && (NativeTaskbar.Supports(style) || glassSplit || media || textOnly);
+                bool wanted=NativeTransport.Included && Engine.NativePreferred && (NativeTaskbar.Supports(style) || custom || textOnly);
                 if(!wanted || (usingFallback && native.LateReady())) usingFallback=false;
                 if(!wanted || usingFallback)
                 {
@@ -405,6 +441,12 @@ namespace ClearBar
                 // 系统分段保留背景与输入区域，只在已有分段流程内叠加文字样式。
                 if(textOnly)
                 {
+                    if(profile.Start.Requested && !guard.EnsureMonitor())
+                    {
+                        native.Restore(Controller);
+                        Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
+                        return true;
+                    }
                     var ink=native.Apply(Controller,Engine.Split,0,null,profile);
                     renderer=ink==NativeResult.Active?"XAML":Locale.Text("Split");
                     usingFallback=ink==NativeResult.Fallback;
@@ -424,8 +466,17 @@ namespace ClearBar
                     Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
                     return true;
                 }
+                bool before=native.StartMoved;
                 var result=native.Apply(Controller,custom?0:style,profile.BarTransparency,
                     glassSplit?gaps.SplitAreas:null,profile);
+                if(glassSplit && native.StartMoved!=before)
+                {
+                    // 旧布局可能把开始按钮当成空白。丢弃该次测量，待原生变换完成后再取各组边界。
+                    gaps.Hide();
+                    gaps.SplitAreas=null;
+                    refreshLayout=Dirty=true;
+                    return true;
+                }
                 if(result==NativeResult.Active)
                 {
                     if(custom && !gaps.BehindNative(style))
@@ -481,7 +532,24 @@ namespace ClearBar
                     CheckGlassSplit();
                     return;
                 }
+                bool wasMoved=native.StartMoved;
+                bool moving=NativeTransport.Included && Engine.NativePreferred && profile.Start.Left && native.CanStart(profile.Start);
+                if((moving!=wasMoved || (wasMoved && refreshLayout)) && segments.Applied.ContainsKey(target.Bar))
+                {
+                    int pending;
+                    segments.Update(null,out pending,target.Bar);
+                    if(pending!=0){Set(Locale.Text("Retry"),Locale.Text("Restore"),false);return;}
+                }
                 if(CheckNative()) return;
+                if(wasMoved!=native.StartMoved)
+                {
+                    refreshLayout=true;
+                    // 撤销过期分段，禁止在旧孔洞上直接显示恢复后的系统按钮。
+                    int pending;
+                    segments.Update(null,out pending,target.Bar);
+                    if(pending!=0){Set(Locale.Text("Retry"),Locale.Text("Restore"),false);return;}
+                    if(style==Engine.Split && profile.SplitGlass){gaps.Hide();Dirty=true;return;}
+                }
                 if(style==Engine.Split && !profile.SplitGlass)
                 {
                     if(recovery.Restore()!=0)
@@ -537,8 +605,9 @@ namespace ClearBar
                     if(recovery.Restore()!=0) Set(Locale.Text("Retry"),Locale.Text("Restore"),false);
                     else Set(Locale.Text("Wait"),Locale.Text(total==0?"NoBar":"Blur"),false);
                 }
-                else if(total==0 || Engine.IsMedia(style))
+                else if(total==0 || Engine.IsMedia(style) || Engine.Optical(style))
                 {
+                    if(Engine.Optical(style)) recovery.Restore();
                     Set(Locale.Text("Wait"),Locale.Text("NoBar"),false);
                 }
                 else if(applied==0)

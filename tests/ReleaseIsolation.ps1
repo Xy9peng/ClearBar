@@ -68,7 +68,8 @@ try {
     }
     # 仅复制构建输入。排除本地配置、生成物和任何发布目录。
     $files=@('build.ps1','LICENSE','build\Icon.cs','build\installer.iss','build\native.ps1','build\package.ps1',
-        'build\release-config.ps1','src\app.manifest','src\UI\Languages.txt','src\UI\Panel.xaml')
+        'build\release-config.ps1','src\app.manifest','src\UI\Languages.txt','src\UI\Panel.xaml',
+        'src\UI\Fonts\Medium.ttf','src\UI\Fonts\Bold.ttf','src\UI\Fonts\OFL.txt')
     $files+=Get-ChildItem -LiteralPath "$root\src","$root\tests" -File -Recurse |
         Where-Object { $_.Extension -in '.cs','.cpp','.def','.h' -and $_.Name -notlike '*.local.*' } |
         ForEach-Object { [IO.Path]::GetRelativePath($root,$_.FullName) }

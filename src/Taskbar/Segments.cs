@@ -64,10 +64,24 @@ namespace ClearBar
             internal uint Owner;
             internal IntPtr Content,Front;
             internal bool NoRegion,Square;
-            internal int Width,Height,Start,End;
+            internal int Width,Height,Start,End,SecondStart,SecondEnd;
+            double firstApp=double.MaxValue,lastApp;
+            internal bool ValidGaps()
+            {
+                return Start>=Height && End<=Width-Height && End>Start && End-Start>=2*Height &&
+                    ((SecondStart==0 && SecondEnd==0) ||
+                    (SecondStart>=End+2*Height && SecondEnd<=Width-Height && SecondEnd>SecondStart &&
+                    SecondEnd-SecondStart>=2*Height));
+            }
+
+            internal bool ContainsGap(int x)
+            {
+                return (x>=Start && x<End) || (x>=SecondStart && x<SecondEnd);
+            }
             internal int Left,Top,PointX=-1,PointY;
             readonly List<Rect> occupied=new List<Rect>();
             bool frame,apps,tray;
+            int leftStarts;
 
             /// <summary>收集相对任务栏的控件边界 box 和类名 name。不读取控件文本，无返回值。</summary>
             internal void Add(string name,Rect box)
@@ -86,33 +100,52 @@ namespace ClearBar
                 {
                     return;
                 }
-                apps|=name=="Taskbar.TaskListButtonAutomationPeer";
+                if(name=="StartButton" && box.Left>=-1 && box.Left<Height && box.Width<=2*Height)leftStarts++;
+                if(name=="Taskbar.TaskListButtonAutomationPeer")
+                {
+                    apps=true;
+                    firstApp=Math.Min(firstApp,box.Left);
+                    lastApp=Math.Max(lastApp,box.Right);
+                }
                 tray|=name=="TrayNotifyWnd" || name.StartsWith("SystemTray.",StringComparison.Ordinal);
                 occupied.Add(box);
             }
 
-            /// <summary>合并重叠控件并选取最宽的内部空白，设置 Start 和 End。无参数，返回是否适合裁剪。</summary>
-            internal bool FindGap()
+            /// <summary>保留未知控件周围的安全区。仅在原生端确认开始按钮左移后，分别查找应用组两侧空隙。</summary>
+            internal bool FindGap(bool separate=false)
             {
+                // 变换后再由 UI 自动化确认开始按钮和应用组，避免旧坐标把真实图标裁去。
+                if(separate && (leftStarts!=1 || firstApp<Height || lastApp<Width/2-Height))return false;
                 if(!frame || !apps || !tray || Height<28 || Height>180 || Width<8*Height)
                 {
                     return false;
                 }
                 occupied.Sort(delegate(Rect a,Rect b){return a.Left.CompareTo(b.Left);});
-                Start=End=0;
+                Start=End=SecondStart=SecondEnd=0;
                 int right=0;
                 foreach(Rect box in occupied)
                 {
                     // 两侧各留一个任务栏高度，容纳相邻按钮动画和下次检查前新开的应用。
                     int left=(int)Math.Floor(box.Left);
-                    if(right>0 && left-right-2*Height>End-Start)
+                    if(separate && right>=lastApp && left-right>=4*Height && left-right-2*Height>SecondEnd-SecondStart)
+                    {
+                        SecondStart=right+Height;
+                        SecondEnd=left-Height;
+                    }
+                    else if(right>0 && (!separate || left<=firstApp) && left-right-2*Height>End-Start)
                     {
                         Start=right+Height;
                         End=left-Height;
                     }
                     right=Math.Max(right,(int)Math.Ceiling(box.Right));
                 }
-                return Start>=Height && End<=Width-Height && End-Start>=2*Height;
+                if(End-Start<2*Height)
+                {
+                    Start=SecondStart;
+                    End=SecondEnd;
+                    SecondStart=SecondEnd=0;
+                }
+                return ValidGaps();
             }
 
             /// <summary>根据 cropped 生成原始矩形或内侧圆角的分段区域，返回需释放或移交系统的句柄。失败返回零。</summary>
@@ -123,33 +156,32 @@ namespace ClearBar
                 {
                     return full;
                 }
-                // 三种局部效果使用直边。分段模式仍保留两侧内圆角。
-                if(Square)
-                {
-                    IntPtr blank=CreateRectRgn(Start,0,End,Height);
-                    bool cut=blank!=IntPtr.Zero && CombineRgn(full,full,blank,4)==3;
-                    DeleteObject(blank);
-                    if(!cut)
-                    {
-                        DeleteObject(full);
-                        return IntPtr.Zero;
-                    }
-                    return full;
-                }
-                int diameter=Height/2;
-                IntPtr left=CreateRoundRectRgn(-diameter,0,Start+1,Height+1,diameter,diameter);
-                IntPtr right=CreateRoundRectRgn(End,0,Width+diameter,Height+1,diameter,diameter);
-                // RGN_OR=2 合并两侧，RGN_AND=1 裁回原始边界。结果必须为复杂区域。
-                bool ok=left!=IntPtr.Zero && right!=IntPtr.Zero &&
-                    CombineRgn(left,left,right,2)==3 && CombineRgn(full,full,left,1)==3;
-                DeleteObject(left);
-                DeleteObject(right);
-                if(!ok)
+                if(!ValidGaps() || !Cut(full,Start,End) || (SecondStart!=0 && !Cut(full,SecondStart,SecondEnd)))
                 {
                     DeleteObject(full);
                     return IntPtr.Zero;
                 }
                 return full;
+            }
+
+            bool Cut(IntPtr full,int start,int end)
+            {
+                if(Square)
+                {
+                    IntPtr blank=CreateRectRgn(start,0,end,Height);
+                    bool cut=blank!=IntPtr.Zero && CombineRgn(full,full,blank,4)==3;
+                    DeleteObject(blank);
+                    return cut;
+                }
+                int diameter=Height/2;
+                IntPtr left=CreateRoundRectRgn(-diameter,0,start+1,Height+1,diameter,diameter);
+                IntPtr right=CreateRoundRectRgn(end,0,Width+diameter,Height+1,diameter,diameter);
+                // RGN_OR=2 合并两侧，RGN_AND=1 裁回原始边界。结果必须为复杂区域。
+                bool ok=left!=IntPtr.Zero && right!=IntPtr.Zero &&
+                    CombineRgn(left,left,right,2)==3 && CombineRgn(full,full,left,1)==3;
+                DeleteObject(left);
+                DeleteObject(right);
+                return ok;
             }
         }
 
@@ -171,15 +203,15 @@ namespace ClearBar
             long handle;
             int controller;
             var item=new Layout();
-            if((fields.Length!=6 && fields.Length!=9 && fields.Length!=10) ||
-                (fields.Length==10 && (!int.TryParse(fields[9],out controller) || controller<=0)) ||
+            if((fields.Length!=6 && fields.Length!=9 && fields.Length!=10 && fields.Length!=12) ||
+                (fields.Length>=10 && (!int.TryParse(fields[fields.Length-1],out controller) || controller<=0)) ||
                 !long.TryParse(fields[0],out handle) || handle<=0 ||
                 !uint.TryParse(fields[1],out item.Owner) || item.Owner==0 ||
                 !int.TryParse(fields[2],out item.Width) || !int.TryParse(fields[3],out item.Height) ||
                 !int.TryParse(fields[4],out item.Start) || !int.TryParse(fields[5],out item.End) ||
                 item.Height<28 || item.Height>180 || item.Width<8*item.Height || item.Width>65535 ||
-                item.Start<item.Height || item.End<=item.Start || item.End>item.Width-item.Height ||
-                item.End-item.Start<2*item.Height)
+                (fields.Length==12 && (!int.TryParse(fields[9],out item.SecondStart) || item.SecondStart==0 ||
+                !int.TryParse(fields[10],out item.SecondEnd))) || !item.ValidGaps())
             {
                 return null;
             }
@@ -222,7 +254,7 @@ namespace ClearBar
             catch(IOException) { return false; }
             catch(UnauthorizedAccessException) { return false; }
             // 六、九字段旧记录仍允许主程序启动时恢复。子进程只撤销精确匹配的本次记录。
-            if(expectedController!=0 && recorded.Any(line=>line.Split(' ').Length!=10 ||
+            if(expectedController!=0 && recorded.Any(line=>(line.Split(' ').Length!=10 && line.Split(' ').Length!=12) ||
                 !line.EndsWith(" "+expectedController,StringComparison.Ordinal)))
             {
                 recorded=null;
@@ -252,7 +284,9 @@ namespace ClearBar
                 string record=string.Join(" ",entry.Key.ToInt64(),item.Owner,item.Width,item.Height,item.Start,item.End);
                 if(item.Content!=IntPtr.Zero)
                 {
-                    record+=string.Format(" {0} {1} {2} {3}",item.Content.ToInt64(),item.NoRegion?1:0,item.Square?1:0,Controller);
+                    record+=string.Format(" {0} {1} {2}",item.Content.ToInt64(),item.NoRegion?1:0,item.Square?1:0);
+                    if(item.SecondStart!=0){record+=" "+item.SecondStart+" "+item.SecondEnd;}
+                    record+=" "+Controller;
                 }
                 lines.Add(record);
             }
@@ -317,7 +351,7 @@ namespace ClearBar
         }
 
         /// <summary>在线程池读取各屏物理边界。refresh 强制重查按钮。返回窗口到布局的映射，值为空时不裁剪。只更新内存缓存。</summary>
-        internal Dictionary<IntPtr,Layout> Scan(bool refresh)
+        internal Dictionary<IntPtr,Layout> Scan(bool refresh,bool separate=false)
         {
             var result=new Dictionary<IntPtr,Layout>();
             IntPtr previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
@@ -329,11 +363,12 @@ namespace ClearBar
             {
                 var request=new CacheRequest{AutomationElementMode=AutomationElementMode.None};
                 request.Add(AutomationElement.ClassNameProperty);
+                if(separate)request.Add(AutomationElement.AutomationIdProperty);
                 request.Add(AutomationElement.BoundingRectangleProperty);
                 var windows=probe.Read();
                 foreach(IntPtr previousWindow in new List<IntPtr>(cache.Keys))
                 {
-                    if(refresh || !windows.Contains(previousWindow))
+                    if(refresh || separate || !windows.Contains(previousWindow))
                     {
                         cache.Remove(previousWindow);
                     }
@@ -380,17 +415,18 @@ namespace ClearBar
                                     if(!rect.IsEmpty)
                                     {
                                         rect.Offset(-bounds.Left,-bounds.Top);
-                                        buttons.Items.Add(new KeyValuePair<string,Rect>(node.Cached.ClassName,rect));
+                                        string name=separate && node.Cached.AutomationId=="StartButton"?"StartButton":node.Cached.ClassName;
+                                        buttons.Items.Add(new KeyValuePair<string,Rect>(name,rect));
                                     }
                                 }
                             }
-                            cache[window]=buttons;
+                            if(!separate)cache[window]=buttons;
                         }
                         foreach(var item in buttons.Items)
                         {
                             layout.Add(item.Key,item.Value);
                         }
-                        if(layout.FindGap())
+                        if(layout.FindGap(separate))
                         {
                             result[window]=layout;
                         }
@@ -431,8 +467,7 @@ namespace ClearBar
                 Bounds box;
                 // RGN_XOR 只容许空白处新增一个输入点，不能放过图标区的缺口或第三方形状。
                 return CombineRgn(difference,current,shape,3)==2 && GetRgnBox(difference,out box)==2 &&
-                    box.Right==box.Left+1 && box.Bottom==box.Top+1 && box.Left>=layout.Start &&
-                    box.Left<layout.End && box.Top>=0 && box.Top<layout.Height && PtInRegion(current,box.Left,box.Top);
+                    box.Right==box.Left+1 && box.Bottom==box.Top+1 && layout.ContainsGap(box.Left) && box.Top>=0 && box.Top<layout.Height && PtInRegion(current,box.Left,box.Top);
             }
             finally
             {
@@ -464,7 +499,7 @@ namespace ClearBar
                         continue;
                     }
                     int x=point.X-area.Left,y=point.Y-area.Top;
-                    if(x<area.Start || x>=area.End || y<0 || y>=area.Height)
+                    if(!area.ContainsGap(x) || y<0 || y>=area.Height)
                     {
                         x=-1;
                         y=0;
@@ -568,6 +603,7 @@ namespace ClearBar
             }
             // 只对安全余量以内的微小变化保持旧边界，防止硬件监控数字更新引起闪烁。
             if(next!=null && old!=null && next.Square==old.Square && next.Width==old.Width && next.Height==old.Height &&
+                next.SecondStart==old.SecondStart && next.SecondEnd==old.SecondEnd &&
                 Math.Abs(next.Start-old.Start)<=next.Height/3 && Math.Abs(next.End-old.End)<=next.Height/3)
             {
                 next=old;

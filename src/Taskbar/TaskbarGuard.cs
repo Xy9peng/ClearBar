@@ -195,7 +195,25 @@ namespace ClearBar
             // 仅接受主循环报告的故障或明确的 CLR、访问冲突、栈溢出、快速失败和堆损坏码。
             // 手动终止或未知退出码只撤销外观，不推测用户意图。
             return code==CrashExit || code==unchecked((int)0xE0434352) || code==unchecked((int)0xC0000005) ||
-                code==unchecked((int)0xC00000FD) || code==unchecked((int)0xC0000409) || code==unchecked((int)0xC0000374);
+                code==unchecked((int)0xC00000FD) || code==unchecked((int)0xC0000409) || code==unchecked((int)0xC0000374) ||
+                code==unchecked((int)0xC000041D);
+        }
+
+        // 仅补充受控异常的阶段及数值码，不传异常消息、调用栈或路径。
+        internal void NotifyFault(bool started,int error)
+        {
+            try
+            {
+                monitor.StandardInput.WriteLine((started?"run ":"start ")+error.ToString("X8"));
+                monitor.StandardInput.Flush();
+            }
+            catch(IOException){}
+            catch(InvalidOperationException){}
+        }
+
+        internal static bool Reportable(int code,bool closing,bool restarted,TimeSpan uptime,bool ending)
+        {
+            return !closing && ShouldRestart(code,restarted,uptime,ending);
         }
 
         /// <summary>监护同路径同会话的 parentId，restarted 表示其是否由恢复进程启动。先还原任务栏，再按崩溃类型决定是否重启至托盘，无返回值。</summary>
@@ -242,8 +260,24 @@ namespace ClearBar
                     var code=parent.ExitCode;
                     var uptime=DateTime.UtcNow-started;
                     bool recovered=restored && failed==0;
-                    Engine.ReadStyle();
+                    bool ending=GetSystemMetrics(0x2000)!=0;
+                    try{Engine.ReadStyle();}
+                    catch(Exception){Engine.Logging=false;Engine.RestartOnCrash=false;}
                     if(code!=0 && !closing){Diagnostics.Fault("unexpected exit",code);}
+                    if(Reportable(code,closing,restarted,uptime,ending))
+                    {
+                        int error=code;
+                        bool early=uptime<TimeSpan.FromSeconds(12);
+                        int parsed;
+                        if(code==CrashExit && message!=null && (message.StartsWith("start ",StringComparison.Ordinal) ||
+                            message.StartsWith("run ",StringComparison.Ordinal)) && int.TryParse(message.Substring(message.IndexOf(' ')+1),
+                            System.Globalization.NumberStyles.AllowHexSpecifier,System.Globalization.CultureInfo.InvariantCulture,out parsed))
+                        {
+                            early=message[0]=='s';
+                            error=parsed;
+                        }
+                        FailureReport.Launch(early?FailureStage.Startup:FailureStage.Runtime,error);
+                    }
                     Log("parent="+parentId+" exit=0x"+code.ToString("X8")+" restored="+recovered+" uptime="+(long)uptime.TotalSeconds);
                     if(!recovered || closing || !ShouldRestart(code,restarted,uptime,GetSystemMetrics(0x2000)!=0))
                     {

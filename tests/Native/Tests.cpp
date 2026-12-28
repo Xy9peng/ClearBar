@@ -1,6 +1,6 @@
 // 2026/12/24 14:09:53  Xy9peng  验证时钟文字颜色、未命名控件与系统主题的恢复。
 // Tests use only local XAML islands. No Explorer connection or installed instance needed.
-#include "../../src/Native/Brushes.h"
+#include "../../src/Native/StartButton.h"
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
@@ -39,11 +39,37 @@ static int serveFixture() {
     frame.Children().Append(back);
     frame.Children().Append(stroke);
     frame.Children().Append(icon);
+    xaml::Controls::Grid start, app;
+    xaml::Controls::Canvas row;
+    xaml::Controls::Image glyph;
+    frame.Width(640);
+    frame.Height(48);
+    frame.HorizontalAlignment(xaml::HorizontalAlignment::Left);
+    glyph.Width(24);
+    glyph.Height(24);
+    glyph.Name(L"Icon");
+    start.Children().Append(glyph);
+    xaml::Automation::AutomationProperties::SetAutomationId(start,L"StartButton");
+    app.Name(L"FixtureApp");
+    for (auto e:{start,app}) {
+        e.Width(48);
+        e.Height(48);
+        e.Background(original);
+        row.Children().Append(e);
+    }
+    xaml::Controls::Canvas::SetLeft(start,272);
+    xaml::Controls::Canvas::SetLeft(app,320);
+    frame.Children().Append(row);
+    auto intact=[&](){return glyph.Opacity()==1 && start.Children().Size()==1 &&
+        start.TransformToVisual(frame).TransformPoint({0,0}).X==272 && app.TransformToVisual(frame).TransformPoint({0,0}).X==320;};
     source.Content(frame);
-    MoveWindow(bridge, 0, 0, 640, 48, TRUE);
+    int scale=static_cast<int>(GetDpiForWindow(host));
+    int w=MulDiv(640,scale,96),h=MulDiv(48,scale,96),stripX=MulDiv(500,scale,96);
+    MoveWindow(host,-32000,-32000,w,h,FALSE);
+    MoveWindow(bridge, 0, 0, w, h, TRUE);
     // A layered, no-activate sibling follows the same hosting model as a battery strip.
     HWND strip = CreateWindowExW(WS_EX_LAYERED | WS_EX_NOACTIVATE, L"STATIC", L"ClearBar.TestBattery",
-        WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, 500, 0, 80, 48, host, nullptr, wc.hInstance, nullptr);
+        WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS, stripX, 0, 80, 48, host, nullptr, wc.hInstance, nullptr);
     if (!strip || !SetLayeredWindowAttributes(strip, 0, 255, LWA_ALPHA)) return 11;
     ShowWindow(bridge, SW_SHOWNOACTIVATE);
     ShowWindow(host, SW_SHOWNOACTIVATE);
@@ -67,9 +93,28 @@ static int serveFixture() {
             fflush(stdout);
             continue;
         }
+        if (msg.hwnd == host && msg.message == WM_APP + 93) {
+            start.Name(L"FixtureStart");
+            puts("identified");
+            fflush(stdout);
+            continue;
+        }
+        if (msg.hwnd == host && msg.message == WM_APP + 95) {
+            bool changed=MoveWindow(strip,msg.wParam ? 4 : stripX,0,80,48,TRUE)!=0;
+            puts(changed && intact() ? "clear" : "blocked");
+            fflush(stdout);
+            continue;
+        }
+        if (msg.hwnd == host && msg.message == WM_APP + 94) {
+            puts(glyph.Opacity()==0 && start.Children().Size()==2 &&
+                start.TransformToVisual(frame).TransformPoint({0,0}).X==4 &&
+                app.TransformToVisual(frame).TransformPoint({0,0}).X==296 ? "changed":"unchanged");
+            fflush(stdout);
+            continue;
+        }
         if (msg.hwnd == host && msg.message == WM_APP + 91) {
             // Confirm expiry with the controller still alive, before accepting a new command.
-            bool restored = back.Fill() == original && stroke.Fill() == original && icon.Fill() == original;
+            bool restored = intact() && back.Fill() == original && stroke.Fill() == original && icon.Fill() == original;
             puts(restored ? "restored" : "still active");
             fflush(stdout);
             continue;
@@ -77,11 +122,100 @@ static int serveFixture() {
         TranslateMessage(&msg);
         DispatchMessageW(&msg);
     }
-    int result = back.Fill() == original && stroke.Fill() == original && icon.Fill() == original &&
+    int result = intact() && back.Fill() == original && stroke.Fill() == original && icon.Fill() == original &&
         IsWindowVisible(strip) && GetParent(strip) == host ? 0 : 5;
     source.Close();
     DestroyWindow(host);
     return result;
+}
+static void checkStart(clearbar::Source const& a) {
+    using namespace clearbar;
+    xaml::Controls::Grid frame, start, app, two;
+    xaml::Controls::Canvas row;
+    xaml::Controls::Image glyph;
+    frame.Name(L"TaskbarFrame");
+    start.Name(L"FixtureStart");
+    xaml::Automation::AutomationProperties::SetAutomationId(start,L"StartButton");
+    app.Name(L"FixtureApp");
+    two.Name(L"FixtureApp");
+    glyph.Name(L"Icon");
+    glyph.Width(24);
+    glyph.Height(24);
+    start.Children().Append(glyph);
+    frame.Children().Append(row);
+    double x=248;
+    for (auto e:{start,app,two}) {
+        e.Width(48);
+        e.Height(48);
+        e.Background(media::SolidColorBrush(Color{255,35,47,55}));
+        xaml::Controls::Canvas::SetLeft(e,x);
+        row.Children().Append(e);
+        x+=48;
+    }
+    HWND bridge{};
+    winrt::check_hresult(a.as<IDesktopWindowXamlSourceNative>()->get_WindowHandle(&bridge));
+    int scale=static_cast<int>(GetDpiForWindow(bridge));
+    int w=MulDiv(640,scale,96),h=MulDiv(48,scale,96);
+    MoveWindow(GetParent(bridge),-32000,-32000,w,h,FALSE);
+    MoveWindow(bridge,0,0,w,h,FALSE);
+    a.Content(frame);
+    ShowWindow(bridge,SW_SHOWNOACTIVATE);
+    ShowWindow(GetParent(bridge),SW_SHOWNOACTIVATE);
+    for(int i=0;i<240 && !start.IsLoaded();++i) {
+        MSG msg{};
+        while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
+        Sleep(5);
+    }
+    auto arrange=[&](){
+        frame.Measure({640,48});
+        frame.Arrange({0,0,640,48});
+        frame.UpdateLayout();
+    };
+    arrange();
+    auto pos=[&](xaml::FrameworkElement const& e){return e.TransformToVisual(frame).TransformPoint({0,0}).X;};
+    StartButton change;
+    StartPacket packet{4,3,{}};
+    std::memset(packet.pixels,255,sizeof packet.pixels);
+    verify(pos(start)==248 && pos(app)==296,"start fixture is centered");
+    verify(change.update(a,packet),"start layout & icon accepted in test island");
+    verify(pos(start)==4 && pos(app)==272 && pos(two)==320 && glyph.Opacity()==0 && start.Children().Size()==2,
+        "real start hit area moved, adjacent buttons centered and icon replaced");
+    verify(change.update(a,packet) && start.Children().Size()==2 && pos(start)==4,"repeat update does not accumulate");
+    verify(change.restore() && pos(start)==248 && pos(app)==296 && glyph.Opacity()==1 && start.Children().Size()==1,
+        "original controls survive restore");
+    packet.flags=2;
+    verify(change.update(a,packet) && pos(start)==248 && glyph.Opacity()==0,"style without layout");
+    packet.pixels[3]=0;
+    verify(!change.update(a,packet) && glyph.Opacity()==1 && start.Children().Size()==1,"invalid pixels release custom icon");
+    packet.flags=1;
+    verify(change.update(a,packet) && pos(start)==4 && glyph.Opacity()==1,"layout without style");
+    two.Name(L"FixtureStart");
+    xaml::Automation::AutomationProperties::SetAutomationId(two,L"StartButton");
+    verify(!change.update(a,packet) && pos(start)==248,"ambiguous button restores layout");
+    two.Name(L"FixtureApp");
+    xaml::Controls::Button unknown;
+    unknown.Width(48);
+    unknown.Height(48);
+    frame.Children().Append(unknown);
+    unknown.HorizontalAlignment(xaml::HorizontalAlignment::Left);
+    arrange();
+    verify(!change.update(a,packet) && pos(start)==248,"occupied left edge keeps layout intact");
+    frame.Children().RemoveAtEnd();
+    arrange();
+    verify(change.update(a,packet),"layout after blocker is removed");
+    row.Children().RemoveAtEnd();
+    arrange();
+    verify(!change.update(a,packet) && pos(start)==248 && pos(app)==296,"row change releases old transforms");
+    xaml::Controls::Canvas::SetLeft(start,0);
+    xaml::Controls::Canvas::SetLeft(app,48);
+    xaml::Controls::Canvas::SetLeft(two,148);
+    app.Width(100);
+    row.Children().Append(two);
+    arrange();
+    verify(change.update(a,packet) && pos(start)==0 && pos(app)==246 && pos(two)==346,
+        "left-aligned Start stays in place while unequal app widths center");
+    verify(change.restore() && pos(app)==48 && pos(two)==148,"original left alignment restored");
+    a.Content(nullptr);
 }
 int main(int argc, char** argv) {
     using namespace clearbar;
@@ -90,12 +224,14 @@ int main(int argc, char** argv) {
         auto manager = xaml::Hosting::WindowsXamlManager::InitializeForCurrentThread();
         if (argc == 2 && !strcmp(argv[1], "--island")) return serveFixture();
         {
-            HWND host = CreateWindowExW(0, L"STATIC", L"ClearBar.Tests", WS_POPUP,
-                0, 0, 640, 48, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+            HWND host = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"STATIC", L"ClearBar.Tests", WS_POPUP,
+                -32000, -32000, 640, 48, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
             verify(host && !localTaskbar(host), "non-taskbar host excluded");
             Source a, b;
             winrt::check_hresult(a.as<IDesktopWindowXamlSourceNative>()->AttachToWindow(host));
             winrt::check_hresult(b.as<IDesktopWindowXamlSourceNative>()->AttachToWindow(host));
+            checkStart(a);
+            ShowWindow(host,SW_HIDE);
             xaml::Controls::Grid root, second, frame;
             RectShape back, edge, icon, other;
             auto original = media::SolidColorBrush(Color{255, 17, 18, 19});

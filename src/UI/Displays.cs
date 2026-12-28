@@ -280,6 +280,7 @@ namespace ClearBar
         /// <summary>只把 view 的外观读回面板。取消旧的选图和取色请求，不渲染、不修改模式或窗口规则。</summary>
         void EditScreen(BarSession view)
         {
+            if(startEditor!=null){startEditor.Close();}
             if(mediaChooser!=null){mediaChooser.Close();}
             if(swatch!=null){swatch.Close();}
             if(palette!=null && palette.Visibility==Visibility.Visible){OpenPalette(false);}
@@ -292,10 +293,11 @@ namespace ClearBar
                 Engine.PictureSelected=normalStyle==Engine.Picture;
                 ((FrameworkElement)panel.FindName("ModeCard")).IsEnabled=CanEdit(view);
                 ((FrameworkElement)panel.FindName("StyleCard")).IsEnabled=CanEdit(view);
+                ((FrameworkElement)panel.FindName("StartSettings")).IsEnabled=CanEdit(view);
                 ((Slider)panel.FindName("PositionSlider")).Value=Engine.CurrentPosition;
                 ((Slider)panel.FindName("SizeSlider")).Value=Engine.CurrentScale;
                 ((Slider)panel.FindName("BarSlider")).Value=Engine.BarTransparency;
-                ((ComboBox)panel.FindName("SplitBase")).SelectedIndex=Engine.SplitGlass?1:0;
+                ((ComboBox)panel.FindName("SplitBase")).SelectedIndex=Engine.Editing.SplitIndex;
                 ((ComboBox)panel.FindName("Letters")).SelectedIndex=Engine.LetterMode;
                 ((CheckBox)panel.FindName("Untinted")).IsChecked=Engine.AutoAcrylic;
                 windowSettings.SelectMode(normalStyle);
@@ -344,6 +346,14 @@ namespace ClearBar
         void RenderStatus()
         {
             if(quitting || displayChoice==null){return;}
+            ShowAppliedStart();
+            if(normalStyle==Engine.Split || Engine.Optical(normalStyle))
+            {
+                var panel=(Grid)Content;
+                bool split=normalStyle==Engine.Split;
+                ShowUntintedPreview(panel,split && Engine.AutoAcrylic && Engine.Editing.SplitMaterial==1);
+                GlassPreview.Show(panel,Engine.Material(normalStyle),split);
+            }
             int count=0;
             foreach(var view in screens){if(view.ok){count++;}}
             bool complete=count==screens.Count;
@@ -358,7 +368,13 @@ namespace ClearBar
             }
             if(!CanEdit(editing)){details=Locale.Text("DisplayUnknown");complete=false;}
             renderer.Text=editing.renderer;
-            if(complete && screens.Exists(view=>view.Fallback))
+            var fallback=screens.Find(view=>view.route==Diagnostics.GaussianFallback);
+            if(complete && fallback!=null)
+            {
+                details=(screens.Count==1?"":DisplayName(fallback)+" · ")+Locale.Text("GlassFallback");
+                if(screens.Count>1)title=Locale.Text("Partial");
+            }
+            else if(complete && screens.Exists(view=>view.Fallback))
             {
                 details=Locale.Text("NativeFallback");
             }
@@ -369,7 +385,7 @@ namespace ClearBar
                 foreach(var view in screens)
                 {
                     rows.Add(DisplayName(view)+"\n"+view.title+" · "+view.renderer+
-                        (view.ok && !view.Fallback?"":" · "+view.detail));
+                        (view.ok && !view.Fallback && !(view.profile.Start.Requested && !view.native.StartApplied)?"":" · "+view.detail));
                 }
                 string text=string.Join("\n",rows);
                 HelpTips.Show(detail,text);

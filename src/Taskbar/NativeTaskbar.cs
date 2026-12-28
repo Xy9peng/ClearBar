@@ -135,6 +135,47 @@ namespace ClearBar
             return true;
         }
 
+        [StructLayout(LayoutKind.Sequential)]
+        struct CopyData
+        {
+            internal IntPtr Tag;
+            internal int Count;
+            internal IntPtr Bytes;
+        }
+
+        // 只在打开编辑器时查询已有端点。没有端点或超时是未知状态，交给正常应用流程核验。
+        internal bool? StartSupport(IntPtr bar)
+        {
+            IntPtr endpoint=Receiver(bar),reply;
+            if(endpoint==IntPtr.Zero || SendMessageTimeout(endpoint,0x8358,IntPtr.Zero,IntPtr.Zero,
+                0x22,100,out reply)==IntPtr.Zero)return null;
+            return reply.ToInt64()==0x43425331;
+        }
+
+        // 只给已匹配的任务栏端点发送定长像素。旧组件没有确认时回到原来的 v4 材质请求。
+        internal virtual bool SendStart(IntPtr bar,IntPtr receiver,IntPtr client,byte[] data,out bool applied)
+        {
+            applied=false;
+            if(receiver==IntPtr.Zero || Receiver(bar)!=receiver)return false;
+            var pinned=GCHandle.Alloc(data,GCHandleType.Pinned);
+            IntPtr address=IntPtr.Zero;
+            try
+            {
+                var copy=new CopyData{Tag=(IntPtr)0x43425331,Count=data.Length,Bytes=pinned.AddrOfPinnedObject()};
+                address=Marshal.AllocHGlobal(Marshal.SizeOf(copy));
+                Marshal.StructureToPtr(copy,address,false);
+                IntPtr reply;
+                if(SendMessageTimeout(receiver,0x004a,client,address,0x22,350,out reply)==IntPtr.Zero)return false;
+                applied=reply.ToInt64()==0x4344;
+                return applied || reply.ToInt64()==0x4342;
+            }
+            finally
+            {
+                if(address!=IntPtr.Zero)Marshal.FreeHGlobal(address);
+                pinned.Free();
+            }
+        }
+
         // The only entry point is Microsoft's XAML Diagnostics API. A worker can discover
         // islands but never change a brush. Only the current UI generation can request that.
         internal virtual Task<int> Connect(uint expected)
@@ -207,12 +248,23 @@ namespace ClearBar
         NativeStage? previous;
         internal int LastError { get; private set; }
         internal NativeTaskbar(NativeTransport transport){api=transport;}
+        internal bool? StartSupport(IntPtr bar){return api.StartSupport(bar);}
+        StartOptions refused;
+        internal void DeclineStart(StartOptions choice){refused=choice;}
+        internal bool CanStart(StartOptions choice)
+        {
+            return choice.Requested && choice!=refused && !System.Windows.SystemParameters.HighContrast;
+        }
+        internal StartOptions AppliedStart {get;private set;}
+        internal bool StartApplied {get{return AppliedStart!=null;}}
+        internal bool StartMoved {get;private set;}
         internal bool Active { get { return targets.Count>0; } }
         internal bool PollSoon { get { return discovering && unchecked(api.Ticks-started)<DiscoveryMs; } }
         internal int Count { get { return targets.Count; } }
         internal static bool Supports(int style){return style>=0 && style<=2;}
         internal void Retry()
         {
+            refused=null;
             blocked=false;
             LastError=0;
             if(connect!=null && connect.IsCompleted) connect=null;
@@ -250,6 +302,7 @@ namespace ClearBar
                 }
                 targets.Remove(bar);
             }
+            if(!Active){AppliedStart=null;StartMoved=false;}
             return restored;
         }
 
@@ -323,7 +376,8 @@ namespace ClearBar
             IReadOnlyDictionary<IntPtr,Segments.Layout> splitAreas=null,DisplayProfile profile=null)
         {
             profile=profile??Engine.Editing;
-            bool labels=style==Engine.Split && profile.LetterMode!=0;
+            bool experiment=profile.Start.Requested && !System.Windows.SystemParameters.HighContrast;
+            bool labels=style==Engine.Split && (profile.LetterMode!=0 || experiment);
             if((!Supports(style) && !labels) || transparency<0 || transparency>100 || client==IntPtr.Zero)
                 throw new ArgumentOutOfRangeException();
             uint current=api.Shell;
@@ -376,12 +430,26 @@ namespace ClearBar
             int strength=style==1 && profile.AutoAcrylic ? 0xff : 100-transparency;
             int command=(labels?4:(style+1)|(strength<<8)) | (letters<<16);
             bool wasActive=Active;
+            byte[] packet=CanStart(profile.Start)?profile.Start.Packet(command):null;
+            bool all=packet!=null;
             foreach(var bar in bars)
             {
                 targets[bar]=receivers[bar];
-                if(!api.Send(bar,receivers[bar],client,command))
+                bool applied;
+                if(packet!=null && api.SendStart(bar,receivers[bar],client,packet,out applied))
+                {
+                    all&=applied;
+                    continue;
+                }
+                all=false;
+                // 没有文字和自定义按钮的分段只需要撤销原生接管。
+                if(!api.Send(bar,receivers[bar],client,command==4?0:command))
                     return Fail(client,unchecked((int)0x80004005),NativeStage.Send,receivers.Count,bars.Count);
             }
+            // 一屏失败后不在每次心跳重复移动。用户重新应用、重新选择或 Explorer 换代后再验证。
+            if(experiment && !all)DeclineStart(profile.Start);
+            AppliedStart=all?profile.Start:null;
+            StartMoved=all && profile.Start.Left;
             // A later topology change gets its own discovery window.
             if(!wasActive || discovering)
                 api.Trace(NativeStage.Ready,discovering?unchecked(api.Ticks-started):0,bars.Count,bars.Count,0);

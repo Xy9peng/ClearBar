@@ -13,6 +13,124 @@ using ClearBar;
 
 partial class Tests
 {
+    static void CheckStartSettings()
+    {
+        var map=new DisplayMap();
+        Assert(!map.Shared.Start.Requested && map.Shared.Start.Packet(1)==null,"defaults do not send start requests");
+        string id=new string('a',64);
+        map.Shared.Start=new StartOptions(true,true,0,"");
+        map.Independent=true;
+        var profile=map.Resolve(id);
+        profile.Start=new StartOptions(true,false,2,"");
+        var copy=new DisplayMap();
+        copy.Read(map.Append(new string[32]));
+        Assert(copy.Shared.Start.Left && !copy.Resolve(id).Start.Left && copy.Resolve(id).Start.Style==2 &&
+            copy.Resolve(id).Start.Requested,"left layout and icon round-trip per display");
+        Assert(!StartOptions.Parse("start-v1|shared|1|1|4|https://invalid/x.png".Split('|')).Requested &&
+            !StartOptions.Parse("start-v1|shared|1|1|5|".Split('|')).Requested &&
+            !StartOptions.Parse(@"start-v1|shared|1|0|4|\\remote\folder\icon.ico".Split('|')).Requested,
+            "invalid icon config stays off");
+        for(int i=1;i<=3;i++)
+        {
+            var style=new StartOptions(true,true,i,"");
+            var packet=style.Packet(0x123);
+            Assert(packet!=null && packet.Length==9224 && packet[4]==3 && BitConverter.ToInt32(packet,0)==0x123 &&
+                style.Preview().IsFrozen,"preset produces fixed BGRA packet "+i);
+        }
+        string path=Path.Combine(Path.GetTempPath(),"Start-"+Guid.NewGuid().ToString("N")+".png");
+        string ico=Path.ChangeExtension(path,".ico");
+        try
+        {
+            using(var file=File.Create(path))
+            {
+                var encoder=new PngBitmapEncoder();
+                encoder.Frames.Add(BitmapFrame.Create(StartOptions.Off.Preview()));
+                encoder.Save(file);
+            }
+            using(var file=File.Create(ico)) System.Drawing.SystemIcons.Information.Save(file);
+            var png=new StartOptions(true,false,4,path);
+            var icon=new StartOptions(true,false,4,ico);
+            Assert(png.Packet(2)!=null && png.Packet(2)[4]==2 && icon.Packet(3)!=null,"PNG and ICO imported as pixels only");
+            File.WriteAllText(path,"invalid");
+            Assert(new StartOptions(true,true,4,path).Packet(1)==null,"damaged import blocks both changes");
+            File.Delete(path);
+            Assert(new StartOptions(true,true,4,path).Packet(1)==null,"missing import retains system button");
+        }
+        finally {File.Delete(path);File.Delete(ico);}
+        if(SystemParameters.HighContrast)return;
+        var api=new TestTransport{Displays=1,Receivers=1,Older=true};
+        var native=new NativeTaskbar(api);
+        var client=(IntPtr)7;
+        Assert(native.Apply(client,1,35,null,profile)==NativeResult.Active && !native.StartApplied && api.Current[(IntPtr)1]==(2|(65<<8)),
+            "older receiver keeps requested material without replacing Start");
+        api.Older=false;
+        native.Retry();
+        Assert(native.Apply(client,1,35,null,profile)==NativeResult.Active && !native.StartApplied && api.Failures==0,
+            "ambiguous button is not a background error");
+        api.RecognizeStart=true;
+        Assert(native.Apply(client,1,35,null,profile)==NativeResult.Active && !native.StartApplied,
+            "failed start does not keep trying each heartbeat");
+        native.Retry();
+        Assert(native.Apply(client,Engine.Split,0,null,map.Shared)==NativeResult.Active && native.StartMoved &&
+            native.Restore(client) && !native.StartMoved && !native.StartApplied,"split request and restore track real button acknowledgement");
+    }
+
+    static void CheckStartEditor(Grid panel)
+    {
+        var old=Engine.Editing;
+        bool preferred=Engine.NativePreferred;
+        var current=new DisplayProfile();
+        Engine.Editing=current;
+        Engine.NativePreferred=true;
+        try
+        {
+            bool? supports=null;
+            var editor=new StartEditor(panel,delegate(DisplayProfile target,StartOptions choice)
+            {
+                target.Start=choice;
+                return true;
+            },delegate{return supports;});
+            editor.Open();
+            var left=(CheckBox)panel.FindName("StartLeft");
+            var enabled=(CheckBox)panel.FindName("StartEnable");
+            var accept=(Button)panel.FindName("StartAccept");
+            var presets=(System.Windows.Controls.Primitives.UniformGrid)panel.FindName("StartPresets");
+            var glyph=(Image)panel.FindName("SketchGlyph");
+            Assert(enabled.IsChecked==false && presets.Children.Count==4 && glyph.Source!=null &&
+                (((Button)panel.FindName("StartSettings")).Visibility==Visibility.Visible)==NativeTransport.Included,
+                "start editor defaults and channel "+Locale.Codes[Locale.Index]);
+            left.IsChecked=true;
+            ((RadioButton)presets.Children[2]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(Canvas.GetLeft(glyph)==9 && !current.Start.Requested,"draft has no live effects");
+            editor.Close();
+            supports=false;
+            editor.Open();
+            enabled.IsChecked=true;
+            ((RadioButton)presets.Children[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(!accept.IsEnabled && ((TextBlock)panel.FindName("StartIssue")).Text==Locale.Text("StartLegacy") &&
+                !current.Start.Requested,"old endpoint blocks only applying experimental changes "+Locale.Codes[Locale.Index]);
+            editor.Close();
+            supports=true;
+            editor.Open();
+            Assert(left.IsChecked==false && Canvas.GetLeft(glyph)>100,"dismiss rolls back start preview");
+            enabled.IsChecked=true;
+            left.IsChecked=true;
+            ((RadioButton)presets.Children[3]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            panel.Measure(new Size(464,716));
+            panel.Arrange(new Rect(0,0,464,716));
+            panel.UpdateLayout();
+            Assert(accept.ActualWidth>80 && enabled.ActualWidth>15 && glyph.ActualWidth>15,
+                "localized start controls fit "+Locale.Codes[Locale.Index]);
+            if(!SystemParameters.HighContrast)
+            {
+                accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert(current.Start.Left && current.Start.Style==3 && !editor.IsOpen,"start editor commits explicit selection");
+            }
+            editor.Close();
+        }
+        finally {Engine.Editing=old;Engine.NativePreferred=preferred;}
+    }
+
     static void CheckRecentMedia()
     {
         string[] saved=Engine.Encode(0,Engine.RestartOnCrash);
@@ -96,18 +214,18 @@ partial class Tests
         // 只构造菜单项并检查本地化，不显示菜单、不创建托盘图标。
         using(var menu=new System.Windows.Forms.ContextMenuStrip())
         {
-            for(int i=0;i<14;i++)
+            for(int i=0;i<16;i++)
             {
-                if(i==1 || i==9 || i==12) menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+                if(i==1 || i==11 || i==14) menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
                 else menu.Items.Add("item");
             }
             HelpTips.BindTray(menu);
             HelpTips.TranslateTray(menu.Items);
             Assert(menu.Items[0].ToolTipText==Locale.Text("OpenHint") && menu.Items[6].ToolTipText==Locale.Text("MotionHint") &&
-                menu.Items[8].ToolTipText==Locale.Text(NativeTransport.Included?"RetryHint":"ReapplyHint") &&
-                menu.Items[10].ToolTipText==Locale.Text(Upgrade.SupportsUpdate?"UpdateHint":"StoreUpdateHint") &&
-                menu.Items[11].ToolTipText==Locale.Text("NoticeHint") &&
-                menu.Items[13].ToolTipText==Locale.Text("QuitHint"),"ClearBar tray menu explains modes and both news actions "+locale);
+                menu.Items[2+8].ToolTipText==Locale.Text(NativeTransport.Included?"RetryHint":"ReapplyHint") &&
+                menu.Items[2+10].ToolTipText==Locale.Text(Upgrade.SupportsUpdate?"UpdateHint":"StoreUpdateHint") &&
+                menu.Items[2+11].ToolTipText==Locale.Text("NoticeHint") &&
+                menu.Items[2+13].ToolTipText==Locale.Text("QuitHint"),"ClearBar tray menu explains modes and both news actions "+locale);
         }
         bool focus=true;
         var style=(Style)panel.Resources["KeyboardFocus"];
@@ -308,7 +426,7 @@ partial class Tests
         var entries=(StackPanel)panel.FindName("MediaEntries");
         var import=(Button)panel.FindName("ImportMedia");
         Assert(System.Windows.Documents.TextElement.GetFontSize(panel)==16 && ((TextBlock)panel.FindName("LoginAdvice")).FontSize>=13 &&
-            panel.UseLayoutRounding && panel.SnapsToDevicePixels && TextOptions.GetTextFormattingMode(panel)==TextFormattingMode.Display,
+            panel.UseLayoutRounding && panel.SnapsToDevicePixels && TextOptions.GetTextFormattingMode(panel)==TextFormattingMode.Ideal,
             "readable panel type sizes and device pixel alignment "+locale);
         try
         {

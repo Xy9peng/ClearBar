@@ -10,7 +10,6 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Media.Animation;
 
 namespace ClearBar
 {
@@ -236,22 +235,26 @@ namespace ClearBar
         void ApplyLiquid(Grid panel,bool enabled)
         {
             if(liquidScene==null){return;}
-            // 背板的透明度只影响场景本身，内部光源在独立的不透明子树中采样。
-            liquidScene.Opacity=.91-Engine.PanelTransparency*.004;
-            if(enabled==(liquidScene.Visibility==Visibility.Visible)){return;}
+            if(enabled==(liquidScene.Visibility==Visibility.Visible))
+            {
+                PanelGlass.Transparency(panel,glass,Engine.PanelTransparency,lenses);
+                return;
+            }
             if(!enabled)
             {
                 scenePixels=null;
                 Array.Clear(lensBounds,0,lensBounds.Length);
             }
-            Tag=enabled?"liquid":null;
             liquidScene.Visibility=enabled?Visibility.Visible:Visibility.Collapsed;
-            ((Border)panel.FindName("Veil")).Opacity=enabled?.14:1;
+            PanelGlass.Palette(panel,enabled);
+            PanelGlass.Transparency(panel,glass,Engine.PanelTransparency,lenses);
+            UpdateHeader(panel);
             foreach(Border plate in lenses)
             {
                 if(enabled)
                 {
                     plate.BorderBrush=glint;
+                    if(PanelGlass.Dark(plate))plate.Background=(Brush)((ResourceDictionary)panel.Resources["NightPalette"])["PanelSheet"];
                 }
                 else
                 {
@@ -282,30 +285,24 @@ namespace ClearBar
                     // 只缓存一张静态色带，不包含文字、桌面或用户媒体。切换页面不重复模糊整张背板。
                     if(scenePixels==null || sceneWidth!=w || sceneHeight!=h)
                     {
-                        var map=new System.Windows.Media.Imaging.RenderTargetBitmap(w,h,96,96,PixelFormats.Pbgra32);
-                        var source=new DrawingVisual();
-                        using(var dc=source.RenderOpen())
-                        {
-                            dc.DrawRectangle(new VisualBrush(liquidScene.Children[0]),null,new Rect(-1,-1,w+2,h+2));
-                        }
-                        source.Effect=new System.Windows.Media.Effects.BlurEffect{Radius=14};
-                        map.Render(source);
-                        var pixels=new int[w*h];
-                        map.CopyPixels(pixels,w*4,0);
-                        scenePixels=pixels;
+                        scenePixels=PanelGlass.Texture(liquidScene,w,h);
                         sceneWidth=w;
                         sceneHeight=h;
                         Array.Clear(lensBounds,0,lensBounds.Length);
                     }
                     // 每个卡片只持有当前画刷。位置或尺寸变化时只重算这一张，不按模式累计缓存。
                     var changes=new Int32Rect[lenses.Length];
+                    var radii=new double[lenses.Length];
+                    var dark=new bool[lenses.Length];
                     bool changed=false;
                     for(int i=0;i<lenses.Length;i++)
                     {
                         var plate=lenses[i];
                         if(!plate.IsVisible){continue;}
-                        int top=(int)Math.Round(plate.TranslatePoint(new Point(),liquidScene).Y);
-                        var bounds=new Int32Rect(0,top,(int)Math.Round(plate.ActualWidth),(int)Math.Round(plate.ActualHeight));
+                        Point offset=PanelGlass.RestingOffset(plate,liquidScene);
+                        radii[i]=plate.CornerRadius.TopLeft;
+                        dark[i]=PanelGlass.Dark(plate);
+                        var bounds=new Int32Rect((int)Math.Round(offset.X),(int)Math.Round(offset.Y),(int)Math.Round(plate.ActualWidth),(int)Math.Round(plate.ActualHeight));
                         if(bounds==lensBounds[i]){continue;}
                         changes[i]=bounds;
                         changed=true;
@@ -319,7 +316,7 @@ namespace ClearBar
                         for(int i=0;i<changes.Length;i++)
                         {
                             var rect=changes[i];
-                            if(!rect.IsEmpty){brushes[i]=Refract(texture,w,h,rect.Y,rect.Width,rect.Height);}
+                            if(!rect.IsEmpty){brushes[i]=PanelGlass.Refract(texture,w,h,rect,radii[i],dark[i]);}
                         }
                     });
                     if(liquidDirty || texture!=scenePixels || !liquidScene.IsVisible){return;}
@@ -329,6 +326,7 @@ namespace ClearBar
                         lenses[i].Background=brushes[i];
                         lensBounds[i]=changes[i];
                     }
+                    PanelGlass.Transparency((Grid)Content,glass,Engine.PanelTransparency,lenses);
                 }
                 catch(Exception error){TaskbarGuard.Log("panel glass",error);}
                 finally
@@ -337,57 +335,6 @@ namespace ClearBar
                     if(liquidDirty && !Dispatcher.HasShutdownStarted){QueueRefraction();}
                 }
             }));
-        }
-
-        /// <summary>对宽 w 高 h 的背板 pixels 采样。卡片自 top 起，大小为 width、height。返回冻结画刷，不修改输入。</summary>
-        static Brush Refract(int[] pixels,int w,int h,int top,int width,int height)
-        {
-            if(width<48 || height<28){return Brushes.White;}
-            double radius=Math.Min(24,Math.Floor((height-1)/2.0));
-            int[] output=new int[width*height];
-            int left=(w-width)/2;
-            for(int y=0;y<height;y++)
-            {
-                for(int x=0;x<width;x++)
-                {
-                    // 平坦区域的折射位移为零，直接混合底色，跳过边缘向量和多次开方。
-                    if(y>=radius && y<height-radius && x>=radius && x<width-radius)
-                    {
-                        int flat=pixels[Math.Max(0,Math.Min(h-1,top+y))*w+Math.Max(0,Math.Min(w-1,left+x))];
-                        double factor=.18*255/Math.Max(1,(int)((uint)flat>>24));
-                        output[y*width+x]=(212<<24)|((int)(((flat>>16)&255)*factor+209.1)<<16)|
-                            ((int)(((flat>>8)&255)*factor+209.1)<<8)|(int)((flat&255)*factor+209.1);
-                        continue;
-                    }
-                    // 圆角矩形的边界法线。内部为均匀透射区，仅弯曲的窄边缘移动采样位置。
-                    double nx=x<radius?x-radius:x>=width-radius?x-width+radius+1:0;
-                    double ny=y<radius?y-radius:y>=height-radius?y-height+radius+1:0;
-                    double length=Math.Sqrt(nx*nx+ny*ny);
-                    double depth=Math.Max(0,radius-length);
-                    double bend=Math.Max(0,1-depth/13);
-                    double shift=bend*bend*18/Math.Max(1,length);
-                    int sx=Math.Max(0,Math.Min(w-1,left+x-(int)Math.Round(nx*shift)));
-                    int sy=Math.Max(0,Math.Min(h-1,top+y-(int)Math.Round(ny*shift)));
-                    int p=pixels[sy*w+sx];
-                    // 入射角控制透射率和两道相对的反光。只处理底材，前景字体保持原始分辨率。
-                    double angle=(nx*.55+ny*.84)/Math.Max(1,length);
-                    double light=Math.Max(0,1-depth/3)*Math.Abs(angle);
-                    double clear=.18+.64*bend*bend;
-                    double shade=1-.075*Math.Max(0,1-Math.Abs(depth-4)/4)*(.6+.4*angle);
-                    double gain=clear*(1-light)*shade*255/Math.Max(1,(int)((uint)p>>24));
-                    double white=255*(light+(1-light)*(1-clear)*shade);
-                    int r=Math.Min(255,(int)(((p>>16)&255)*gain+white));
-                    int g=Math.Min(255,(int)(((p>>8)&255)*gain+white));
-                    int b=Math.Min(255,(int)((p&255)*gain+white));
-                    int alpha=(int)(212+40*bend);
-                    output[y*width+x]=(alpha<<24)|(r<<16)|(g<<8)|b;
-                }
-            }
-            var source=System.Windows.Media.Imaging.BitmapSource.Create(width,height,96,96,PixelFormats.Bgra32,null,output,width*4);
-            source.Freeze();
-            var brush=new ImageBrush(source){Stretch=Stretch.Fill};
-            brush.Freeze();
-            return brush;
         }
 
         /// <summary>配置 panel 上的文字及材质偏好和局部按压反馈，仅在用户操作时写入设置。</summary>
@@ -415,7 +362,7 @@ namespace ClearBar
             var clear=(CheckBox)panel.FindName("GlassMode");
             clear.IsChecked=Engine.ClearGlass;
             liquidScene=(Grid)panel.FindName("LiquidScene");
-            string[] names={"DisplayRow","ModeCard","StyleCard","HomeNews","ConsoleCard","AboutPage","FeedbackPage","LogPage","NewsPage","NoticesPage"};
+            string[] names={"DisplayRow","ModeCard","StyleCard","HomeNews","ConsoleCard","StartPanel","AboutPage","FeedbackPage","LogPage","NewsPage","NoticesPage"};
             lenses=new Border[names.Length];
             lensBounds=new Int32Rect[names.Length];
             for(int i=0;i<names.Length;i++)
@@ -433,28 +380,17 @@ namespace ClearBar
                     if((glint.Center-focus).LengthSquared>.0009){glint.GradientOrigin=glint.Center=focus;}
                 };
             }
+            foreach(string name in new[]{"HomeScroll","ConsolePage"})
+                ((ScrollViewer)panel.FindName(name)).ScrollChanged+=delegate{QueueRefraction();};
             liquidScene.SizeChanged+=delegate{QueueRefraction();};
             liquidScene.IsVisibleChanged+=delegate{QueueRefraction();};
             ApplyLiquid(panel,Engine.ClearGlass && !SystemParameters.HighContrast);
             clear.Click+=delegate
             {
                 Engine.ClearGlass=clear.IsChecked==true;
+                ApplyLiquid(panel,Engine.ClearGlass && !SystemParameters.HighContrast);
                 DelaySave();
             };
-            AddHandler(ButtonBase.ClickEvent,new RoutedEventHandler(delegate(object sender,RoutedEventArgs args)
-            {
-                var control=args.OriginalSource as ButtonBase;
-                if(!(control is Button || control is RadioButton || control is CheckBox) ||
-                    !control.IsVisible || !SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast){return;}
-                var zoom=new ScaleTransform();
-                control.RenderTransformOrigin=new Point(.5,.5);
-                control.RenderTransform=zoom;
-                var pop=new DoubleAnimation(.94,1,TimeSpan.FromMilliseconds(205))
-                    {EasingFunction=new BackEase{Amplitude=.65,EasingMode=EasingMode.EaseOut},FillBehavior=FillBehavior.Stop};
-                Timeline.SetDesiredFrameRate(pop,AnimationRate());
-                zoom.BeginAnimation(ScaleTransform.ScaleXProperty,pop);
-                zoom.BeginAnimation(ScaleTransform.ScaleYProperty,pop);
-            }),true);
         }
 
         /// <summary>按面板所在显示器返回动画目标频率，窗口未创建时用 60。只在交互开始时查询位置。</summary>
@@ -463,7 +399,7 @@ namespace ClearBar
             IntPtr monitor=DisplayTarget.MonitorFromWindow(Controller,2);
             foreach(var screen in screens)
             {
-                if(screen.target.Monitor==monitor && screen.target.Refresh>0){return Math.Min(120,screen.target.Refresh);}
+                if(screen.target.Monitor==monitor){return PanelGlass.TransitionRate(screen.target.Refresh);}
             }
             return 60;
         }
@@ -472,18 +408,7 @@ namespace ClearBar
         void EnterPage(FrameworkElement element,double x,double y=0)
         {
             if(!SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast){return;}
-            int rate=AnimationRate();
-            var move=new TranslateTransform();
-            element.RenderTransform=move;
-            var ease=new QuadraticEase{EasingMode=EasingMode.EaseOut};
-            var shift=new DoubleAnimation(x!=0?x:y,0,TimeSpan.FromMilliseconds(184))
-                {EasingFunction=ease,FillBehavior=FillBehavior.Stop};
-            var fade=new DoubleAnimation(.70,1,TimeSpan.FromMilliseconds(140))
-                {EasingFunction=ease,FillBehavior=FillBehavior.Stop};
-            Timeline.SetDesiredFrameRate(shift,rate);
-            Timeline.SetDesiredFrameRate(fade,rate);
-            move.BeginAnimation(x!=0?TranslateTransform.XProperty:TranslateTransform.YProperty,shift);
-            element.BeginAnimation(OpacityProperty,fade);
+            PanelGlass.Slide(element,x,y,AnimationRate());
         }
     }
 }

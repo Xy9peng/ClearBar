@@ -1,6 +1,6 @@
 // 2026/12/24 14:09:53  Xy9peng  独立编码可撤销的文字颜色请求，保留背景和退出保护。
 // A taskbar-only Windows XAML Diagnostics extension. No CLR runs in the shell.
-#include "Brushes.h"
+#include "StartButton.h"
 #include <xamlOM.h>
 #include <memory>
 #include <mutex>
@@ -12,6 +12,7 @@ extern "C" IMAGE_DOS_HEADER __ImageBase;
 namespace clearbar {
 constexpr wchar_t channel[] = L"ClearBar.TaskbarBrush.v4";
 constexpr UINT request = WM_APP + 0x357;
+constexpr UINT startCapability = WM_APP + 0x358;
 constexpr LRESULT accepted = 0x4342;
 constexpr LRESULT busy = 0x4343;
 constexpr UINT_PTR watchdog = 0x4342;
@@ -32,6 +33,7 @@ struct Endpoint {
     HWND bar, bridge;
     winrt::weak_ref<Source> source;
     Brushes brushes;
+    StartButton start;
     HWND controller{};
     DWORD owner{};
     ULONGLONG refreshed{};
@@ -48,7 +50,8 @@ struct Endpoint {
             GetTickCount64() - refreshed < 5000;
     }
     bool reset(HWND receiver) {
-        if (!brushes.restore()) return false;
+        bool released=start.restore();
+        if (!brushes.restore() || !released) return false;
         KillTimer(receiver, watchdog);
         controller = nullptr;
         owner = 0;
@@ -64,6 +67,14 @@ struct Endpoint {
         }
         HWND client = reinterpret_cast<HWND>(sender);
         if (controller && controller != client && alive()) return busy;
+        StartPacket const* packet = nullptr;
+        if (message == WM_COPYDATA) {
+            auto data = reinterpret_cast<COPYDATASTRUCT const*>(value);
+            if (!data || data->dwData != StartPacket::tag || data->cbData != sizeof(StartPacket) || !data->lpData) return 0;
+            packet = static_cast<StartPacket const*>(data->lpData);
+            value = packet->command;
+            if (!value || !packet->valid()) return 0;
+        }
         if (value == 0) return reset(receiver) ? accepted : 0;
         DWORD pid{};
         unsigned style = static_cast<unsigned>(value) & 255;
@@ -71,7 +82,7 @@ struct Endpoint {
         unsigned opacity = static_cast<unsigned>((value >> 8) & 255);
         unsigned letters = static_cast<unsigned>((value >> 16) & 3);
         if (style < 1 || style > 4 || value < 0 || value > 0x2ffff || !validStrength(style, opacity) ||
-            (style == 4 && (letters == 0 || opacity != 0)) || !valid() ||
+            (style == 4 && ((letters == 0 && !packet) || opacity != 0)) || !valid() ||
             !GetWindowThreadProcessId(client, &pid) || pid == GetCurrentProcessId()) return 0;
         if (!controller && !SetTimer(receiver, watchdog, 500, nullptr)) return 0;
         owner = pid;
@@ -81,6 +92,8 @@ struct Endpoint {
         if (island && (style == 4 ? (!brushes.active() || brushes.restore()) : brushes.apply(island, style, opacity)))
         {
             brushes.foreground(island, letters);
+            if (packet && start.update(island,*packet) && start.unobstructed(bar,bridge)) return 0x4344;
+            if (!start.restore()) return 0;
             return accepted;
         }
         reset(receiver);
@@ -88,12 +101,14 @@ struct Endpoint {
     }
     static LRESULT CALLBACK dispatch(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) noexcept {
         auto self = reinterpret_cast<Endpoint*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+        // 只读能力查询，不接管控制权，不续期，不访问 XAML 树。旧端点对此消息返回 0。
+        if (msg == startCapability && self && !wp && !lp) return StartPacket::tag;
         if (msg == WM_CLOSE && self && self->updating) return 0;
         if (msg == WM_NCDESTROY && self) {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
             delete self;
             --winrt::get_module_lock();
-        } else if (self && (msg == request || (msg == WM_TIMER && wp == watchdog))) {
+        } else if (self && (msg == request || msg == WM_COPYDATA || (msg == WM_TIMER && wp == watchdog))) {
             try { return self->handle(hwnd, msg, wp, lp); }
             catch (...) { return 0; }
         }

@@ -12,8 +12,8 @@ namespace ClearBar
     internal static class HelpTips
     {
         internal const int Delay=500;
-        static readonly System.Windows.Media.FontFamily TipFont=new System.Windows.Media.FontFamily("Segoe UI Variable Text, Microsoft YaHei UI");
-        static readonly string[] Modes={"ClearHint","FrostHint","DarkHint","SplitHint","MotionHint","PictureHint"};
+        static System.Windows.Media.FontFamily TipFont {get{return Locale.PanelFace;}}
+        static readonly string[] Modes={"ClearHint","FrostHint","DarkHint","SplitHint","MotionHint","PictureHint","LiquidHint","GaussianHint"};
         internal static string UpdateKey {get{return Upgrade.SupportsUpdate?"UpdateHint":"StoreUpdateHint";}}
         static string ReapplyKey {get{return NativeTransport.Included?"RetryHint":"ReapplyHint";}}
 
@@ -71,6 +71,7 @@ namespace ClearBar
             For(panel,"TrayHint","ClosePanel","Hide");
             For(panel,"NoticeHint","Inbox","HomeNotice","NoticeButton");
             For(panel,"SampleHint","Sample");
+            For(panel,"SceneHint","SwitchScene");
             For(panel,"RuleHint","WindowStateLink","WindowRules");
             For(panel,"DisplayHint","DisplayChoice","Independent","DisplayLabel");
             For(panel,"MaxHint","MaxWindow","MaxWindowLabel");
@@ -84,12 +85,14 @@ namespace ClearBar
             Set((ComboBoxItem)max.Items[0],"MaxHint");
             foreach(ComboBoxItem choice in ((ComboBox)panel.FindName("FullWindow")).Items) Set(choice,"FullHint");
             Row(panel,"SplitHint","SplitBase");
+            var ends=(ComboBox)panel.FindName("SplitBase");
+            for(int i=1;i<ends.Items.Count;i++) Set((ComboBoxItem)ends.Items[i],Modes[DisplayProfile.SplitChoices[i]]);
             Row(panel,"BaseHint","MediaBase");
             For(panel,"PlansHint","Browse");
             For(panel,"MediaLocal","ImportMedia");
             For(panel,"DismissHint","CloseMedia","Discard","DismissUpgrade");
-            Row(panel,"PositionHint","PositionSlider");
-            Row(panel,"SizeHint","SizeSlider");
+            For(panel,"PositionHint","PositionSlider","PositionValue");
+            For(panel,"SizeHint","SizeSlider","SizeValue");
             Row(panel,"UntintedHint","Untinted");
             For(panel,"ResetHint","ResetTint");
             For(panel,"TintHint","PickTint","ColorLabel");
@@ -100,6 +103,10 @@ namespace ClearBar
             Row(panel,"PanelHint","PanelSlider");
             Row(panel,"GlassHint","GlassMode");
             Row(panel,"NativeHint","Native");
+            For(panel,"StartHint","StartSettings","StartEnable","StartAccept");
+            For(panel,"StartLeft","StartLeft");
+            For(panel,"MediaLocal","StartBrowse");
+            For(panel,"DismissHint","StartDismiss");
             For(panel,"LoginHint","Login","LoginLabel");
             For(panel,"QuickHint","QuickLogin");
             For(panel,"LoginError","LoginFeedback");

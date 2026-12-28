@@ -499,13 +499,15 @@ namespace ClearBar
             {
                 // 系统会把被裁去的像素交回成实黑。沿圆角向两侧最多扩展一个半径，仍在布局预留的安全余量内。
                 int radius=split.Square?0:(h+3)/4;
-                if(split.Width!=w || split.Height!=h || split.Start<h || split.End>w-h || split.Start>=split.End)
+                if(split.Width!=w || split.Height!=h || !split.ValidGaps())
                 {
                     return false;
                 }
                 for(int y=0;y<h;y++)
                 {
                     Array.Clear(data,y*w+split.Start-radius,split.End-split.Start+2*radius);
+                    if(split.SecondStart!=0)
+                        Array.Clear(data,y*w+split.SecondStart-radius,split.SecondEnd-split.SecondStart+2*radius);
                 }
             }
             Array.Clear(hist,0,hist.Length);

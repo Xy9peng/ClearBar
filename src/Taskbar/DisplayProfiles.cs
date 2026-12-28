@@ -13,13 +13,22 @@ namespace ClearBar
     internal sealed class DisplayProfile
     {
         internal int Normal,BarTransparency=60,Position=50,Scale=100,PicturePosition=50,PictureScale=100,LetterMode;
+        internal StartOptions Start=StartOptions.Off;
         internal string MediaPath="",PicturePath="";
         internal uint Tint=Engine.DefaultTint,DarkTint=Engine.DefaultDark;
-        internal bool AutoAcrylic,SplitGlass,MotionGlass,PictureGlass;
+        internal bool AutoAcrylic,MotionGlass,PictureGlass;
+        internal int SplitMaterial;
+        internal bool SplitGlass {get{return SplitMaterial!=0;} set{SplitMaterial=value?1:0;}}
+        internal static readonly int[] SplitChoices={0,1,Engine.Liquid,Engine.Gaussian};
+        internal int SplitIndex
+        {
+            get{return Array.IndexOf(SplitChoices,SplitMaterial);}
+            set{if(value>=0 && value<SplitChoices.Length) SplitMaterial=SplitChoices[value];}
+        }
         internal string[] Removed=new string[2];
         internal int[] Targets=Array.ConvertAll(Engine.Modes,mode=>-1);
 
-        /// <summary>复制当前外观和六条规则，返回可独立编辑的副本，不复制媒体文件。</summary>
+        /// <summary>复制当前外观和各模式规则，返回可独立编辑的副本，不复制媒体文件。</summary>
         internal DisplayProfile Copy()
         {
             var copy=(DisplayProfile)MemberwiseClone();
@@ -36,7 +45,7 @@ namespace ClearBar
         {
             if(style==Engine.Motion){return MotionGlass?1:0;}
             if(style==Engine.Picture){return PictureGlass?1:0;}
-            if(style==Engine.Split){return SplitGlass?1:0;}
+            if(style==Engine.Split){return SplitMaterial;}
             return style;
         }
 
@@ -44,7 +53,7 @@ namespace ClearBar
         internal uint ColorValue(int style)
         {
             if(Engine.IsMedia(style)){style=Material(style);}
-            if(style==0 || style==Engine.Split || (style==1 && AutoAcrylic)){return 0;}
+            if(Engine.Optical(style) || style==0 || style==Engine.Split || (style==1 && AutoAcrylic)){return 0;}
             uint rgb=style==2?DarkTint:Tint;
             uint alpha=style==2?255u:(uint)((255*(100-BarTransparency)+50)/100);
             return (alpha<<24)|((rgb&255)<<16)|(rgb&0xff00)|(rgb>>16);
@@ -124,6 +133,23 @@ namespace ClearBar
                     Independent=state[1]=="1";
                     Selected=ValidKey(state[2])?state[2]:"";
                 }
+                else if(lines[i].StartsWith("split-material-v1|",StringComparison.Ordinal))
+                {
+                    // 原来的磨砂开关仍供 .15 读取。扩展值无效时保持旧版行为。
+                    string[] fields=lines[i].Split('|');
+                    DisplayProfile p;
+                    if(fields.Length!=3 || (fields[2]!="6" && fields[2]!="7"))continue;
+                    if(fields[1]=="shared")p=Shared;
+                    else if(!saved.TryGetValue(fields[1],out p))continue;
+                    if(p.SplitGlass)p.SplitMaterial=fields[2]=="6"?Engine.Liquid:Engine.Gaussian;
+                }
+                else if(lines[i].StartsWith("start-v1|",StringComparison.Ordinal))
+                {
+                    string[] fields=lines[i].Split('|');
+                    DisplayProfile profile;
+                    if(fields[1]=="shared") Shared.Start=StartOptions.Parse(fields);
+                    else if(saved.TryGetValue(fields[1],out profile)) profile.Start=StartOptions.Parse(fields);
+                }
                 else if(lines[i].StartsWith("screen-v1|",StringComparison.Ordinal))
                 {
                     string[] parts=lines[i].Split('|');
@@ -136,10 +162,17 @@ namespace ClearBar
         /// <summary>在 lines 的历史记录后追加逐屏外观并返回，保留旧版可读的统一设置。</summary>
         internal string[] Append(string[] lines)
         {
-            if(!Independent && saved.Count==0){return lines;}
+            if(!Independent && saved.Count==0 && Shared.Start==StartOptions.Off && !Engine.Optical(Shared.SplitMaterial)){return lines;}
             var result=new List<string>(lines);
             result.Add("displays-v1|"+(Independent?"1":"0")+"|"+Selected);
-            foreach(var entry in saved){result.Add(entry.Value.Encode(entry.Key));}
+            if(Engine.Optical(Shared.SplitMaterial))result.Add("split-material-v1|shared|"+Shared.SplitMaterial);
+            if(Shared.Start!=StartOptions.Off)result.Add(Shared.Start.Encode("shared"));
+            foreach(var entry in saved)
+            {
+                result.Add(entry.Value.Encode(entry.Key));
+                if(Engine.Optical(entry.Value.SplitMaterial))result.Add("split-material-v1|"+entry.Key+"|"+entry.Value.SplitMaterial);
+                if(entry.Value.Start!=StartOptions.Off)result.Add(entry.Value.Start.Encode(entry.Key));
+            }
             return result.ToArray();
         }
     }

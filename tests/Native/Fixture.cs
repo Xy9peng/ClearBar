@@ -19,6 +19,7 @@ static class Fixture
     static extern int InitializeXamlDiagnosticsEx(string endpoint,uint pid,string diagnostics,
         string component,Guid clsid,string data);
 
+    [STAThread]
     static int Main()
     {
         string dir=AppDomain.CurrentDomain.BaseDirectory;
@@ -61,9 +62,19 @@ static class Fixture
                         if(Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v4",name)!=receiver ||
                             Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v3",name)!=IntPtr.Zero) return 20;
                         Console.WriteLine("OK fixture advertises only the v4 brush channel");
+                        if(transport.StartSupport(bar)!=true) return 31;
+                        Console.WriteLine("OK read-only start capability on matched v4 endpoint");
                         foreach(int invalid in new[]{0xff01,0x6502,0xfe02,0xff03,0x1ff04})
                             if(transport.Send(bar,receiver,client.Handle,invalid)) return 21;
                         Console.WriteLine("OK untinted marker restricted to acrylic");
+                        bool applied;
+                        byte[] start=new StartOptions(true,true,0,"").Packet(1);
+                        if(transport.SendStart(bar,receiver,client.Handle,new byte[12],out applied) ||
+                            !transport.SendStart(bar,receiver,client.Handle,start,out applied) || applied) return 22;
+                        Console.WriteLine("OK invalid packet rejected and missing Start falls back to original island");
+                        start[4]=2;
+                        if(transport.SendStart(bar,receiver,client.Handle,start,out applied)) return 23;
+                        Console.WriteLine("OK transparent icon rejected at native boundary");
                         foreach(int command in new[]{1,2|(25<<8),0xff02,2|(75<<8),3,0,0xff02})
                         {
                             uint timeout=transport.ReplyTimeout(command,transport.Shell);
@@ -80,12 +91,29 @@ static class Fixture
                         if(transport.ReplyTimeout(2,transport.Shell+1)!=350u) return 17;
                         Console.WriteLine("OK extra time only for first acrylic initialization per shell");
                         Console.WriteLine("OK layered battery fixture visible and both parent styles unchanged");
+                        if(!PostMessage(bar,0x8000+93,IntPtr.Zero,IntPtr.Zero)) return 24;
+                        var ready=child.StandardOutput.ReadLineAsync();
+                        if(!ready.Wait(2000) || ready.Result!="identified") return 25;
+                        var packet=new StartOptions(true,true,2,"").Packet(1);
+                        if(!PostMessage(bar,0x8000+95,(IntPtr)1,IntPtr.Zero))return 29;
+                        var blocked=child.StandardOutput.ReadLineAsync();
+                        if(!blocked.Wait(2000) || blocked.Result!="clear" ||
+                            !transport.SendStart(bar,receiver,client.Handle,packet,out applied) || applied) return 30;
+                        if(!PostMessage(bar,0x8000+95,IntPtr.Zero,IntPtr.Zero))return 31;
+                        var clear=child.StandardOutput.ReadLineAsync();
+                        if(!clear.Wait(2000) || clear.Result!="clear")return 32;
+                        Console.WriteLine("OK overlapping native battery window restores Start before returning");
+                        if(!transport.SendStart(bar,receiver,client.Handle,packet,out applied) || !applied) return 26;
+                        if(!PostMessage(bar,0x8000+94,IntPtr.Zero,IntPtr.Zero)) return 27;
+                        var moved=child.StandardOutput.ReadLineAsync();
+                        if(!moved.Wait(2000) || moved.Result!="changed") return 28;
+                        Console.WriteLine("OK start layout and icon acknowledged across the private test processes");
                         Thread.Sleep(5800);
                         if(!PostMessage(bar,0x8000+91,IntPtr.Zero,IntPtr.Zero)) return 13;
                         var idle=child.StandardOutput.ReadLineAsync();
                         if(!idle.Wait(2000) || idle.Result!="restored") return 14;
                         Console.WriteLine("OK missed heartbeat restores original brushes");
-                        if(!transport.Send(bar,receiver,client.Handle,3)) return 15;
+                        if(!transport.SendStart(bar,receiver,client.Handle,packet,out applied) || !applied) return 15;
                         // Simulate controller loss. All brushes must be back when the host exits.
                         client.Dispose();
                         Thread.Sleep(1200);
