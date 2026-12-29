@@ -71,12 +71,12 @@ namespace ClearBar
             CompositionEffectBrush filter;
             ShapeVisual rim;
             readonly List<CompositionObject> optics=new List<CompositionObject>();
-            EdgeWorker edges;
+            EdgeProjection edges;
             Timer backdropTimer;
             bool degraded;
             int mode,glassHeight,glassWidth;
             internal bool Degraded {get{return degraded;}}
-            internal bool Pending {get{return edges!=null && !edges.Ready;}}
+            internal bool Pending {get{return edges!=null && edges.Pending;}}
             void ClearOptics()
             {
                 if(edges!=null){edges.Dispose();edges=null;}
@@ -120,7 +120,7 @@ namespace ClearBar
                 band.StrokeThickness=thickness;
                 rim.Shapes.Add(band);
             }
-            // 用每段自己的像素坐标布光。只画窄阴影与局部反光，中央完全透出背景。
+            // 用每段自己的像素坐标布光。轮廓只画窄阴影与局部反光。
             void Highlight(Compositor c,Segments.Layout clip)
             {
                 rim=c.CreateShapeVisual();
@@ -141,20 +141,10 @@ namespace ClearBar
                 }
                 root.Children.InsertAtTop(rim);
             }
-            internal void Optics(Compositor c,IntPtr bar,IntPtr front,int x,int y,int w,int h,Segments.Layout clip)
+            internal void CheckOptics(Compositor c)
             {
-                if(mode!=Engine.Liquid || degraded)return;
-                if(edges!=null && !edges.Matches(bar,front,x,y,w,h)){edges.Dispose();edges=null;}
-                if(edges==null)edges=new EdgeWorker();
-                try{if(edges.Place(bar,front,Handle,x,y,w,h,clip))return;}
-                catch(System.ComponentModel.Win32Exception){}
-                catch(System.IO.IOException){}
-                catch(DllNotFoundException){}
-                catch(EntryPointNotFoundException){}
-                catch(InvalidOperationException){}
-                // 系统不支持边缘投影时，明确回退到纯高斯，保留原选择。
-                ClearOptics();
-                SetMode(c,Engine.Gaussian,h,w);
+                if(mode!=Engine.Liquid || degraded || (edges!=null && edges.Healthy))return;
+                SetMode(c,Engine.Gaussian,glassHeight,glassWidth);
                 degraded=true;
             }
             int left=-1,right,secondLeft,secondRight,span,depth;
@@ -171,13 +161,11 @@ namespace ClearBar
             {
                 if(layout==null)
                 {
-                    if(left>=0 && edges!=null){edges.Dispose();edges=null;}
                     if(left>=0 && SetWindowRgn(Handle,IntPtr.Zero,true)==0){return false;}
                     left=-1;
                     return true;
                 }
                 if(SameClip(layout))return true;
-                if(edges!=null){edges.Dispose();edges=null;}
                 IntPtr region=layout.Region(true);
                 if(region==IntPtr.Zero){return false;}
                 if(SetWindowRgn(Handle,region,true)==0)
@@ -242,13 +230,18 @@ namespace ClearBar
                     if(thickness<28 || thickness>180)throw new InvalidOperationException();
                     glassWidth=width;
                     glassHeight=height;
-                    // HostBackdrop 已有系统模糊。液态模式保留中心的真实背景，让下层的窄带折射透出来。
+                    // 每段独立绘制整块实时玻璃。高光在材质上方，系统图标不经过效果图。
                     if(style==Engine.Liquid)
                     {
                         root.Brush=null;
-                        try{Highlight(compositor,clip);}
-                        catch(COMException)
+                        try
                         {
+                            edges=new EdgeProjection(compositor,root,width,height,clip);
+                            Highlight(compositor,clip);
+                        }
+                        catch(Exception error)
+                        {
+                            if(!(error is COMException || error is ArgumentException || error is InvalidOperationException))throw;
                             SetMode(compositor,Engine.Gaussian,height,width);
                             degraded=true;
                         }
@@ -303,7 +296,7 @@ namespace ClearBar
                 bool refresh=secondary && (mode==1 || mode==Engine.Gaussian);
                 if(refresh && backdropTimer==null)
                 {
-                    // 合并迟到的时钟消息，不在 UI 忙碌时追帧。液态玻璃使用独立折射源。
+                    // 只为磨砂和高斯保留原有的副屏兼容处理。液态玻璃由合成器实时更新。
                     backdropTimer=new Timer{Interval=88};
                     backdropTimer.Tick+=RefreshBackdrop;
                 }
@@ -644,7 +637,7 @@ namespace ClearBar
                         }
                         if(!warm && style==Engine.Liquid)
                         {
-                            surface.Optics(compositor,bar,front,x,y,w,h,clip);
+                            surface.CheckOptics(compositor);
                             Degraded|=surface.Degraded;
                             Pending|=surface.Pending;
                         }

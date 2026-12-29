@@ -62,8 +62,8 @@ try {
     $shared=@(
         'src\Engine.cs','src\Taskbar\DisplayProfiles.cs','src\Taskbar\StartOptions.cs','src\UI\StartEditor.cs','src\MediaHistory.cs','src\ExitCommand.cs','src\LoginStartup.cs','src\Taskbar\WindowPolicy.cs',
         'src\UI\Locale.cs','src\UI\Scenes.cs','src\UI\WindowSettings.cs','src\UI\MediaChooser.cs','src\UI\MediaCovers.cs','src\UI\HelpTips.cs','src\UI\NoticeReader.cs',
-        'src\Taskbar\NativeTaskbar.cs','src\Taskbar\Probe.cs','src\Taskbar\Recovery.cs',
-        'src\Taskbar\Segments.cs','src\Taskbar\GlassEffect.cs','src\Taskbar\Refraction.cs','src\Taskbar\EdgeProjection.cs','src\Taskbar\EdgeWorker.cs',
+        'src\Taskbar\NativeTaskbar.cs','src\Taskbar\Flyouts.cs','src\Taskbar\Probe.cs','src\Taskbar\Recovery.cs',
+        'src\Taskbar\Segments.cs','src\Taskbar\GlassEffect.cs','src\Taskbar\Refraction.cs','src\Taskbar\EdgeProjection.cs',
         'src\UI\GlassPreview.cs','src\UI\PanelTheme.cs','src\Taskbar\GapMaterial.cs','src\Taskbar\TaskbarLayer.cs',
         'src\Taskbar\TaskbarGuard.cs','src\Taskbar\Motion.cs',
         'src\Updates\Upgrade.cs','src\Updates\NoticeHistory.cs','src\Updates\Updates.cs','src\Updates\NewsAlerts.cs',
@@ -72,7 +72,7 @@ try {
         '/resource:src\UI\Fonts\OFL.txt,ClearBar.Rounded.OFL.txt',"/resource:$obj\Languages.gz,Languages.gz",'/resource:src\UI\Panel.xaml,Panel.xaml',
         '/reference:PresentationCore.dll,PresentationFramework.dll,System.Xaml.dll'
     )
-    $ui=@('src\App.cs','src\Taskbar\BarSession.cs','src\UI\Displays.cs','src\UI\Console.cs','src\UI\Appearance.cs','src\UI\WindowBehavior.cs')
+    $ui=@('src\App.cs','src\Taskbar\BarSession.cs','src\UI\Displays.cs','src\UI\FlyoutSettings.cs','src\UI\Console.cs','src\UI\Appearance.cs','src\UI\WindowBehavior.cs')
     $endpoint=@()
     $tempFiles=@()
     try {
@@ -107,7 +107,13 @@ try {
     if($LASTEXITCODE){throw 'Tests failed'}
     if($TestDiagnostics){
         if(!$renderer.Count){throw 'Diagnostics tests require the native desktop build'}
-        & $csc /nologo /codepage:65001 /utf8output /lib:$wpf $desktop /platform:x64 "/out:$obj\Fixture.exe" @composition @shared tests\Native\Fixture.cs
+        & ".\$obj\NativeTests.exe" --flyout-pixels
+        if($LASTEXITCODE){throw "Popup glass test failed ($LASTEXITCODE)"}
+        & $csc /nologo /codepage:65001 /utf8output /define:TASKBAR_XAML /win32manifest:src\app.manifest /lib:$wpf $desktop /platform:x64 "/out:$obj\LiveGlass.exe" /reference:Windows.Storage.winmd @composition @shared tests\Native\LiveGlass.cs
+        if($LASTEXITCODE){throw 'Live glass test build failed'}
+        & ".\$obj\LiveGlass.exe"
+        if($LASTEXITCODE){throw "Private visual test failed ($LASTEXITCODE)"}
+        & $csc /nologo /codepage:65001 /utf8output /define:TASKBAR_XAML /win32manifest:src\app.manifest /lib:$wpf $desktop /platform:x64 "/out:$obj\Fixture.exe" @composition @shared tests\Native\Fixture.cs
         if($LASTEXITCODE){throw 'Diagnostics fixture build failed'}
         & ".\$obj\Fixture.exe"
         if($LASTEXITCODE){throw "Owned island diagnostics failed ($LASTEXITCODE)"}

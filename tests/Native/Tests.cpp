@@ -6,6 +6,8 @@
 // 2026/12/24 14:09:53  Xy9peng  验证时钟文字颜色、未命名控件与系统主题的恢复。
 // Tests use only local XAML islands. No Explorer connection or installed instance needed.
 #include "../../src/Native/StartButton.h"
+#include "../../src/Native/FlyoutBrush.h"
+#include <winrt/Windows.UI.Xaml.Markup.h>
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
@@ -17,6 +19,82 @@ static void verify(bool ok, char const* label) {
     if (!ok) throw std::runtime_error(label);
     printf("OK %s\n", label);
 }
+#include "FlyoutPixels.h"
+static void holdBrush(clearbar::anim::Storyboard const& group,clearbar::Border const& item,
+                      wchar_t const* name,clearbar::media::Brush const& state) {
+    using namespace clearbar;
+    anim::ObjectAnimationUsingKeyFrames change;
+    change.EnableDependentAnimation(true);
+    anim::DiscreteObjectKeyFrame frame;
+    frame.KeyTime(anim::KeyTime{});
+    frame.Value(state);
+    change.KeyFrames().Append(frame);
+    anim::Storyboard::SetTarget(change,item);
+    anim::Storyboard::SetTargetProperty(change,name);
+    group.Children().Append(change);
+}
+// 两个独立的测试弹窗与任务栏共用消息循环，分别核对背景、图标与失联还原。
+struct TestPopup {
+    HWND window{},previous{},legacy{},heldLegacy{};
+    clearbar::Source source;
+    clearbar::Border border,icon;
+    clearbar::media::SolidColorBrush original{clearbar::Color{255,11,23,48}};
+    clearbar::anim::Storyboard state{nullptr};
+    explicit TestPopup(bool start,bool held=false) {
+        using namespace clearbar;
+        WNDCLASSW cls{};
+        cls.hInstance=GetModuleHandleW(nullptr);
+        cls.lpfnWndProc=DefWindowProcW;
+        cls.lpszClassName=start?L"ClearBar.TestMenu":L"ClearBar.TestOverflow";
+        winrt::check_bool(RegisterClassW(&cls));
+        window=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE,cls.lpszClassName,L"",WS_POPUP,
+            -32000,-32000,300,230,nullptr,nullptr,cls.hInstance,nullptr);
+        winrt::check_bool(window!=nullptr);
+        // 保留与本测试弹窗同线程同名称的各版旧端点，验证升级时不会复用旧画刷。
+        cls.lpszClassName=L"ClearBar.Flyout.v2";
+        winrt::check_bool(RegisterClassW(&cls) || GetLastError()==ERROR_CLASS_ALREADY_EXISTS);
+        wchar_t title[32];
+        swprintf_s(title,L"%llu",reinterpret_cast<UINT_PTR>(window));
+        previous=CreateWindowExW(0,cls.lpszClassName,title,0,0,0,0,0,HWND_MESSAGE,nullptr,cls.hInstance,nullptr);
+        winrt::check_bool(previous!=nullptr);
+        cls.lpszClassName=L"ClearBar.Flyout.v3";
+        winrt::check_bool(RegisterClassW(&cls) || GetLastError()==ERROR_CLASS_ALREADY_EXISTS);
+        legacy=CreateWindowExW(0,cls.lpszClassName,title,0,0,0,0,0,HWND_MESSAGE,nullptr,cls.hInstance,nullptr);
+        winrt::check_bool(legacy!=nullptr);
+        cls.lpszClassName=L"ClearBar.Flyout.v4";
+        winrt::check_bool(RegisterClassW(&cls) || GetLastError()==ERROR_CLASS_ALREADY_EXISTS);
+        heldLegacy=CreateWindowExW(0,cls.lpszClassName,title,0,0,0,0,0,HWND_MESSAGE,nullptr,cls.hInstance,nullptr);
+        winrt::check_bool(heldLegacy!=nullptr);
+        HWND bridge{};
+        auto native=source.as<IDesktopWindowXamlSourceNative>();
+        winrt::check_hresult(native->AttachToWindow(window));
+        winrt::check_hresult(native->get_WindowHandle(&bridge));
+        xaml::Controls::Grid grid;
+        grid.Name(start?L"MainMenu":L"OverflowRootGrid");
+        border.Name(start?L"AcrylicBorder":L"OverflowFlyoutBackgroundBorder");
+        border.Background(original);
+        border.BorderBrush(original);
+        icon.Background(original);
+        grid.Children().Append(border);
+        grid.Children().Append(icon);
+        source.Content(grid);
+        if (held) {
+            border.Background(media::SolidColorBrush(Color{255,27,31,38}));
+            state=anim::Storyboard();
+            holdBrush(state,border,L"Background",original);
+            state.Begin();
+            state.SkipToFill();
+        }
+        SetWindowPos(bridge,nullptr,0,0,300,230,SWP_NOACTIVATE|SWP_NOZORDER|SWP_SHOWWINDOW);
+        ShowWindow(window,SW_SHOWNOACTIVATE);
+        grid.UpdateLayout();
+    }
+    bool restored() const {
+        return border.Background()==original && border.BorderBrush()==original && icon.Background()==original &&
+            border.Opacity()==1 && source.Content().as<clearbar::xaml::Controls::Grid>().Children().Size()==2;
+    }
+    ~TestPopup(){if(state)state.Stop();source.Close();DestroyWindow(heldLegacy);DestroyWindow(legacy);DestroyWindow(previous);DestroyWindow(window);}
+};
 // A second process with a hidden island, used only by the opt-in diagnostics test.
 static int serveFixture() {
     using namespace clearbar;
@@ -96,7 +174,9 @@ static int serveFixture() {
         } else Sleep(5);
     }
     if (!frame.IsLoaded()) return 10;
-    printf("%llu %llu\n", reinterpret_cast<UINT_PTR>(host), reinterpret_cast<UINT_PTR>(bridge));
+    TestPopup overflow(false,true),startMenu(true,true);
+    printf("%llu %llu %llu %llu\n", reinterpret_cast<UINT_PTR>(host), reinterpret_cast<UINT_PTR>(bridge),
+        reinterpret_cast<UINT_PTR>(overflow.window),reinterpret_cast<UINT_PTR>(startMenu.window));
     fflush(stdout);
     ULONGLONG changedAt{};
     bool expanded{}, leading{}, reset{}, countChanged{};
@@ -109,6 +189,14 @@ static int serveFixture() {
     SetTimer(host, 1, 20000, nullptr);
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         if (msg.hwnd == host && ((msg.message == WM_TIMER && msg.wParam == 1) || msg.message == WM_CLOSE)) break;
+        if (msg.hwnd==host && msg.message==WM_APP+98) {
+            startMenu.border.Width(msg.wParam?160:0);
+            startMenu.border.UpdateLayout();
+            bool hasSize=startMenu.border.ActualWidth()>=16;
+            printf("%s\n",startMenu.restored() && hasSize==(msg.wParam!=0)?"sized":"unexpected");
+            fflush(stdout);
+            continue;
+        }
         if (msg.hwnd == host && (msg.message == WM_APP + 96 || msg.message == WM_APP + 97))
         {
             // 保持行内子项总数不变。系统改变组宽后没有来自控制端的心跳或重发。
@@ -176,7 +264,8 @@ static int serveFixture() {
         }
         if (msg.hwnd == host && msg.message == WM_APP + 91) {
             // Confirm expiry with the controller still alive, before accepting a new command.
-            bool restored = intact() && back.Fill() == original && stroke.Fill() == original && icon.Fill() == original;
+            bool restored = intact() && back.Fill() == original && stroke.Fill() == original && icon.Fill() == original &&
+                overflow.restored() && startMenu.restored();
             puts(restored ? "restored" : "still active");
             fflush(stdout);
             continue;
@@ -185,7 +274,7 @@ static int serveFixture() {
         DispatchMessageW(&msg);
     }
     int result = intact() && back.Fill() == original && stroke.Fill() == original && icon.Fill() == original &&
-        IsWindowVisible(strip) && GetParent(strip) == host ? 0 : 5;
+        IsWindowVisible(strip) && GetParent(strip) == host && overflow.restored() && startMenu.restored() ? 0 : 5;
     source.Close();
     DestroyWindow(host);
     return result;
@@ -223,7 +312,7 @@ static void checkStart(clearbar::Source const& a) {
     a.Content(frame);
     ShowWindow(bridge,SW_SHOWNOACTIVATE);
     ShowWindow(GetParent(bridge),SW_SHOWNOACTIVATE);
-    for(int i=0;i<240 && !start.IsLoaded();++i) {
+    for(int i=0;i<240 && (!start.IsLoaded() || frame.XamlRoot().Size().Width<639);++i) {
         MSG msg{};
         while(PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
         Sleep(5);
@@ -239,7 +328,10 @@ static void checkStart(clearbar::Source const& a) {
     StartPacket packet{4,3,{}};
     std::memset(packet.pixels,255,sizeof packet.pixels);
     verify(pos(start)==248 && pos(app)==296,"start fixture is centered");
-    verify(change.update(a,packet),"start layout & icon accepted in test island");
+    bool horizontal=change.update(a,packet);
+    if(!horizontal)printf("horizontal stage %u, root %.1f x %.1f, frame %.1f x %.1f\n",change.result(),
+        frame.XamlRoot().Size().Width,frame.XamlRoot().Size().Height,frame.ActualWidth(),frame.ActualHeight());
+    verify(horizontal,"start layout & icon accepted in test island");
     verify(pos(start)==4 && pos(app)==272 && pos(two)==320 && glyph.Opacity()==0 && start.Children().Size()==2,
         "real start hit area moved, adjacent buttons centered and icon replaced");
     verify(change.update(a,packet) && start.Children().Size()==2 && pos(start)==4,"repeat update does not accumulate");
@@ -429,12 +521,284 @@ static void checkStart(clearbar::Source const& a) {
         glyph.Opacity()==1 && start.Children().Size()==1,"side bar restores original buttons and icon");
     a.Content(nullptr);
 }
+// 模拟模板的常驻视觉状态。系统仍控制自己的画刷，关闭材质后必须能回到该状态。
+static void checkFlyoutStates(clearbar::Source const& island,clearbar::FlyoutKind kind) {
+    using namespace clearbar;
+    bool menu=kind==FlyoutKind::Start;
+    xaml::Controls::Grid root;
+    root.Name(menu?L"MainMenu":L"OverflowRootGrid");
+    auto border=xaml::Markup::XamlReader::Load(
+        LR"(<Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+            Background="{ThemeResource SystemControlBackgroundBaseLowBrush}" CornerRadius="14" BorderThickness="1"
+            BorderBrush="{ThemeResource SystemControlForegroundBaseLowBrush}"/>)").as<Border>();
+    border.Name(menu?L"AcrylicBorder":L"OverflowFlyoutBackgroundBorder");
+    Border overlay,icon;
+    overlay.Name(L"AcrylicOverlay");
+    auto foreground=media::SolidColorBrush(Color{255,250,245,240});
+    icon.Background(foreground);
+    root.Children().Append(border);
+    if (menu)root.Children().Append(overlay);
+    root.Children().Append(icon);
+    island.Content(root);
+    auto start=GetTickCount64();
+    while(!border.IsLoaded())popup_test::pump(start);
+    root.UpdateLayout();
+    const auto original=border.Background();
+    auto property=Border::BackgroundProperty();
+    verify(original && border.GetValue(property)==border.GetAnimationBaseValue(property),
+        "a static theme resource has no active animation");
+    auto state=media::AcrylicBrush();
+    state.TintColor(Color{255,12,60,110});
+    anim::Storyboard system;
+    holdBrush(system,border,L"Background",state);
+    holdBrush(system,border,L"BorderBrush",state);
+    if (menu)holdBrush(system,overlay,L"Background",state);
+    system.Begin();
+    system.SkipToFill();
+    verify(border.Background()==state && border.GetValue(property)!=border.GetAnimationBaseValue(property),
+        "system state retains its acrylic after the entrance completes");
+    FlyoutTargets match;
+    auto count=root.Children().Size();
+    verify(match.inspect(root,kind,true)==FlyoutReadiness::Ready && root.Children().Size()==count &&
+        border.Opacity()==1 && (!menu || overlay.Opacity()==1),"preflight never hides the held background");
+    FlyoutBrush brush;
+    auto test=[&](UINT_PTR value) {
+        auto since=GetTickCount64();
+        do {
+            if (!brush.apply(root,kind,value))return false;
+            if (!brush.pending())return true;
+            popup_test::pump(since);
+        } while (true);
+    };
+    auto restored=[&]() {
+        return root.Children().Size()==count && root.Children().GetAt(0)==border && border.Opacity()==1 &&
+            border.Background()==state && border.BorderBrush()==state && icon.Background()==foreground &&
+            (!menu || (overlay.Background()==state && overlay.Opacity()==1));
+    };
+    verify(test(4),"glass works while the shell holds a background state");
+    auto surface=root.Children().GetAt(0).as<Border>();
+    verify(root.Children().Size()==count+1 && root.Children().GetAt(1)==border &&
+        !surface.IsHitTestVisible() && surface.Background().as<media::SolidColorBrush>().Color()==Color{} &&
+        xaml::Hosting::ElementCompositionPreview::GetElementChildVisual(surface).try_as<comp::LayerVisual>() &&
+        surface.BorderBrush().try_as<media::LinearGradientBrush>() && surface.CornerRadius()==border.CornerRadius() &&
+        border.Background()==state && border.Opacity()==0 && (!menu || overlay.Opacity()==0) &&
+        icon.Background()==foreground && icon.Opacity()==1,
+        "temporary glass lies behind the hit target and changes neither icon nor held brush");
+    verify(test(4) && root.Children().GetAt(0)==surface && root.Children().Size()==count+1,
+        "held popup does not add a surface on heartbeat");
+    border.Width(183);
+    border.Height(64);
+    border.Margin({4,7,2,5});
+    root.UpdateLayout();
+    verify(test(4) && root.Children().Size()==count+1 &&
+        root.Children().GetAt(0).as<Border>().ActualWidth()==183 && !surface.Parent() &&
+        !xaml::Hosting::ElementCompositionPreview::GetElementChildVisual(surface),
+        "resizing the held background replaces just its own material");
+    verify(test(0x21354d0003ULL) && root.Children().Size()==count+1 &&
+        root.Children().GetAt(0).as<Border>().Background().as<media::SolidColorBrush>().Color()==Color{255,33,53,77},
+        "switching a styled popup updates the background while the state stays active");
+    verify(brush.restore() && brush.restore() && restored(),
+        "return control to the active state without replacing the system animation");
+    Border content;
+    border.Child(content);
+    verify(!test(4) && brush.reason()==FlyoutReadiness::Animated && restored() && border.Child()==content,
+        "never make a held border with content transparent");
+    border.Child(nullptr);
+    if (menu) {
+        overlay.Child(content);
+        verify(!test(4) && brush.reason()==FlyoutReadiness::OverlayAnimated && restored() && overlay.Child()==content,
+            "reject a held overlay containing controls before changing the menu background");
+        overlay.Child(nullptr);
+    }
+    auto shifted=media::TranslateTransform();
+    shifted.X(8);
+    border.RenderTransform(shifted);
+    root.UpdateLayout();
+    verify(!test(4) && restored(),"mismatched geometry leaves the entire system popup intact");
+    border.RenderTransform(nullptr);
+    root.UpdateLayout();
+    verify(test(4),"a stable popup can be reacquired after the entrance transform settles");
+    system.Stop();
+    verify(brush.restore() && border.Background()==original && border.Opacity()==1 &&
+        root.Children().Size()==count && (!menu || !overlay.Background()),
+        "when the shell changes state during glass, restore the new theme instead of a saved brush");
+    island.Content(nullptr);
+}
+static void checkFlyouts() {
+    using namespace clearbar;
+    TestPopup popup(false);
+    auto const& island=popup.source;
+    // 处理异步编译消息时，XAML 会按照实际子窗口大小重新排版。
+    HWND bridge{};
+    winrt::check_hresult(island.as<IDesktopWindowXamlSourceNative>()->get_WindowHandle(&bridge));
+    int scale=static_cast<int>(GetDpiForWindow(bridge));
+    int w=MulDiv(380,scale,96),h=MulDiv(420,scale,96);
+    winrt::check_bool(MoveWindow(GetParent(bridge),-32000,-32000,w,h,FALSE));
+    winrt::check_bool(MoveWindow(bridge,0,0,w,h,FALSE));
+    ShowWindow(bridge,SW_SHOWNOACTIVATE);
+    ShowWindow(GetParent(bridge),SW_SHOWNOACTIVATE);
+    for (auto kind:{FlyoutKind::Overflow,FlyoutKind::Start}) {
+        bool menu=kind==FlyoutKind::Start;
+        checkFlyoutStates(island,kind);
+        xaml::Controls::Grid host,root,companion,inner;
+        root.Name(menu?L"MainMenu":L"OverflowRootGrid");
+        companion.Name(L"CompanionRoot");
+        Border border,other,overlay,icon;
+        auto original=media::SolidColorBrush(Color{255,91,107,135});
+        auto updated=media::SolidColorBrush(Color{255,222,224,228});
+        border.Name(menu?L"AcrylicBorder":L"OverflowFlyoutBackgroundBorder");
+        other.Name(border.Name());
+        overlay.Name(L"AcrylicOverlay");
+        for(auto const& b:{border,other,overlay,icon})b.Background(original);
+        border.BorderBrush(original);
+        overlay.BorderBrush(original);
+        companion.Children().Append(other);
+        host.Children().Append(companion);
+        host.Children().Append(root);
+        root.Children().Append(border);
+        root.Children().Append(inner);
+        inner.Children().Append(overlay);
+        inner.Children().Append(icon);
+        island.Content(host);
+        auto loadedAt=GetTickCount64();
+        while(!border.IsLoaded())popup_test::pump(loadedAt);
+        host.Measure({380,420});
+        host.Arrange({0,0,380,420});
+        host.UpdateLayout();
+        FlyoutBrush brush;
+        FlyoutTargets validation;
+        verify(validation.inspect(host,kind)==FlyoutReadiness::Ready &&
+            border.Background()==original && overlay.Background()==original &&
+            border.BorderBrush()==original && overlay.BorderBrush()==original,
+            "checking popup readiness does not change any brush");
+        verify(!brush.apply(host,menu?FlyoutKind::Overflow:FlyoutKind::Start,1) &&
+            !brush.apply(host,kind,0xfffe) && !brush.apply(host,kind,0x10000000001ULL) &&
+            !brush.apply(host,kind,0xffff02) && border.Background()==original,"popup kind and material validation");
+        verify(brush.apply(host,kind,1) && border.Background().as<media::SolidColorBrush>().Color()==Color{} &&
+            (overlay.Background()!=original)==menu && other.Background()==original && icon.Background()==original,
+            "popup transparent background only in allowed scope");
+        auto first=border.Background();
+        verify(brush.apply(host,kind,1) && border.Background()==first,"popup heartbeat reuses existing animation");
+        verify(brush.apply(host,kind,0xfa10902402ULL),"popup acrylic request");
+        auto acrylic=border.Background().as<media::AcrylicBrush>();
+        verify(acrylic.TintColor()==Color{255,250,16,144} && acrylic.TintOpacity()==.36 &&
+            brush.apply(host,kind,0xff02) && border.Background().as<media::AcrylicBrush>().TintColor()==Color{},
+            "popup custom acrylic and untinted acrylic");
+        verify(brush.apply(host,kind,0xf123450003ULL) &&
+            border.Background().as<media::SolidColorBrush>().Color()==Color{255,241,35,69},"popup custom dark tint");
+        auto compositor=xaml::Hosting::ElementCompositionPreview::GetElementVisual(border).Compositor();
+        auto size=FlyoutGlass::measure(border,kind);
+        FlyoutGraph graph;
+        auto optical=graph.liquid(compositor,size);
+        verify(optical.Effect() && optical.Children().Count()==1+4*size.bend(0) &&
+            optical.Children().Count()<=65 && size.tint().A>0 && size.tint().A<128,
+            "popup shares the lens between four edges and keeps tint translucent");
+        using Preview=xaml::Hosting::ElementCompositionPreview;
+        auto surface=[&]() { return root.Children().GetAt(0).as<Border>(); };
+        auto settle=[&](UINT_PTR value) {
+            auto start=GetTickCount64();
+            for(;;) {
+                if(!brush.apply(host,kind,value)) {
+                    FlyoutTargets failure;
+                    printf("Popup rejected %llu after %llu ms, bounds %.1fx%.1f, readiness %x\n",
+                        value,GetTickCount64()-start,border.ActualWidth(),border.ActualHeight(),
+                        unsigned(failure.inspect(host,kind)));
+                    return false;
+                }
+                if(!brush.pending())return true;
+                if (border.Background()!=original || border.BorderBrush()!=original ||
+                    overlay.Background()!=original || overlay.BorderBrush()!=original)
+                    throw std::runtime_error("The old brushes disappeared during compilation");
+                popup_test::pump(start);
+            }
+        };
+        verify(brush.apply(host,kind,4) && brush.restore() && border.Background()==original &&
+            border.BorderBrush()==original && !brush.pending(),"popup releases canceled glass during preparation");
+        verify(settle(4) && surface()!=border && !surface().IsHitTestVisible() &&
+            surface().BorderBrush().try_as<media::LinearGradientBrush>() &&
+            Preview::GetElementChildVisual(surface()).try_as<comp::LayerVisual>() &&
+            border.Background()==original && border.Opacity()==0 && !Preview::GetElementChildVisual(border),
+            "glass mounts a live layer only on the temporary decoration");
+        const auto stops=surface().BorderBrush().as<media::LinearGradientBrush>().GradientStops();
+        bool soft=stops.Size()>=4 && stops.GetAt(1).Offset()<=.08 && stops.GetAt(stops.Size()-2).Offset()>=.92;
+        for(unsigned i=0;i<stops.Size();++i) {
+            const auto alpha=stops.GetAt(i).Color().A;
+            soft=soft && alpha<=32 && (alpha==0 || i==0 || i+1==stops.Size());
+        }
+        verify(soft && (menu ? overlay.BorderBrush().as<media::SolidColorBrush>().Color().A==0 :
+                       overlay.BorderBrush()==original),"popup glass has no continuous stroke or duplicate Start outline");
+        auto glass=surface();
+        auto refracted=Preview::GetElementChildVisual(glass);
+        verify(brush.apply(host,kind,4) && surface()==glass && Preview::GetElementChildVisual(glass)==refracted,
+            "popup glass heartbeat does not replace a live brush");
+        auto layout=[&](double width,double height) {
+            border.Width(width);
+            border.Height(height);
+            host.Measure({380,420});
+            host.Arrange({0,0,380,420});
+            host.UpdateLayout();
+        };
+        layout(112,52);
+        auto compactSize=FlyoutGlass::measure(border,kind);
+        verify(compactSize.width==112 && compactSize.height==52 && compactSize.band()<16 &&
+            settle(4) && surface()!=glass && !Preview::GetElementChildVisual(glass) && icon.Background()==original,
+            "popup resize tightens the lens without moving icons");
+        glass=surface();
+        border.RequestedTheme(compactSize.light?xaml::ElementTheme::Dark:xaml::ElementTheme::Light);
+        host.UpdateLayout();
+        verify(FlyoutGlass::measure(border,kind).light!=compactSize.light &&
+            settle(4) && surface()!=glass && !Preview::GetElementChildVisual(glass) &&
+            other.Background()==original && icon.Background()==original,
+            "popup theme switch updates only glass tint");
+        auto last=surface();
+        border.CornerRadius({1,3,5,8});
+        host.UpdateLayout();
+        verify(settle(4) && surface()!=last && surface().CornerRadius()==border.CornerRadius() &&
+            !last.Parent() && !Preview::GetElementChildVisual(last),"glass tracks changes in template corners");
+        layout(0,0);
+        verify(!brush.apply(host,kind,4) && brush.reason()==FlyoutReadiness::NoSize &&
+            border.Background()==original && border.BorderBrush()==original &&
+            overlay.Background()==original && overlay.BorderBrush()==original,
+            "an unmeasured glass popup gives both backgrounds back to Windows");
+        layout(270,180);
+        verify(settle(4) && icon.Background()==original,
+            "popup can acquire a measured surface after an empty layout");
+        verify(settle(5) && surface()==border && border.Opacity()==1 &&
+            border.Background().try_as<media::XamlCompositionBrushBase>() &&
+            border.BorderBrush()==original && overlay.BorderBrush()==original,"popup Gaussian releases both glass edges");
+        border.Background(updated);
+        verify(brush.restore() && brush.restore() && border.Background()==updated && overlay.Background()==original &&
+            other.Background()==original && icon.Background()==original,"popup releases current theme and leaves companion and icon intact");
+        Border second;
+        second.Name(border.Name());
+        second.Background(original);
+        root.Children().Append(second);
+        FlyoutTargets duplicate;
+        verify(duplicate.inspect(host,kind)==FlyoutReadiness::Ambiguous,"duplicate popup background is reported");
+        verify(!brush.apply(host,kind,4) && brush.reason()==FlyoutReadiness::Ambiguous &&
+            border.Background()==updated && second.Background()==original,
+            "ambiguous popup backgrounds remain untouched");
+        root.Children().RemoveAtEnd();
+        root.Name(L"OtherRoot");
+        FlyoutTargets outside;
+        verify(outside.inspect(host,kind)==FlyoutReadiness::NoScope,"missing template scope is reported");
+        verify(!brush.apply(host,kind,1) && border.Background()==updated,"matching child name alone does not authorize changes");
+        island.Content(nullptr);
+    }
+}
+
 int main(int argc, char** argv) {
     using namespace clearbar;
     try {
         winrt::init_apartment(winrt::apartment_type::single_threaded);
         auto manager = xaml::Hosting::WindowsXamlManager::InitializeForCurrentThread();
         if (argc == 2 && !strcmp(argv[1], "--island")) return serveFixture();
+        if (argc == 2 && !strcmp(argv[1], "--flyout-pixels")) {
+            popup_test::check();
+            manager.Close();
+            return 0;
+        }
+        checkFlyouts();
         {
             HWND host = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, L"STATIC", L"ClearBar.Tests", WS_POPUP,
                 -32000, -32000, 640, 48, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);

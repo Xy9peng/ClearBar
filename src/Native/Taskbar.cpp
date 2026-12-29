@@ -2,7 +2,7 @@
 // 2026/12/29 16:36:12  Xy9peng  分离端点版本，已释放的旧组件不再拦住新布局和前景命令。
 // 2026/12/29 16:13:50  Xy9peng  向兼容客户端报告图标能力和布局阶段，分别校验、恢复文字与快捷设置图标。
 // 2026/12/24 14:09:53  Xy9peng  独立编码可撤销的文字颜色请求，保留背景和退出保护。
-// A taskbar-only Windows XAML Diagnostics extension. No CLR runs in the shell.
+// Native Windows XAML Diagnostics extension. No CLR runs in the shell.
 #include "StartButton.h"
 #include <xamlOM.h>
 #include <memory>
@@ -12,6 +12,7 @@
 #include <cstdio>
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
+#include "FlyoutHost.h"
 namespace clearbar {
 constexpr wchar_t channel[] = L"ClearBar.TaskbarBrush.v10";
 constexpr UINT request = WM_APP + 0x357;
@@ -198,19 +199,21 @@ constexpr GUID extensionId{0xc5c2988b,0xf365,0x4d8c,{0x94,0x9d,0xd1,0x35,0xa0,0x
 
 struct Islands : winrt::implements<Islands, IVisualTreeServiceCallback2, winrt::non_agile> {
     winrt::com_ptr<IXamlDiagnostics> diagnostics;
+    const bool menuHost;
     std::mutex gate;
     std::map<InstanceHandle, HWND> endpoints;
     // Never destroy the receiver inline while its XAML thread is inside a callback.
     static void close(HWND receiver) noexcept {
         DWORD pid{};
         if (GetWindowThreadProcessId(receiver, &pid) && pid == GetCurrentProcessId() &&
-            GetClassLongPtrW(receiver, GCLP_WNDPROC) == reinterpret_cast<ULONG_PTR>(Endpoint::dispatch))
+            (GetClassLongPtrW(receiver, GCLP_WNDPROC) == reinterpret_cast<ULONG_PTR>(Endpoint::dispatch) ||
+             FlyoutHost::owns(receiver)))
             PostMessageW(receiver, WM_CLOSE, 0, 0);
     }
     ~Islands() {
         for (auto const& entry : endpoints) close(entry.second);
     }
-    explicit Islands(winrt::com_ptr<IXamlDiagnostics> const& api) : diagnostics(api) {}
+    Islands(winrt::com_ptr<IXamlDiagnostics> const& api,bool menu) : diagnostics(api),menuHost(menu) {}
     HRESULT STDMETHODCALLTYPE OnElementStateChanged(InstanceHandle, VisualElementState, LPCWSTR) noexcept override {
         return S_OK;
     }
@@ -230,16 +233,23 @@ struct Islands : winrt::implements<Islands, IVisualTreeServiceCallback2, winrt::
                 if (old) close(old);
                 return S_OK;
             }
-            if (event != Add || !element.Type ||
-                wcscmp(element.Type, L"Windows.UI.Xaml.Hosting.DesktopWindowXamlSource")) return S_OK;
+            if (event != Add || !element.Type) return S_OK;
+            if (menuHost) {
+                if (!element.Name || wcscmp(element.Name,L"MainMenu"))return S_OK;
+            } else if (wcscmp(element.Type,L"Windows.UI.Xaml.Hosting.DesktopWindowXamlSource"))return S_OK;
             winrt::Windows::Foundation::IInspectable item{nullptr};
             if (SUCCEEDED(diagnostics->GetIInspectableFromHandle(element.Handle,
                     reinterpret_cast<::IInspectable**>(winrt::put_abi(item))))) {
-                if (auto island = item.try_as<Source>()) {
-                    if (auto receiver = Endpoint::offer(island)) {
-                        std::lock_guard lock(gate);
-                        endpoints[element.Handle] = receiver;
-                    }
+                HWND receiver{};
+                if (menuHost) {
+                    receiver=FlyoutHost::offerMenu(item.try_as<xaml::FrameworkElement>());
+                } else if (auto island = item.try_as<Source>()) {
+                    receiver=Endpoint::offer(island);
+                    if (!receiver)receiver=FlyoutHost::offerOverflow(island);
+                }
+                if (receiver) {
+                    std::lock_guard lock(gate);
+                    endpoints[element.Handle] = receiver;
                 }
             }
         } catch (...) { /* Ignore unavailable or already closed islands. */ }
@@ -272,16 +282,19 @@ struct Site : winrt::implements<Site, IObjectWithSite> {
                 site = nullptr;
                 return S_OK;
             }
+            bool menu=false;
 #ifdef CLEARBAR_FIXTURE
             if (!GetModuleHandleW(L"NativeTests.exe")) return E_ACCESSDENIED;
 #else
             DWORD shell{};
-            if (!GetWindowThreadProcessId(GetShellWindow(), &shell) || shell != GetCurrentProcessId())
-                return E_ACCESSDENIED;
+            if (!GetWindowThreadProcessId(GetShellWindow(), &shell) || shell != GetCurrentProcessId()) {
+                menu=localStartHost();
+                if (!menu)return E_ACCESSDENIED;
+            }
 #endif
             if (site) return E_UNEXPECTED;
             site.copy_from(value);
-            listener = winrt::make<Islands>(site.as<IXamlDiagnostics>());
+            listener = winrt::make<Islands>(site.as<IXamlDiagnostics>(),menu);
             subscribe(site.as<IVisualTreeService3>(), listener);
             return S_OK;
         } catch (...) { return winrt::to_hresult(); }

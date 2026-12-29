@@ -22,6 +22,20 @@ static class Fixture
     static extern int InitializeXamlDiagnosticsEx(string endpoint,uint pid,string diagnostics,
         string component,Guid clsid,string data);
 
+    // 等待隔离宿主的合成器编译完成。第一次收到准备回执不能算作已应用。
+    static bool Glass(IntPtr target,IntPtr client)
+    {
+        var timer=Stopwatch.StartNew();
+        do
+        {
+            FlyoutReadiness reason;
+            var result=FlyoutService.RequestBrush(target,client,4,out reason);
+            if(result!=FlyoutReply.Preparing)return result==FlyoutReply.Applied;
+            Thread.Sleep(15);
+        }while(timer.ElapsedMilliseconds<3000);
+        return false;
+    }
+
     [STAThread]
     static int Main()
     {
@@ -37,8 +51,11 @@ static class Fixture
             var ids=line.Result.Split(' ');
             var bar=new IntPtr(long.Parse(ids[0]));
             var bridge=new IntPtr(long.Parse(ids[1]));
+            var overflow=new IntPtr(long.Parse(ids[2]));
+            var menu=new IntPtr(long.Parse(ids[3]));
             var probe=new Probe();
-            if(probe.Owner(bar)!=child.Id || probe.Owner(new IntPtr(long.Parse(ids[1])))!=child.Id) return 3;
+            if(probe.Owner(bar)!=child.Id || probe.Owner(bridge)!=child.Id ||
+                probe.Owner(menu)!=child.Id || probe.Owner(overflow)!=child.Id) return 3;
             try
             {
                 int result=InitializeXamlDiagnosticsEx("VisualDiagConnection1",(uint)child.Id,null,
@@ -55,6 +72,55 @@ static class Fixture
                     var receiver=transport.Receiver(bar);
                     if(receiver!=IntPtr.Zero)
                     {
+                        var trayTarget=FlyoutService.Endpoint(overflow,(uint)child.Id);
+                        var menuTarget=FlyoutService.Endpoint(menu,(uint)child.Id);
+                        if(trayTarget==IntPtr.Zero || menuTarget==IntPtr.Zero){Thread.Sleep(50);continue;}
+                        foreach(var popup in new[]{overflow,menu})
+                        {
+                            string title=popup.ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture);
+                            IntPtr previous=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v2",title);
+                            IntPtr legacy=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v3",title);
+                            IntPtr held=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v4",title);
+                            IntPtr current=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v5",title);
+                            if(previous==IntPtr.Zero || probe.Owner(previous)!=child.Id || previous==current ||
+                                legacy==IntPtr.Zero || probe.Owner(legacy)!=child.Id || legacy==current ||
+                                held==IntPtr.Zero || probe.Owner(held)!=child.Id || held==current ||
+                                current!=FlyoutService.Endpoint(popup,(uint)child.Id))return 46;
+                        }
+                        Console.WriteLine("OK flyout v5 ignores v2, v3 and v4 receivers still present");
+                        if(!FlyoutService.Initializing(FlyoutReadiness.NoSize,0) ||
+                            !FlyoutService.Initializing(FlyoutReadiness.Animated,959) ||
+                            FlyoutService.Initializing(FlyoutReadiness.OverlayAnimated,960) ||
+                            FlyoutService.Initializing(FlyoutReadiness.Graph,0) ||
+                            FlyoutService.Initializing(FlyoutReadiness.Ambiguous,1))return 47;
+                        Console.WriteLine("OK only pending popup layout and animation use bounded retries");
+                        foreach(int sized in new[]{0,1})
+                        {
+                            if(!PostMessage(bar,0x8000+98,new IntPtr(sized),IntPtr.Zero))return 48;
+                            var layout=child.StandardOutput.ReadLineAsync();
+                            if(!layout.Wait(2000) || layout.Result!="sized")return 49;
+                            if(sized==0)
+                            {
+                                FlyoutReadiness reason;
+                                if(FlyoutService.RequestBrush(menuTarget,client.Handle,4,out reason)!=FlyoutReply.Failed ||
+                                    reason!=FlyoutReadiness.NoSize)return 50;
+                            }
+                        }
+                        Console.WriteLine("OK empty popup layout returns a reason without changing the system brush");
+                        if(FlyoutService.Inspect(trayTarget)!=FlyoutReadiness.Ready ||
+                            FlyoutService.Inspect(menuTarget)!=FlyoutReadiness.Ready ||
+                            FlyoutService.Inspect(receiver)!=FlyoutReadiness.Unknown)return 44;
+                        if(trayTarget==menuTarget || FlyoutService.Endpoint(bar,(uint)child.Id)!=IntPtr.Zero ||
+                            FlyoutService.Send(receiver,client.Handle,1) || transport.Send(bar,trayTarget,client.Handle,1) ||
+                            FlyoutService.Send(trayTarget,client.Handle,6) ||
+                            FlyoutService.Send(menuTarget,client.Handle,0x10000000001L))return 39;
+                        if(!FlyoutService.Send(trayTarget,client.Handle,1) || !Glass(menuTarget,client.Handle) ||
+                            FlyoutService.Inspect(menuTarget)!=FlyoutReadiness.InUse ||
+                            !FlyoutService.Send(menuTarget,client.Handle,0) || !FlyoutService.Send(trayTarget,client.Handle,0))return 40;
+                        if(FlyoutService.Inspect(menuTarget)!=FlyoutReadiness.Ready ||
+                            FlyoutService.Inspect(trayTarget)!=FlyoutReadiness.Ready)return 45;
+                        Console.WriteLine("OK flyout capability check is read-only, recognizes active owners and ignores taskbar");
+                        Console.WriteLine("OK flyout endpoints isolate tray popup, Start menu and taskbar");
                         if(!PostMessage(bar,0x8000+92,IntPtr.Zero,IntPtr.Zero)) return 18;
                         var renamed=child.StandardOutput.ReadLineAsync();
                         if(!renamed.Wait(2000) || renamed.Result!="renamed" || probe.Content(bar)!=IntPtr.Zero ||
@@ -121,6 +187,8 @@ static class Fixture
                         var moved=child.StandardOutput.ReadLineAsync();
                         if(!moved.Wait(2000) || moved.Result!="changed") return 28;
                         Console.WriteLine("OK start layout and icon acknowledged across the private test processes");
+                        if(!FlyoutService.Send(trayTarget,client.Handle,0x18283d0003L) ||
+                            !FlyoutService.Send(menuTarget,client.Handle,0x21354d3202L))return 41;
                         var silence=Stopwatch.StartNew();
                         foreach(int change in new[]{1,0,2,3,2,1,0})
                         {
@@ -139,6 +207,8 @@ static class Fixture
                         Console.WriteLine("OK missed heartbeat restores original brushes");
                         if(!transport.SendStart(bar,receiver,client.Handle,packet,out applied) || !applied) return 15;
                         // Simulate controller loss. All brushes must be back when the host exits.
+                        if(!Glass(trayTarget,client.Handle) ||
+                            !FlyoutService.Send(menuTarget,client.Handle,1))return 42;
                         client.Dispose();
                         Thread.Sleep(1200);
                         acknowledged=true;

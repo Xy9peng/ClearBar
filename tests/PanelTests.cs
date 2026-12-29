@@ -15,6 +15,60 @@ using ClearBar;
 
 partial class Tests
 {
+    static void CheckFlyoutSettings()
+    {
+        var map=new DisplayMap();
+        var p=map.Shared;
+        var old=new string[32];
+        Assert(p.FlyoutFlags==0 && map.Append(old)==old && FlyoutMaterial.Resolve(p,1,false,true,false)==0,
+            "flyouts off by default without altering legacy settings");
+        string first=new string('a',64),second=new string('c',64);
+        p.FollowOverflow=true;
+        map.Independent=true;
+        var a=map.Resolve(first);
+        a.FollowMenu=true;
+        var b=map.Resolve(second);
+        b.FollowMenu=true;
+        b.FollowOverflow=false;
+        var copy=new DisplayMap();
+        copy.Read(map.Append(old));
+        Assert(copy.Shared.FlyoutFlags==1 && copy.Resolve(first).FlyoutFlags==3 && copy.Resolve(second).FlyoutFlags==2 &&
+            copy.Resolve(first).IconMode==0 && !copy.Shared.Start.Requested && copy.Shared.Normal==0,
+            "popup switches round trip independently from Start button and resident tray icons");
+        var restored=copy.Resolve(first);
+        restored.FollowMenu=restored.FollowOverflow=false;
+        copy.Independent=false;
+        var unified=new DisplayMap();
+        unified.Read(copy.Append(old));
+        bool common=unified.Resolve(first).FlyoutFlags==1 && unified.Resolve(second).FlyoutFlags==1;
+        unified.Independent=true;
+        Assert(common && unified.Resolve(first).FlyoutFlags==0 && unified.Resolve(second).FlyoutFlags==2,
+            "explicit per-display opt-out survives saving while unified mode is selected");
+        var malformed=new DisplayMap();
+        malformed.Read(new System.Collections.Generic.List<string>(old){"flyouts-v1|shared|4","flyouts-v1|shared|1|1",
+            "flyouts-v1|shared|-1","flyouts-v1|"+second+"|3"}.ToArray());
+        Assert(malformed.Shared.FlyoutFlags==0,"unknown or corrupt flyout extension cannot enable styling");
+        Assert(FlyoutMaterial.Resolve(p,0,false,true,false)==1 && FlyoutMaterial.Resolve(p,0,true,true,false)==0 &&
+            FlyoutMaterial.Resolve(b,2,false,true,false)==0 && FlyoutMaterial.Resolve(b,2,true,true,false)==(3L|((long)b.DarkTint<<16)),
+            "only the requested flyout follows the physical monitor");
+        a.Normal=Engine.Liquid;
+        a.DarkTint=0xf12345;
+        a.Tint=0xfa1090;
+        a.BarTransparency=64;
+        a.MotionGlass=true;
+        a.SplitMaterial=Engine.Liquid;
+        Assert(FlyoutMaterial.Resolve(a,1,true,true,false)==0xfa10902402L &&
+            FlyoutMaterial.Resolve(a,Engine.Motion,false,true,false)==0xfa10902402L &&
+            FlyoutMaterial.Resolve(a,Engine.Picture,false,true,false)==1 &&
+            FlyoutMaterial.Resolve(a,2,true,true,false)==0xf123450003L && a.Normal==Engine.Liquid,
+            "effective override and media base use exact tint without modifying normal mode");
+        a.AutoAcrylic=true;
+        Assert(FlyoutMaterial.Resolve(a,1,true,true,false)==0xff02 && FlyoutMaterial.Resolve(a,Engine.Split,true,true,false)==4 &&
+            FlyoutMaterial.Resolve(a,Engine.Liquid,false,true,true)==5 && FlyoutMaterial.Resolve(a,Engine.Gaussian,true,true,false)==5 &&
+            FlyoutMaterial.Resolve(a,Engine.Liquid,true,false,false)==0 && FlyoutMaterial.Resolve(a,99,false,true,false)==0,
+            "untinted acrylic, split glass, Gaussian fallback and unsupported paths");
+    }
+
     // 2026/12/29 10:04:26  Xy9peng  按钮预览、旧接口保存、仅图标与布局失败后的单次回退。
     static void CheckStartSettings()
     {
@@ -210,6 +264,18 @@ partial class Tests
             panel.UpdateLayout();
             Assert(accept.ActualWidth>80 && enabled.ActualWidth>15 && glyph.ActualWidth>15,
                 "localized start controls fit "+Locale.Codes[Locale.Index]);
+            var scroll=(ScrollViewer)panel.FindName("StartScroll");
+            var viewport=(Border)scroll.Template.FindName("ScrollViewport",scroll);
+            var file=(Button)panel.FindName("StartBrowse");
+            var dismiss=(Button)panel.FindName("StartDismiss");
+            scroll.ScrollToBottom();
+            panel.UpdateLayout();
+            var corner=accept.TranslatePoint(new Point(accept.ActualWidth,accept.ActualHeight),viewport);
+            var leftEdge=file.TranslatePoint(new Point(),viewport);
+            var pairGap=accept.TranslatePoint(new Point(),dismiss).X-dismiss.ActualWidth;
+            Assert(viewport.ClipToBounds && leftEdge.X>=9 && viewport.ActualWidth-corner.X>=9 &&
+                viewport.ActualHeight-corner.Y>=9 && pairGap>=12 && file.ActualWidth>=370,
+                "all four start editor shadows fit without narrowing the content "+Locale.Codes[Locale.Index]);
             if(!SystemParameters.HighContrast)
             {
                 accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -395,6 +461,15 @@ partial class Tests
 
     static void CheckThemeLayout(Grid panel,string locale)
     {
+        var popups=(FrameworkElement)panel.FindName("FlyoutSettings");
+        Assert(popups.Visibility==Visibility.Collapsed,"no popup settings until native channel is bound "+locale);
+        popups.Visibility=Visibility.Visible;
+        foreach(string key in new[]{"OverflowResult","MenuResult"})
+        {
+            var status=(TextBlock)panel.FindName(key);
+            status.Text=Locale.Text("FlyoutNeedsNative");
+            status.Visibility=Visibility.Visible;
+        }
         var combo=(ComboBox)panel.FindName("ThemeChoice");
         var title=(TextBlock)panel.FindName("ThemeLabel");
         var navigation=(Button)panel.FindName("Navigate");
@@ -416,6 +491,17 @@ partial class Tests
                 "theme labels fit the rendered console "+locale+" "+soft);
 
             var accelerator=(CheckBox)panel.FindName("HardwareAcceleration");
+            foreach(string key in new[]{"FollowMenu","FollowOverflow"})
+            {
+                var toggle=(CheckBox)panel.FindName(key);
+                var row=(Grid)toggle.Parent;
+                var textArea=(StackPanel)row.Children[1];
+                Assert(toggle.ActualWidth>=48 && toggle.ActualHeight>=28 && textArea.ActualWidth>80 &&
+                    (toggle.Template.FindName("Dial",toggle)!=null)==soft &&
+                    textArea.TranslatePoint(new Point(textArea.ActualWidth,0),row).X+6<=toggle.TranslatePoint(new Point(),row).X &&
+                    textArea.ActualHeight<=row.ActualHeight && row.ActualHeight>=43,
+                    "flyout status wraps without touching the switch "+key+" "+locale+" "+soft);
+            }
             var advice=(TextBlock)panel.FindName("AccelerationAdvice");
             var gpuLabel=(TextBlock)panel.FindName("AccelerationLabel");
             Assert(accelerator.Focusable && accelerator.IsTabStop && accelerator.ActualWidth>=48 && accelerator.ActualHeight>=28 &&
@@ -464,11 +550,21 @@ partial class Tests
                 quick.ActualWidth>16 && quick.ActualHeight>=12 && quick.FocusVisualStyle!=null,
                 "switch and quick startup stay usable "+locale+" "+soft);
         }
+        popups.Visibility=Visibility.Collapsed;
     }
 
     static void CheckHelp(Grid panel,string template)
     {
         string locale=Locale.Codes[Locale.Index];
+        foreach(bool menu in new[]{false,true})
+        {
+            var toggle=(CheckBox)panel.FindName(menu?"FollowMenu":"FollowOverflow");
+            string title=Locale.Text(menu?"MenuLabel":"OverflowLabel");
+            Assert(toggle.Focusable && toggle.IsTabStop && toggle.IsChecked!=true &&
+                AutomationProperties.GetName(toggle)==title && !string.IsNullOrWhiteSpace(title) &&
+                AutomationProperties.GetHelpText(toggle)==Locale.Text(menu?"MenuHint":"OverflowHint") &&
+                ToolTipService.GetInitialShowDelay(toggle)==500,"localized independent popup switch "+title+" "+locale);
+        }
         int count=0;
         foreach(Match control in Regex.Matches(template,"<(?:Button|RadioButton|CheckBox|Slider|ComboBox|TextBox)\\s+[^>]*?x:Name=\"(\\w+)\""))
         {

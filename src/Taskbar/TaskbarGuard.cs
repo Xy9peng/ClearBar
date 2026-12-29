@@ -23,7 +23,7 @@ namespace ClearBar
         Process monitor;
         readonly Dictionary<IntPtr,string> registered=new Dictionary<IntPtr,string>();
 
-        // 2026/12/29 11:05:50  Xy9peng  保护进程和两个折射助手共用零等待的存活检查。
+        // 对保护进程做零等待的存活检查。
         /// <summary>查询澄栏进程的安全句柄 handle，milliseconds 为等待上限。零等待时返回 258 表示仍在运行。</summary>
         [DllImport("kernel32.dll")]
         internal static extern uint WaitForSingleObject(Microsoft.Win32.SafeHandles.SafeProcessHandle handle,uint milliseconds);

@@ -15,6 +15,8 @@ namespace ClearBar
     {
         internal int Normal,BarTransparency=60,Position=50,Scale=100,PicturePosition=50,PictureScale=100,LetterMode;
         internal int IconMode;
+        internal bool FollowOverflow,FollowMenu;
+        internal int FlyoutFlags {get{return (FollowOverflow?1:0)|(FollowMenu?2:0);}}
         internal StartOptions Start=StartOptions.Off;
         internal string MediaPath="",PicturePath="";
         internal uint Tint=Engine.DefaultTint,DarkTint=Engine.DefaultDark;
@@ -145,6 +147,16 @@ namespace ClearBar
                     else if(!saved.TryGetValue(fields[1],out p))continue;
                     if(p.SplitGlass)p.SplitMaterial=fields[2]=="6"?Engine.Liquid:Engine.Gaussian;
                 }
+                else if(lines[i].StartsWith("flyouts-v1|",StringComparison.Ordinal))
+                {
+                    string[] fields=lines[i].Split('|');
+                    DisplayProfile profile;
+                    if(fields.Length!=3 || (fields[2]!="1" && fields[2]!="2" && fields[2]!="3"))continue;
+                    if(fields[1]=="shared")profile=Shared;
+                    else if(!saved.TryGetValue(fields[1],out profile))continue;
+                    profile.FollowOverflow=fields[2]!="2";
+                    profile.FollowMenu=fields[2]!="1";
+                }
                 else if(lines[i].StartsWith("system-icons-v1|",StringComparison.Ordinal))
                 {
                     // 只关联已知屏幕。旧的 screen-v1 行和文字颜色字段不变。
@@ -174,18 +186,20 @@ namespace ClearBar
         /// <summary>在 lines 的历史记录后追加逐屏外观并返回，保留旧版可读的统一设置。</summary>
         internal string[] Append(string[] lines)
         {
-            if(!Independent && saved.Count==0 && Shared.IconMode==0 && Shared.Start==StartOptions.Off &&
+            if(!Independent && saved.Count==0 && Shared.IconMode==0 && Shared.FlyoutFlags==0 && Shared.Start==StartOptions.Off &&
                 !Engine.Optical(Shared.SplitMaterial)){return lines;}
             var result=new List<string>(lines);
             result.Add("displays-v1|"+(Independent?"1":"0")+"|"+Selected);
             if(Engine.Optical(Shared.SplitMaterial))result.Add("split-material-v1|shared|"+Shared.SplitMaterial);
             if(Shared.IconMode!=0){result.Add("system-icons-v1|shared|"+Shared.IconMode);}
+            if(Shared.FlyoutFlags!=0)result.Add("flyouts-v1|shared|"+Shared.FlyoutFlags);
             if(Shared.Start!=StartOptions.Off)result.Add(Shared.Start.Encode("shared"));
             foreach(var entry in saved)
             {
                 result.Add(entry.Value.Encode(entry.Key));
                 if(Engine.Optical(entry.Value.SplitMaterial))result.Add("split-material-v1|"+entry.Key+"|"+entry.Value.SplitMaterial);
                 if(entry.Value.IconMode!=0){result.Add("system-icons-v1|"+entry.Key+"|"+entry.Value.IconMode);}
+                if(entry.Value.FlyoutFlags!=0)result.Add("flyouts-v1|"+entry.Key+"|"+entry.Value.FlyoutFlags);
                 if(entry.Value.Start!=StartOptions.Off)result.Add(entry.Value.Start.Encode(entry.Key));
             }
             return result.ToArray();

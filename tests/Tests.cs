@@ -2403,7 +2403,7 @@ partial class Tests
     static void CheckUpgrade(string path)
     {
         CheckRollback();
-        const string next="1.0.20261229.18",before="1.0.20261227.13";
+        const string next="1.0.20261229.19",before="1.0.20261229.18";
         string name="ClearBar-"+next+"-win-x64-Setup.exe";
         string url="https://github.com/Xy9peng/ClearBar/releases/download/"+next+"/"+name;
         var file=new ReleaseFile{Name=name,State="uploaded",Url=url,Size=new FileInfo(path).Length};
@@ -3303,6 +3303,7 @@ partial class Tests
         CheckRecovery();
         CheckSegments();
         CheckStartSettings();
+        CheckFlyoutSettings();
         CheckGlassSettings();
         CheckFailureReport();
         CheckForeground();
@@ -3358,8 +3359,8 @@ partial class Tests
 #endif
         CheckUpgrade(path);
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.0.18.0","candidate version");
-        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261229.18","release product version");
+        Assert(app.GetName().Version.ToString()=="1.0.19.0","candidate version");
+        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261229.19","candidate product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||

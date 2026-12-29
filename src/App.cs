@@ -1,3 +1,4 @@
+// .19 本地候选。弹窗跟随与任务栏按钮、文字和系统图标的开关相互独立。
 // 2026/12/29 18:29:00  Xy9peng  更新 GitHub 桌面发行版本为 1.0.20261229.18。
 // 2026/12/29 14:17:08  Xy9peng  主面板只更新本窗底色，保留任务栏独立折射。
 // 2026/12/29 14:11:25  Xy9peng  切换到 .17 候选，桌面和商店使用同一产品版本。
@@ -43,8 +44,8 @@ using Forms=System.Windows.Forms;
 
 [assembly: AssemblyTitle("澄栏 ClearBar")]
 [assembly: AssemblyProduct("ClearBar")]
-[assembly: AssemblyVersion("1.0.18.0")]
-[assembly: AssemblyInformationalVersion("1.0.20261229.18")]
+[assembly: AssemblyVersion("1.0.19.0")]
+[assembly: AssemblyInformationalVersion("1.0.20261229.19")]
 [assembly: AssemblyCompany("Xy9peng")]
 
 namespace ClearBar {
@@ -324,6 +325,7 @@ namespace ClearBar {
             tray.Icon=icon;tray.Text="澄栏 ClearBar";tray.ContextMenuStrip=menu;
             tray.MouseClick+=delegate(object o,Forms.MouseEventArgs e){if(e.Button==Forms.MouseButtons.Left)Reveal();};
             SetupControls(panel);
+            BindFlyouts(panel);
             BindDisplays(panel);
             tray.Visible=true;
             // 光标在外部时仅读取坐标，不处理任何按键。只有存在空白时才启动。
@@ -1231,6 +1233,7 @@ namespace ClearBar {
             menu[menu.Count-1].Text=Locale.Text("Quit")+" · ClearBar";
             HelpTips.TranslateTray(menu);
             tray.Text=Title;
+            RefreshFlyoutSettings();
             windowSettings.SelectMode(normalStyle);
             RefreshRuleHint();
             ShowMediaSettings();
@@ -1749,7 +1752,8 @@ namespace ClearBar {
         [STAThread] static void Main(string[] args)
         {
             if(args.Length>0 && args[0]=="--failure-report"){FailureReport.Run(args);return;}
-            if(args.Length==1 && args[0]=="--glass-edge"){EdgeWorker.Run();return;}
+            // 旧版助手的迟到请求不能唤醒面板。液态玻璃现由每屏材质窗直接绘制。
+            if(args.Length==1 && args[0]=="--glass-edge")return;
             // 必须先于单实例唤醒、偏好读取和任何窗口创建。未运行时退出命令不启动应用。
             if(args.Length>0 && args[0]=="--exit")
             {

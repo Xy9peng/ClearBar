@@ -110,6 +110,8 @@ namespace ClearBar
             Row(panel,"PanelThemeHint","ThemeChoice");
             Row(panel,"AccelerationHint","HardwareAcceleration");
             Row(panel,"NativeHint","Native");
+            Row(panel,"OverflowHint","FollowOverflow");
+            Row(panel,"MenuHint","FollowMenu");
             For(panel,"StartHint","StartSettings","StartEnable","StartAccept");
             For(panel,"StartLeft","StartLeft");
             For(panel,"MediaLocal","StartBrowse");

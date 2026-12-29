@@ -295,6 +295,7 @@ namespace ClearBar
                 ((FrameworkElement)panel.FindName("ModeCard")).IsEnabled=CanEdit(view);
                 ((FrameworkElement)panel.FindName("StyleCard")).IsEnabled=CanEdit(view);
                 ((FrameworkElement)panel.FindName("StartSettings")).IsEnabled=CanEdit(view);
+                RefreshFlyoutSettings();
                 ((Slider)panel.FindName("PositionSlider")).Value=Engine.CurrentPosition;
                 ((Slider)panel.FindName("SizeSlider")).Value=Engine.CurrentScale;
                 ((Slider)panel.FindName("BarSlider")).Value=Engine.BarTransparency;
@@ -453,6 +454,7 @@ namespace ClearBar
                 if(view.Dirty){view.Try(view.Check);}
             }
             pointerTimer.IsEnabled=segments.Applied.Count>0 && guard.Alive;
+            UpdateFlyouts();
         }
 
         // 2026/12/29 10:46:34  Xy9peng  复用临时启动计时器，正常屏幕不跟着重新提交材质。
@@ -490,7 +492,7 @@ namespace ClearBar
         /// <summary>按屏解除外观后再检查共享记录，返回是否所有窗口均已恢复。</summary>
         bool ReleaseDisplays()
         {
-            bool restored=true;
+            bool restored=ReleaseFlyouts();
             foreach(var view in screens){restored&=view.Release();}
             int failed;
             segments.Update(null,out failed);

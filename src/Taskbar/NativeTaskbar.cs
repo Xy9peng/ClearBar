@@ -245,6 +245,42 @@ namespace ClearBar
             thread.Start();
             return done.Task;
         }
+
+#if TASKBAR_XAML
+        // 开始菜单的 CoreWindow 不在 Explorer 里。只允许本会话中 Windows 自带的
+        // 开始菜单包，不能从偏好、窗口标题、参数或其他宿主指定目标程序。
+        internal static bool IsStartHost(Process host)
+        {
+            using(var me=Process.GetCurrentProcess())
+            {
+                return host.SessionId==me.SessionId && !host.HasExited &&
+                    string.Equals(host.MainModule.FileName,Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.Windows),"SystemApps",
+                        "Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy","StartMenuExperienceHost.exe"),
+                        StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        internal static Task<int> ConnectMenu(IntPtr menu,uint expected)
+        {
+            return Task.Run(delegate
+            {
+                try
+                {
+                    using(var host=Process.GetProcessById((int)expected))
+                    {
+                        if(!IsStartHost(host))return unchecked((int)0x80070005);
+                        using(var component=OpenComponent(Path.GetDirectoryName(Engine.Regions)))
+                        {
+                            if(host.HasExited || !FlyoutService.IsMenu(menu,expected))return unchecked((int)0x80070490);
+                            return InitializeXamlDiagnosticsEx("VisualDiagConnection1",expected,null,component.Name,Component,null);
+                        }
+                    }
+                }
+                catch(Exception error){return error.HResult;}
+            });
+        }
+#endif
     }
 
     internal enum NativeResult { Waiting, Active, Fallback, Restoring }
