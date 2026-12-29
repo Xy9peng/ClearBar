@@ -32,7 +32,7 @@
 
 <br>
 
-<img src="ja-JP/panel.png" width="31%" alt="メイン画面の透明なタスクバー"> <img src="ja-JP/displays.png" width="31%" alt="画面の配置図と個別のスタイル"> <img src="ja-JP/console.png" width="31%" alt="ハードウェア アクセラレーションをオンにしたニューモーフィズムの設定画面">
+<img src="ja-JP/panel-1.0.20261229.18.png" width="31%" alt="メイン画面の透明なタスクバー"> <img src="ja-JP/displays-1.0.20261229.18.png" width="31%" alt="画面の配置図と個別のスタイル"> <img src="ja-JP/console-1.0.20261229.18.png" width="31%" alt="ハードウェア アクセラレーションをオンにしたニューモーフィズムの設定画面">
 
 [**画面プレビュー · 1.0.20261229.18**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261229.18)<br>
 メイン画面は透明、もう一方はアクリル。配置図で設定する画面を選べます。★ はメイン画面です。

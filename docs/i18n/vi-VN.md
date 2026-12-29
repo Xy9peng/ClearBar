@@ -32,7 +32,7 @@
 
 <br>
 
-<img src="vi-VN/panel.png" width="31%" alt="Trang chính với thanh tác vụ trong suốt"> <img src="vi-VN/displays.png" width="31%" alt="Sơ đồ màn hình với hai kiểu riêng"> <img src="vi-VN/console.png" width="31%" alt="Bảng điều khiển Nổi khối đã bật tăng tốc phần cứng">
+<img src="vi-VN/panel-1.0.20261229.18.png" width="31%" alt="Trang chính với thanh tác vụ trong suốt"> <img src="vi-VN/displays-1.0.20261229.18.png" width="31%" alt="Sơ đồ màn hình với hai kiểu riêng"> <img src="vi-VN/console-1.0.20261229.18.png" width="31%" alt="Bảng điều khiển Nổi khối đã bật tăng tốc phần cứng">
 
 [**Xem trước giao diện · 1.0.20261229.18**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261229.18)<br>
 Thanh tác vụ trong suốt trên màn hình chính và dùng Acrylic trên màn hình phụ. Chọn màn hình trên sơ đồ để chỉnh. Dấu ★ chỉ màn hình chính.

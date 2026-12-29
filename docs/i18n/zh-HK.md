@@ -32,7 +32,7 @@
 
 <br>
 
-<img src="zh-HK/panel.png" width="31%" alt="首頁，主屏幕全透明"> <img src="zh-HK/displays.png" width="31%" alt="屏幕排列和獨立樣式"> <img src="zh-HK/console.png" width="31%" alt="擬態控制台，已開啟硬件加速">
+<img src="zh-HK/panel-1.0.20261229.18.png" width="31%" alt="首頁，主屏幕全透明"> <img src="zh-HK/displays-1.0.20261229.18.png" width="31%" alt="屏幕排列和獨立樣式"> <img src="zh-HK/console-1.0.20261229.18.png" width="31%" alt="擬態控制台，已開啟硬件加速">
 
 [**介面預覽 · 1.0.20261229.18**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261229.18)<br>
 主屏幕用全透明，副屏幕用磨砂。按排列圖選擇要設定的屏幕，★ 代表主屏幕。

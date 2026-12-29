@@ -32,7 +32,7 @@
 
 <br>
 
-<img src="ko-KR/panel.png" width="31%" alt="주 화면의 투명한 작업 표시줄"> <img src="ko-KR/displays.png" width="31%" alt="화면 배치와 개별 스타일"> <img src="ko-KR/console.png" width="31%" alt="하드웨어 가속을 켠 뉴모피즘 설정 화면">
+<img src="ko-KR/panel-1.0.20261229.18.png" width="31%" alt="주 화면의 투명한 작업 표시줄"> <img src="ko-KR/displays-1.0.20261229.18.png" width="31%" alt="화면 배치와 개별 스타일"> <img src="ko-KR/console-1.0.20261229.18.png" width="31%" alt="하드웨어 가속을 켠 뉴모피즘 설정 화면">
 
 [**화면 미리 보기 · 1.0.20261229.18**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261229.18)<br>
 주 화면은 투명하게, 보조 화면은 아크릴로 설정한 예입니다. 배치도에서 편집할 화면을 선택하세요. ★는 주 화면입니다.

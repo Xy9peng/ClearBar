@@ -32,7 +32,7 @@
 
 <br>
 
-<img src="yue-HK/panel.png" width="31%" alt="首頁，主屏幕全透明"> <img src="yue-HK/displays.png" width="31%" alt="屏幕位置圖同獨立款式"> <img src="yue-HK/console.png" width="31%" alt="擬態控制台，已經開咗硬件加速">
+<img src="yue-HK/panel-1.0.20261229.18.png" width="31%" alt="首頁，主屏幕全透明"> <img src="yue-HK/displays-1.0.20261229.18.png" width="31%" alt="屏幕位置圖同獨立款式"> <img src="yue-HK/console-1.0.20261229.18.png" width="31%" alt="擬態控制台，已經開咗硬件加速">
 
 [**介面預覽 · 1.0.20261229.18**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261229.18)<br>
 主屏幕用全透明，副屏幕用磨砂。撳位置圖揀要設定嘅屏幕，★ 代表主屏幕。

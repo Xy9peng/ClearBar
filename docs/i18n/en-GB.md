@@ -32,7 +32,7 @@
 
 <br>
 
-<img src="en-GB/panel.png" width="31%" alt="Home with a clear primary taskbar"> <img src="en-GB/displays.png" width="31%" alt="Display map with Clear and Acrylic on different screens"> <img src="en-GB/console.png" width="31%" alt="Neumorphic console with hardware acceleration on">
+<img src="en-GB/panel-1.0.20261229.18.png" width="31%" alt="Home with a clear primary taskbar"> <img src="en-GB/displays-1.0.20261229.18.png" width="31%" alt="Display map with Clear and Acrylic on different screens"> <img src="en-GB/console-1.0.20261229.18.png" width="31%" alt="Neumorphic console with hardware acceleration on">
 
 [**Interface preview · 1.0.20261229.18**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261229.18)<br>
 Use Clear on the main display and Acrylic on the other. Select a screen on the map to edit it. ★ marks the main display.

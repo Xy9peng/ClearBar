@@ -32,7 +32,7 @@
 
 <br>
 
-<img src="pl-PL/panel.png" width="31%" alt="Ekran główny z przezroczystym paskiem"> <img src="pl-PL/displays.png" width="31%" alt="Układ ekranów z dwoma stylami"> <img src="pl-PL/console.png" width="31%" alt="Panel neumorficzny z włączonym przyspieszeniem sprzętowym">
+<img src="pl-PL/panel-1.0.20261229.18.png" width="31%" alt="Ekran główny z przezroczystym paskiem"> <img src="pl-PL/displays-1.0.20261229.18.png" width="31%" alt="Układ ekranów z dwoma stylami"> <img src="pl-PL/console-1.0.20261229.18.png" width="31%" alt="Panel neumorficzny z włączonym przyspieszeniem sprzętowym">
 
 [**Podgląd interfejsu · 1.0.20261229.18**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261229.18)<br>
 Na głównym ekranie pasek jest przezroczysty, a na drugim ma efekt akrylu. Wybierz ekran na schemacie. Symbol ★ oznacza ekran główny.

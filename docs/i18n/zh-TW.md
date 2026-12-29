@@ -32,7 +32,7 @@
 
 <br>
 
-<img src="zh-TW/panel.png" width="31%" alt="首頁，主螢幕透明"> <img src="zh-TW/displays.png" width="31%" alt="螢幕配置與個別樣式"> <img src="zh-TW/console.png" width="31%" alt="擬態控制台，已開啟硬體加速">
+<img src="zh-TW/panel-1.0.20261229.18.png" width="31%" alt="首頁，主螢幕透明"> <img src="zh-TW/displays-1.0.20261229.18.png" width="31%" alt="螢幕配置與個別樣式"> <img src="zh-TW/console-1.0.20261229.18.png" width="31%" alt="擬態控制台，已開啟硬體加速">
 
 [**介面預覽 · 1.0.20261229.18**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261229.18)<br>
 主螢幕用全透明，副螢幕用壓克力。按配置圖選取要設定的螢幕，★ 代表主螢幕。

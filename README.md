@@ -32,7 +32,7 @@
 
 <br>
 
-<img src="docs/media/panel.png" width="31%" alt="首页，主屏全透明"> <img src="docs/media/displays.png" width="31%" alt="选屏图，主屏全透明、副屏亚克力"> <img src="docs/media/console.png" width="31%" alt="拟态控制台，硬件加速已开启">
+<img src="docs/media/panel-1.0.20261229.18.png" width="31%" alt="首页，主屏全透明"> <img src="docs/media/displays-1.0.20261229.18.png" width="31%" alt="选屏图，主屏全透明、副屏亚克力"> <img src="docs/media/console-1.0.20261229.18.png" width="31%" alt="拟态控制台，硬件加速已开启">
 
 [**界面预览 · 1.0.20261229.18**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261229.18)<br>
 主屏用全透明，副屏用亚克力。点屏幕位置图即可切换编辑对象，★ 标记主屏。

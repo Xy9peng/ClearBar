@@ -32,7 +32,7 @@
 
 <br>
 
-<img src="de-DE/panel.png" width="31%" alt="Startseite mit transparenter Taskleiste"> <img src="de-DE/displays.png" width="31%" alt="Bildschirmanordnung mit zwei Stilen"> <img src="de-DE/console.png" width="31%" alt="Neumorphe Einstellungen mit eingeschalteter Hardwarebeschleunigung">
+<img src="de-DE/panel-1.0.20261229.18.png" width="31%" alt="Startseite mit transparenter Taskleiste"> <img src="de-DE/displays-1.0.20261229.18.png" width="31%" alt="Bildschirmanordnung mit zwei Stilen"> <img src="de-DE/console-1.0.20261229.18.png" width="31%" alt="Neumorphe Einstellungen mit eingeschalteter Hardwarebeschleunigung">
 
 [**Vorschau · 1.0.20261229.18**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261229.18)<br>
 Auf dem Hauptbildschirm ist die Taskleiste transparent, auf dem zweiten erscheint sie in Acryl. Wähle den Bildschirm in der Übersicht aus. ★ markiert den Hauptbildschirm.
