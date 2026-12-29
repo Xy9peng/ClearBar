@@ -1,3 +1,4 @@
+// 2026/12/29 17:20:05  Xy9peng  硬件加速只更改面板绘制，切换时保留当前任务栏和播放状态。
 // 2026/12/29 16:10:09  Xy9peng  单独保存并即时应用系统图标选色，不覆盖文字偏好。
 // 2026/12/28 13:50:42  Xy9peng  复用背板与卡片折射结果，切页和按压动画跟随面板所在屏幕的刷新率。
 // 2026/12/28 12:52:10  Xy9peng  切换编辑屏幕时只回填颜色与媒体基底。
@@ -271,6 +272,13 @@ namespace ClearBar
                 Engine.IconMode=icons.SelectedIndex;
                 DelaySave();
                 Try(Check);
+            };
+            var acceleration=(CheckBox)panel.FindName("HardwareAcceleration");
+            acceleration.IsChecked=Engine.HardwareAcceleration;
+            acceleration.Click+=delegate
+            {
+                PanelTheme.SetAcceleration(acceleration.IsChecked==true,this);
+                DelaySave();
             };
             var theme=(ComboBox)panel.FindName("ThemeChoice");
             theme.SelectedIndex=Engine.SoftTheme?1:0;

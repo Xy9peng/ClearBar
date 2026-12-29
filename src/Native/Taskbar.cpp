@@ -1,3 +1,4 @@
+// 2026/12/29 17:37:33  Xy9peng  v10 在系统排版结束后更新本行，不续期、不等待控制端下一次轮询。
 // 2026/12/29 16:36:12  Xy9peng  分离端点版本，已释放的旧组件不再拦住新布局和前景命令。
 // 2026/12/29 16:13:50  Xy9peng  向兼容客户端报告图标能力和布局阶段，分别校验、恢复文字与快捷设置图标。
 // 2026/12/24 14:09:53  Xy9peng  独立编码可撤销的文字颜色请求，保留背景和退出保护。
@@ -12,10 +13,12 @@
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 namespace clearbar {
-constexpr wchar_t channel[] = L"ClearBar.TaskbarBrush.v7";
+constexpr wchar_t channel[] = L"ClearBar.TaskbarBrush.v10";
 constexpr UINT request = WM_APP + 0x357;
 constexpr UINT startCapability = WM_APP + 0x358;
 constexpr UINT appearanceStatus = WM_APP + 0x359;
+constexpr UINT reflow = WM_APP + 0x35a;
+constexpr UINT rowChanged = WM_APP + 0x35b;
 constexpr LRESULT appearanceTag = 0x43490000;
 constexpr LRESULT accepted = 0x4342;
 constexpr LRESULT busy = 0x4343;
@@ -41,7 +44,7 @@ struct Endpoint {
     HWND controller{};
     DWORD owner{};
     ULONGLONG refreshed{};
-    bool updating{};
+    bool updating{}, pending{};
     unsigned layoutResult{};
 
     Endpoint(HWND parent, HWND content, Source const& island) :
@@ -54,7 +57,27 @@ struct Endpoint {
         return controller && GetWindowThreadProcessId(controller, &pid) && pid == owner &&
             GetTickCount64() - refreshed < 5000;
     }
+    // 只把经过验证的本端点句柄带入事件。离开排版回调后才执行可撤销的边距更新。
+    bool applyStart(HWND receiver, Source const& island, StartPacket const& packet)
+    {
+        bool ready=island && start.update(island,packet) && start.unobstructed(bar,bridge);
+        if (packet.flags&1) { layoutResult=start.result(); }
+        if (ready)
+        {
+            start.observe([receiver](auto const&,auto const&) noexcept
+            {
+                if (GetClassLongPtrW(receiver,GCLP_WNDPROC)!=reinterpret_cast<ULONG_PTR>(dispatch)) { return; }
+                auto self=reinterpret_cast<Endpoint*>(GetWindowLongPtrW(receiver,GWLP_USERDATA));
+                if (self && !self->updating && !self->pending && self->start.changed())
+                {
+                    self->pending=PostMessageW(receiver,reflow,0,0)!=FALSE;
+                }
+            });
+        }
+        return ready;
+    }
     bool reset(HWND receiver) {
+        pending=false;
         bool released=start.restore();
         layoutResult = 0;
         if (!brushes.restore() || !released) return false;
@@ -67,8 +90,17 @@ struct Endpoint {
         if (updating) return 0;
         struct Scope { bool& flag; ~Scope(){ flag = false; } } scope{updating};
         updating = true;
-        if (message == WM_TIMER) {
-            if (!alive() || !valid()) reset(receiver);
+        // 仅改变对齐方式时 XAML 可能没有排版事件，借用原有的失联保护核对两端位置。
+        if (message==reflow || message==WM_TIMER)
+        {
+            if (message==reflow && !pending) { return 0; }
+            pending=false;
+            if (!alive() || !valid()) { reset(receiver); return 0; }
+            if (!start.changed()) { return 0; }
+            auto packet=start.snapshot();
+            if (!applyStart(receiver,source.get(),packet)) { start.restore(); }
+            // 分段遮罩可能仍在使用之前的边界。只通知当前控制窗口重测这一屏。
+            PostMessageW(controller,rowChanged,reinterpret_cast<WPARAM>(bar),reinterpret_cast<LPARAM>(receiver));
             return 0;
         }
         HWND client = reinterpret_cast<HWND>(sender);
@@ -95,18 +127,13 @@ struct Endpoint {
         if (!controller && !SetTimer(receiver, watchdog, 500, nullptr)) return 0;
         owner = pid;
         controller = client;
+        pending=false;
         refreshed = GetTickCount64();
         auto island = source.get();
         if (island && (style == 4 ? (!brushes.active() || brushes.restore()) : brushes.apply(island, style, opacity)))
         {
             brushes.foreground(island, letters, icons);
-            if (packet)
-            {
-                bool ready = start.update(island,*packet) && start.unobstructed(bar,bridge);
-                // 回退到仅换图标时保留布局失败原因，不以材质成功代替布局成功。
-                if (packet->flags & 1) { layoutResult = start.result(); }
-                if (ready) { return 0x4344; }
-            }
+            if (packet && applyStart(receiver,island,*packet)) { return 0x4344; }
             if (!start.restore()) return 0;
             return accepted;
         }
@@ -126,7 +153,7 @@ struct Endpoint {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);
             delete self;
             --winrt::get_module_lock();
-        } else if (self && (msg == request || msg == WM_COPYDATA || (msg == WM_TIMER && wp == watchdog))) {
+        } else if (self && (msg == request || msg == reflow || msg == WM_COPYDATA || (msg == WM_TIMER && wp == watchdog))) {
             try { return self->handle(hwnd, msg, wp, lp); }
             catch (...) { return 0; }
         }

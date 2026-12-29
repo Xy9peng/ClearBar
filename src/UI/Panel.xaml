@@ -1,3 +1,4 @@
+<!-- 2026/12/29 17:20:05  Xy9peng  在面板主题下提供硬件加速开关和常显的异常处理提示。 -->
 <!-- 2026/12/29 16:10:09  Xy9peng  文字和系统图标各自选色，并排保留首页底部消息空间。 -->
 <!-- 2026/12/29 15:23:23  Xy9peng  各页与弹层共用主题卡片、输入底色和主操作键。 -->
 <!-- 2026/12/29 14:53:04  Xy9peng  轻凹选框、同色菜单与可调拟态层次。 -->
@@ -74,6 +75,28 @@
             <Setter Property="IsTabStop" Value="False"/>
         </Style>
         <Style x:Key="FastOption" TargetType="CheckBox"><Setter Property="FocusVisualStyle" Value="{DynamicResource KeyboardFocus}"/></Style>
+        <!-- 悬停窗由 WPF 单独创建，底板使用当前面板的凸起模板，边缘留足双向阴影。 -->
+        <Style x:Key="SoftTip" TargetType="ToolTip">
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="HasDropShadow" Value="False"/>
+            <Setter Property="Foreground" Value="#28364B"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="SnapsToDevicePixels" Value="True"/>
+            <Setter Property="UseLayoutRounding" Value="True"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToolTip">
+                        <Grid Margin="9" MinHeight="36" TextOptions.TextRenderingMode="Grayscale">
+                            <Control x:Name="TipFace" Style="{StaticResource Depth}" Template="{DynamicResource ClearBarTipFace}"/>
+                            <Border CornerRadius="15" BorderThickness="1" BorderBrush="#88FFFFFF" Padding="13,8">
+                                <ContentPresenter VerticalAlignment="Center" MaxWidth="330"/>
+                            </Border>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <ResourceDictionary x:Key="SoftPalette">
             <ScaleTransform x:Key="ThumbnailScale" ScaleX=".82" ScaleY=".82"/>
             <ControlTemplate x:Key="FastCheck" TargetType="CheckBox">
@@ -620,7 +643,18 @@
             <Path Stroke="#315E95" StrokeThickness="1.55" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                   Data="M184 41 Q190 40 193 45 Q195 40 201 39 M209 32 Q213 31 216 35 Q218 31 222 30 M226 44 Q229 43 231 46 Q233 43 236 43"/>
             </Canvas>
-            <Grid x:Name="NightPreview" Width="420" Height="103" IsHitTestVisible="False" ClipToBounds="True"/>
+            <Grid x:Name="NightPreview" Width="420" Height="103" IsHitTestVisible="False" ClipToBounds="True">
+                <Grid.Style>
+                    <Style TargetType="Grid">
+                        <Setter Property="Visibility" Value="Hidden"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding Source,ElementName=OpticalPreview}" Value="{x:Null}">
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Grid.Style>
+            </Grid>
             <Button x:Name="Sample" Canvas.Top="11" Canvas.Left="12" Foreground="White" FontSize="14"
                     Background="#99204060" Padding="12,5" Content="{DynamicResource CBSample}" ToolTip="{DynamicResource CBSample}"/>
             <Canvas x:Name="UntintedPreview" Width="420" Height="39" Canvas.Top="103"
@@ -993,6 +1027,22 @@
                         <ComboBoxItem Content="{DynamicResource CBThemeSimple}"/>
                         <ComboBoxItem Content="{DynamicResource CBThemeSoft}"/>
                     </ComboBox>
+                </Grid>
+                <Border Height="1" Background="{DynamicResource PanelLine}"/>
+                <Grid MinHeight="56" x:Name="AccelerationRow" Margin="0,4">
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <Grid Margin="0,0,12,0" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <Path Stroke="{DynamicResource PanelAccent}" StrokeThickness="1.6" StrokeLineJoin="Round" StrokeStartLineCap="Round"
+                              VerticalAlignment="Top" Margin="0,4,0,0" Data="M1 13A8 8 0 1 1 17 13 M9 11L14 6 M8 11A1 1 0 1 0 10 11A1 1 0 1 0 8 11"/>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock x:Name="AccelerationLabel" Text="{DynamicResource CBAcceleration}" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="AccelerationAdvice" Text="{DynamicResource CBAccelerationAdvice}" TextWrapping="Wrap"
+                                       Margin="0,2,0,0" FontSize="13" Foreground="{DynamicResource PanelSubtle}"/>
+                        </StackPanel>
+                    </Grid>
+                    <CheckBox x:Name="HardwareAcceleration" Grid.Column="1" VerticalAlignment="Center" Cursor="Hand"
+                              AutomationProperties.Name="{DynamicResource CBAcceleration}" Template="{DynamicResource Switch}"/>
                 </Grid>
                 <Border Height="1" Background="{DynamicResource PanelLine}"/>
                 <Grid Height="43" x:Name="NativeRow" ToolTip="{DynamicResource CBNativeHint}">

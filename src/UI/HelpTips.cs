@@ -1,3 +1,4 @@
+// 2026/12/29 17:20:05  Xy9peng  硬件加速提供行提示，面板和自有托盘菜单采用相同的拟态悬停外观。
 // 2026/12/29 16:10:09  Xy9peng  为系统图标提供独立的行提示与辅助说明。
 // 2026/12/29 14:17:08  Xy9peng  为主题行和下拉框提供同一说明。
 // 2026/12/28 12:52:10  Xy9peng  为显示器选择和独立开关提供键盘说明与悬停提示。
@@ -107,6 +108,7 @@ namespace ClearBar
             For(panel,"CountInfo","SkipCount","JoinCount");
             Row(panel,Engine.SoftTheme?"DepthHint":"PanelHint","PanelSlider");
             Row(panel,"PanelThemeHint","ThemeChoice");
+            Row(panel,"AccelerationHint","HardwareAcceleration");
             Row(panel,"NativeHint","Native");
             For(panel,"StartHint","StartSettings","StartEnable","StartAccept");
             For(panel,"StartLeft","StartLeft");
@@ -163,10 +165,17 @@ namespace ClearBar
             var wait=new Forms.Timer{Interval=Delay};
             Forms.ToolStripItem active=null;
             Forms.ToolTip tip=null;
+            ToolTip softTip=null;
             Action clear=delegate
             {
                 wait.Stop();
                 active=null;
+                if(softTip!=null)
+                {
+                    softTip.IsOpen=false;
+                    softTip=null;
+                }
+                wait.Interval=Delay;
                 if(tip!=null && !menu.IsDisposed && menu.IsHandleCreated) tip.Hide(menu);
             };
             foreach(Forms.ToolStripItem item in menu.Items)
@@ -183,12 +192,31 @@ namespace ClearBar
             wait.Tick+=delegate
             {
                 wait.Stop();
+                if(softTip!=null)
+                {
+                    clear();
+                    return;
+                }
                 if(active==null || !menu.Visible || !active.Selected || string.IsNullOrEmpty(active.ToolTipText)) return;
+                if(Engine.SoftTheme && !SystemParameters.HighContrast)
+                {
+                    // 仅为本程序的菜单显示同一张说明卡。保持系统定位，不轮询鼠标，关闭菜单立即收起。
+                    softTip=new ToolTip
+                    {
+                        Placement=System.Windows.Controls.Primitives.PlacementMode.MousePoint,
+                        Content=new TextBlock{FontFamily=TipFont,FontSize=14,MaxWidth=310,
+                            TextWrapping=TextWrapping.Wrap,Text=active.ToolTipText}
+                    };
+                    softTip.IsOpen=true;
+                    wait.Interval=15000;
+                    wait.Start();
+                    return;
+                }
                 if(tip==null) tip=new Forms.ToolTip{ShowAlways=true};
                 tip.Show(active.ToolTipText,menu,15000);
             };
             menu.Closed+=delegate{clear();};
-            menu.Disposed+=delegate{wait.Dispose();if(tip!=null) tip.Dispose();};
+            menu.Disposed+=delegate{clear();wait.Dispose();if(tip!=null) tip.Dispose();};
         }
 
         internal static void TranslateTray(Forms.ToolStripItemCollection items)

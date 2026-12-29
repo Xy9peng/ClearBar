@@ -1,3 +1,5 @@
+// 2026/12/29 18:29:00  Xy9peng  核对 .15 正式版和 .17 候选升级到 .18，回滚只选择已发布的版本。
+// 2026/12/29 17:40:26  Xy9peng  回放四边任务栏的物理坐标、分段裁剪、合成前景、媒体定位及唤醒恢复。
 // 2026/12/29 16:17:14  Xy9peng  检查图标颜色的配置兼容、双屏隔离及合成路径，模拟不同代的原生端点。
 // 2026/12/29 14:11:25  Xy9peng  核对 .17 版本、跨版升级与按实际正式记录回滚。
 // 2026/12/28 15:06:28  Xy9peng  覆盖单屏、独立设置下断屏及恢复扩展后的首页入口。
@@ -27,6 +29,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
+using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 using System.Windows;
 using ClearBar;
@@ -156,6 +159,37 @@ partial class Tests
         Assert(Segments.Decode(childRecord+" 0",out window)==null && Segments.Decode(childRecord+" -2",out window)==null,
             "reject invalid controller id");
         Assert(Segments.Decode("42 0 3072 72 974 1797",out window)==null,"reject unknown owner");
+        // 侧栏占用区和材料窗口保持物理宽高，留白在纵轴；故意使用负屏幕坐标。
+        var side=new Segments.Layout{Width=72,Height=1600,Left=-72,Top=-60,Content=(IntPtr)17,Owner=7};
+        side.Add("Taskbar.TaskbarFrameAutomationPeer",new Rect(0,0,72,1600));
+        side.Add("StartButton",new Rect(0,4,72,72));
+        side.Add("Taskbar.TaskListButtonAutomationPeer",new Rect(0,680,72,240));
+        side.Add("TrayNotifyWnd",new Rect(0,1360,72,240));
+        Assert(side.FindGap(true) && side.Start==148 && side.End==608 && side.SecondStart==992 && side.SecondEnd==1288,
+            "vertical 150 percent bar protects Start, centered apps and tray");
+        var verticalRecord=Segments.Decode("42 7 72 1600 148 608 17 1 0 992 1288 234",out window);
+        Assert(verticalRecord!=null && verticalRecord.SecondEnd==1288 && window==(IntPtr)42 &&
+            Segments.Decode("42 7 72 1600 148 608 17 1 0 992 1610 234",out window)==null,
+            "vertical restore accepts only gaps inside the original height");
+        foreach(bool square in new[]{false,true})
+        {
+            side.Square=square;
+            IntPtr region=side.Region(true);
+            try
+            {
+                Assert(region!=IntPtr.Zero && PtInRegion(region,36,38) && !PtInRegion(region,36,300) &&
+                    PtInRegion(region,36,800) && !PtInRegion(region,36,1100) && PtInRegion(region,36,1400),
+                    "side bar clips only the two vertical gaps "+square);
+            }
+            finally{if(region!=IntPtr.Zero)DeleteObject(region);}
+        }
+        var glass=new Dictionary<IntPtr,Segments.Layout>{{(IntPtr)42,side}};
+        Assert(GapMaterial.SplitClip(glass,(IntPtr)42,side,-72,-60)==side &&
+            GapMaterial.SplitClip(glass,(IntPtr)42,side,0,-60)==null,"vertical clip checks physical position");
+        var topMedia=Motion.Fit(72,1600,100,50,100,0);
+        var bottomMedia=Motion.Fit(72,1600,100,50,100,100);
+        Assert(topMedia.Top==0 && topMedia.Width==72 && topMedia.Height==36 && bottomMedia.Bottom==1600,
+            "vertical media stays upright and follows position along the bar");
         var main=new Segments.Layout{Width=3072,Height=72};
         main.Add("Taskbar.TaskbarFrameAutomationPeer",new Rect(0,0,3072,72));
         main.Add("Windows.UI.Input.InputSite.WindowClass",new Rect(0,0,2048,48));
@@ -849,6 +883,17 @@ partial class Tests
         int[] data=new int[1920*48];
         var histogram=new int[256];
         Assert(!BarImage.Separate(data,1920,48,histogram),"empty capture rejected");
+        // 在不带 UI 同步上下文的线程回放首帧，空帧和过期会话都不能提交旧画面。
+        int samples=0,checks=0;
+        Func<int,int,bool> readFirst=(validAt,expireAt)=>Task.Run(()=>TaskbarLayer.FirstFrame(
+            ()=>Task.FromResult(++samples==validAt),()=>++checks<expireAt)).Result;
+        Assert(readFirst(1,1) && samples==1 && checks==0,"valid first frame avoids waits and repeat capture");
+        samples=checks=0;
+        Assert(readFirst(3,5) && samples==3,"two transient frames recover without changing the normal cadence");
+        samples=checks=0;
+        Assert(!readFirst(2,2) && samples==1,"display session discarded during delay never resamples");
+        samples=checks=0;
+        Assert(!readFirst(4,5) && samples==3,"persistent blank frame has a bounded retry budget");
         foreach(int mid in new[]{33,235})
         {
             for(int i=0;i<data.Length;i++)
@@ -949,6 +994,44 @@ partial class Tests
             "retains glyphs on both sides without black cutout");
         gap.Width--;
         Assert(!BarImage.Separate(data,1920,48,histogram,gap),"reject stale split dimensions");
+        foreach(bool vertical in new[]{false,true})
+        foreach(bool leading in new[]{false,true})
+        {
+            int w=vertical?72:1600,h=vertical?1600:72;
+            var axes=new BarAxes(w,h);
+            var screen=new System.Drawing.Rectangle(-2560,-1600,2560,1600);
+            string edge=vertical?(leading?"left":"right"):(leading?"top":"bottom");
+            Assert(axes.Valid(16384) && axes.Length==1600 && axes.Thickness==72 &&
+                axes.LeadingEdge(vertical && !leading?-72:-2560,!vertical && !leading?-72:-1600,screen)==leading,
+                "negative monitor placement "+edge);
+            var split=new Segments.Layout{Width=w,Height=h,Start=280,End=650,SecondStart=970,SecondEnd=1300};
+            var input=new int[w*h];
+            var output=new int[w*h];
+            for(int y=0;y<h;y++)
+            for(int x=0;x<w;x++)
+            {
+                int along=vertical?y:x,cross=vertical?x:y;
+                int c=split.ContainsGap(along)?0:0x212121;
+                if((leading?cross>=70:cross<2)){c=0x888888;}
+                else if(cross>=10 && cross<30)
+                {
+                    if(along>=60 && along<90)c=0x00aaff;
+                    if(along>=1380 && along<1400)c=0xffffff;
+                    if(along>=1400 && along<1410)c=0x00ff00;
+                    if(along>=1510 && along<1530)c=0xd3d3d3;
+                }
+                input[y*w+x]=c|unchecked((int)0xff000000);
+                output[y*w+x]=-1;
+            }
+            Func<int,int,int> at=(along,cross)=>output[vertical?along*w+cross:cross*w+along];
+            Assert(BarImage.Separate(input,w,h,histogram,split,1500,1590,1,output,1360,1500,2,leading) &&
+                at(400,24)==0 && at(1200,24)==0 && at(800,leading?71:0)==0 &&
+                at(70,24)==unchecked((int)0xff00aaff) && at(1390,24)==unchecked((int)0xff000000) &&
+                at(1404,24)==unchecked((int)0xff00ff00) && at(1520,24)==-1,
+                "physical composite masks, separator, clock, independent icons and color "+edge);
+            Assert(!BarImage.Separate(new int[w*h],w,h,histogram,output:output,leading:leading),
+                "empty foreground still rejected "+edge);
+        }
     }
 
     // 在山景底部添加已知明暗条纹。离屏核对模糊强度、分段边界、前景和关闭后的恢复。
@@ -1025,6 +1108,7 @@ partial class Tests
     static void CheckLanguages()
     {
         var app=new Application();
+        CheckAnimatedScenes();
         string template;
         using(var reader=new StreamReader(typeof(Tests).Assembly.GetManifestResourceStream("Panel.xaml")))
         {
@@ -1896,6 +1980,31 @@ partial class Tests
         foreach(int wait in new[]{2000,3000,7000}){api.Now+=wait;native.LateReady();}
         api.Receivers=2;
         Assert(!native.LateReady() && apply()==NativeResult.Fallback,"late checks stop after three probes");
+        // 桌面恢复过慢时，三次短检查结束才出现端点。正常合成不受影响，双路径都失败时读取就绪回执。
+        api.Appearance=-1;
+        Assert(!native.LateReady(true) && api.Connects==1,"a hung endpoint cannot replace a missing composite");
+        api.Appearance=0x43490000;
+        Assert(native.LateReady(true) && apply()==NativeResult.Active && api.Connects==1,
+            "failed composite can reclaim a verified endpoint after the late window");
+        native.Restore(client);
+        api=new TestTransport{Receivers=0,Bridge=false};
+        native=new NativeTaskbar(api);
+        apply();
+        api.Now=7500;
+        Assert(apply()==NativeResult.Fallback && !native.LateReady(true) && api.Connects==0,
+            "resume without a XAML bridge does not start diagnostics");
+        api.Bridge=true;
+        api.Result=0;
+        Assert(native.LateReady(true) && apply()==NativeResult.Waiting && api.Connects==1,
+            "resume starts discovery when the previously missing bridge is actually available");
+        api.Receivers=2;
+        Assert(apply()==NativeResult.Active,"reconnected island recovers without application restart");
+        api.RejectSecond=true;
+        api.Appearance=0x43490000;
+        Assert(apply()==NativeResult.Fallback && !native.LateReady(false) && native.LateReady(true) &&
+            apply()==NativeResult.Fallback && !native.LateReady(true) && api.Failures==3,
+            "same permanently rejecting endpoint is not repeatedly reapplied");
+        api.RejectSecond=false;
         api.Explorer++;
         Assert(apply()==NativeResult.Active && native.LastError==0,"new Explorer clears old timeout");
         api=new TestTransport{Receivers=0,Result=unchecked((int)0x8001010A)};
@@ -1904,6 +2013,12 @@ partial class Tests
         api.Now=800;
         Assert(apply()==NativeResult.Fallback && apply()==NativeResult.Fallback && api.Connects==2 &&
             !native.LateReady() && api.Failures==1,"repeat RPC failure stops after one retry");
+        api=new TestTransport{Receivers=0,Result=unchecked((int)0x80070005)};
+        native=new NativeTaskbar(api);
+        Assert(apply()==NativeResult.Fallback,"permission failure remains a hard failure");
+        api.Receivers=2;
+        api.Appearance=0x43490000;
+        Assert(!native.LateReady(true) && api.Connects==1 && api.Queries==0,"failed composite never overrides a permission failure");
     }
 
     /// <summary>验证独立图片设置、按键超时与重置、公告去重、邮件编码和桌面短片的时限。仅使用内存或本次临时图片，无参数及返回值。</summary>
@@ -2266,27 +2381,29 @@ partial class Tests
         Assert(Updates.Decode(System.Text.Encoding.UTF8.GetBytes(entry(local)),old).NewVersion &&
             Updates.FromLatestPage("https://github.com/Xy9peng/ClearBar/releases/tag/"+local,old).NewVersion,
             "an older installation can update directly to the latest without intermediate releases");
-        // 用同一条正式记录覆盖 API、网页回退和已验签的镜像输入，中间没有 .16 正式包。
-        const string stable="1.0.20261228.15",target="1.0.20261229.17";
+        // 用同一条正式记录覆盖 API、网页回退和已验签的镜像输入，中间没有 .16 或 .17 正式包。
+        const string stable="1.0.20261228.15",target="1.0.20261229.18";
         var incoming=Updates.Decode(System.Text.Encoding.UTF8.GetBytes(entry(target)),stable);
         var mirror=Updates.FromSigned(target,"",incoming.Assets[0],stable,false);
         Assert(incoming.NewVersion && mirror.NewVersion &&
             Upgrade.Select(incoming,stable).Name=="ClearBar-"+target+"-win-x64-Setup.exe" &&
             Upgrade.Select(mirror,stable).Name==Upgrade.Select(incoming,stable).Name &&
             Updates.FromLatestPage("https://github.com/Xy9peng/ClearBar/releases/tag/"+target,stable).NewVersion,
-            "stable .15 can select .17 directly from release, mirror or web fallback");
-        // 回滚只依据实际存在的发行记录，已装 .17 不重复提示。
+            "stable .15 can select .18 directly from release, mirror or web fallback");
+        Assert(Updates.Decode(System.Text.Encoding.UTF8.GetBytes(entry(target)),"1.0.20261229.17").NewVersion,
+            "local .17 candidate recognizes the public .18 update");
+        // 回滚只依据实际存在的发行记录，已装 .18 不重复提示。
         var rollback=Updates.Previous(target,(url,limit)=>list(entry(target)+","+entry(stable)+","+entry(later)));
         Assert(rollback.Tag==stable && Upgrade.SelectPrevious(rollback,target).Name=="ClearBar-"+stable+"-win-x64-Setup.exe" &&
             !Updates.Decode(System.Text.Encoding.UTF8.GetBytes(entry(target)),target).NewVersion,
-            "no intervening .16 release required for .17 rollback to .15 or same-version checks");
+            "rollback from .18 selects .15 without intermediate candidates or repeat prompts");
     }
 
     /// <summary>用候选程序 path 的本地样本校验附件选择、完整性与版本约束。无网络访问，不执行或修改安装包。</summary>
     static void CheckUpgrade(string path)
     {
         CheckRollback();
-        const string next="1.0.20261229.17",before="1.0.20261227.13";
+        const string next="1.0.20261229.18",before="1.0.20261227.13";
         string name="ClearBar-"+next+"-win-x64-Setup.exe";
         string url="https://github.com/Xy9peng/ClearBar/releases/download/"+next+"/"+name;
         var file=new ReleaseFile{Name=name,State="uploaded",Url=url,Size=new FileInfo(path).Length};
@@ -2377,6 +2494,20 @@ partial class Tests
             Engine.ColorValue(2)==0xff553311 && Engine.ColorValue(1)==0x664d3521,"custom dark independent of acrylic");
         Assert(Engine.Material(4)==0 && Engine.Material(5)==1 && Engine.ColorValue(5)==Engine.ColorValue(1),"independent media glass");
         Assert(lines[24]=="1","existing enabled panel preference selects the soft theme");
+        Assert(Engine.HardwareAcceleration && Array.IndexOf(lines,"panel-gpu-v1|0")<0,
+            "an existing profile without a GPU setting allows acceleration by default");
+        var legacy=(string[])lines.Clone();
+        PanelTheme.SetAcceleration(false);
+        var software=Engine.Encode(2,true);
+        Engine.Decode(software);
+        Assert(!Engine.HardwareAcceleration && System.Windows.Media.RenderOptions.ProcessRenderMode==System.Windows.Interop.RenderMode.SoftwareOnly &&
+            software.Length==legacy.Length+1 && Array.IndexOf(software,"panel-gpu-v1|0")>=32 &&
+            Engine.SoftTheme && Engine.PictureGlass && Engine.LetterMode==1 && Engine.NativePreferred==(legacy[9]=="1"),
+            "software rendering survives restart without changing taskbar or theme");
+        PanelTheme.SetAcceleration(true);
+        Assert(Engine.HardwareAcceleration && System.Windows.Media.RenderOptions.ProcessRenderMode==System.Windows.Interop.RenderMode.Default &&
+            System.Linq.Enumerable.SequenceEqual(legacy,Engine.Encode(2,true)),
+            "enabling acceleration restores legacy-compatible settings");
         // 2026/12/29 14:53:04  Xy9peng  拟态层次扩展不占用透明度，也不改变外观、来源和旧字段。
         Assert(Engine.PanelDepth==50,"existing settings use the original soft depth");
         Engine.PanelTransparency=73;
@@ -2384,9 +2515,10 @@ partial class Tests
         foreach(int depth in new[]{0,100,50,27})
         {
             Engine.PanelDepth=depth;
+            Engine.HardwareAcceleration=depth!=27;
             var profile=Engine.Encode(2,true);
             Engine.Decode(profile);
-            Assert(Engine.PanelDepth==depth && Engine.PanelTransparency==73 && Engine.SoftTheme &&
+            Assert(Engine.HardwareAcceleration==(depth!=27) && Engine.PanelDepth==depth && Engine.PanelTransparency==73 && Engine.SoftTheme &&
                 profile[0]=="73" && profile[24]=="1" && Engine.PictureGlass && Engine.Source==DeliveryMode.GitHub &&
                 profile[profile.Length-1]=="delivery-v1|github","independent panel settings and source "+depth);
         }
@@ -2405,7 +2537,7 @@ partial class Tests
         Engine.Decode(lines);
         Assert(!Engine.SoftTheme,"unknown panel theme defaults to simple");
         Engine.Decode(new string[0]);
-        Assert(!Engine.SoftTheme,"new install uses the simple panel theme");
+        Assert(!Engine.SoftTheme && Engine.HardwareAcceleration,"new install uses the simple panel theme with GPU acceleration");
         lines[24]="1";
         Engine.Decode(lines);
         var text=Diagnostics.Snapshot(2,1,0);
@@ -3226,8 +3358,8 @@ partial class Tests
 #endif
         CheckUpgrade(path);
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.0.17.0","candidate version");
-        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261229.17","release product version");
+        Assert(app.GetName().Version.ToString()=="1.0.18.0","candidate version");
+        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261229.18","release product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||

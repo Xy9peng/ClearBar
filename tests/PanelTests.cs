@@ -1,3 +1,4 @@
+// 2026/12/29 17:40:26  Xy9peng  测量十二种语言的加速提示、悬停模板切换和星空雪景独立动画。
 // 2026/12/29 16:17:14  Xy9peng  覆盖图标选色、旧组件协商、有限重试和十二种语言的三档选择。
 using System;
 using System.IO;
@@ -360,6 +361,38 @@ partial class Tests
 
     // 2026/12/29 14:50:58  Xy9peng  在每种语言和外观下验证切页时左下角按键固定、开关与快速启动保留。
     /// <summary>在已显示的 panel 控制台中测量 locale 的主题选项和标题。切换两种外观后恢复简洁，不写配置。</summary>
+    /// <summary>用同一场景的两次离屏绘制核对星光、飘雪和预览确实在变化，停帧后再次绘制不漂移。</summary>
+    static void CheckAnimatedScenes()
+    {
+        foreach(int theme in new[]{1,2})
+        foreach(bool small in new[]{false,true})
+        {
+            if(small && theme==2){continue;}
+            int width=small?420:464,height=small?103:716;
+            var scene=new NightArt(theme,false,small);
+            var rect=new Rect(0,0,width,height);
+            scene.Measure(rect.Size);
+            scene.Arrange(rect);
+            scene.UpdateLayout();
+            Func<int[]> sample=delegate
+            {
+                var frame=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
+                frame.Render(scene);
+                var data=new int[width*height];
+                frame.CopyPixels(data,width*4,0);
+                return data;
+            };
+            int[] first=sample();
+            scene.Animate(.83);
+            int[] next=sample();
+            int changed=0;
+            for(int i=0;i<first.Length;i++){if(first[i]!=next[i]){changed++;}}
+            Assert(changed>40 && changed<first.Length/8 && scene.IsMeasureValid && scene.IsArrangeValid &&
+                !scene.IsHitTestVisible && System.Linq.Enumerable.SequenceEqual(next,sample()),
+                "localized scene animation, stable paused frame "+theme+" preview="+small);
+        }
+    }
+
     static void CheckThemeLayout(Grid panel,string locale)
     {
         var combo=(ComboBox)panel.FindName("ThemeChoice");
@@ -381,6 +414,31 @@ partial class Tests
                 title.Text==Locale.Text("PanelTheme") &&
                 title.TranslatePoint(new Point(title.ActualWidth,0),panel).X+4<=combo.TranslatePoint(new Point(),panel).X,
                 "theme labels fit the rendered console "+locale+" "+soft);
+
+            var accelerator=(CheckBox)panel.FindName("HardwareAcceleration");
+            var advice=(TextBlock)panel.FindName("AccelerationAdvice");
+            var gpuLabel=(TextBlock)panel.FindName("AccelerationLabel");
+            Assert(accelerator.Focusable && accelerator.IsTabStop && accelerator.ActualWidth>=48 && accelerator.ActualHeight>=28 &&
+                (accelerator.Template.FindName("Dial",accelerator)!=null)==soft &&
+                AutomationProperties.GetName(accelerator)==Locale.Text("Acceleration") &&
+                AutomationProperties.GetHelpText(accelerator)==Locale.Text("AccelerationHint") &&
+                AutomationProperties.GetHelpText((Grid)panel.FindName("AccelerationRow"))==Locale.Text("AccelerationHint") &&
+                gpuLabel.Text==Locale.Text("Acceleration") && advice.Text==Locale.Text("AccelerationAdvice") &&
+                advice.TextWrapping==TextWrapping.Wrap && advice.ActualHeight>=12 &&
+                advice.TranslatePoint(new Point(advice.ActualWidth,0),panel).X+4<=accelerator.TranslatePoint(new Point(),panel).X,
+                "accessible acceleration switch and visible advice "+locale+" "+soft);
+
+            // 提示独立于面板可视树。验证自动创建的悬停窗也能找到共享底板，退回简洁后移除样式。
+            var tip=new ToolTip{Content=accelerator.ToolTip,PlacementTarget=accelerator};
+            tip.Measure(new Size(600,400));
+            tip.Arrange(new Rect(tip.DesiredSize));
+            tip.UpdateLayout();
+            var face=tip.Template==null?null:tip.Template.FindName("TipFace",tip) as Control;
+            Assert(soft?tip.Style==panel.Resources["SoftTip"] && face!=null && !face.IsHitTestVisible &&
+                face.Template!=null && face.Template==((ResourceDictionary)panel.Resources["SoftPalette"])["Raised"] && tip.ActualWidth<=365 && tip.ActualHeight>=36:
+                face==null && !Application.Current.Resources.Contains("ClearBarTipFace"),
+                "independent hover follows theme without retaining the previous template "+locale+" "+soft);
+            tip.Content=null;
 
             var slider=(Slider)panel.FindName("PanelSlider");
             Assert(AutomationProperties.GetName(slider)==Locale.Text(soft?"Depth":"Panel") &&

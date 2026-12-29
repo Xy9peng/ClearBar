@@ -4,7 +4,7 @@
 
 # ClearBar
 
-**Dostosuj pasek zadań Windows 11 za pomocą przezroczystości, matowego szkła, zdjęć lub animacji.**
+**Wybierz jeden z ośmiu stylów paska zadań Windows 11 dla każdego ekranu. Do wyboru masz m.in. płynne szkło, rozmycie Gaussa, zdjęcia i animacje.**
 
 <a name="languages"></a>
 <p align="center">
@@ -28,13 +28,13 @@
 [![Windows 11 x64](https://img.shields.io/badge/Platforma-Windows%2011%20x64-0078D4)](#download)
 [![Licencja własna · Użytek niekomercyjny + NO CLAUDE](https://img.shields.io/badge/Licencja%20w%C5%82asna-U%C5%BCytek%20niekomercyjny%20%2B%20NO%20CLAUDE-6659A8)](../../LICENSE)
 
-[**Pobierz**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[6 trybów](#effects)　·　[Kompilacja i prywatność](../../docs/DESKTOP.md)　·　[Zgłoś problem](https://github.com/Xy9peng/ClearBar/issues)
+[**Pobierz**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[Efekty paska zadań](#effects)　·　[Kompilacja i prywatność](../../docs/DESKTOP.md)　·　[Zgłoś problem](https://github.com/Xy9peng/ClearBar/issues)
 
 <br>
 
-<img src="pl-PL/panel.png" width="31%" alt="Ekran główny z przezroczystym paskiem"> <img src="pl-PL/displays.png" width="31%" alt="Układ ekranów z dwoma stylami"> <img src="pl-PL/console.png" width="31%" alt="Automatyczny wybór źródła">
+<img src="pl-PL/panel.png" width="31%" alt="Ekran główny z przezroczystym paskiem"> <img src="pl-PL/displays.png" width="31%" alt="Układ ekranów z dwoma stylami"> <img src="pl-PL/console.png" width="31%" alt="Panel neumorficzny z włączonym przyspieszeniem sprzętowym">
 
-[**Podgląd interfejsu · 1.0.20261228.15**](../../src/UI/Displays.cs)<br>
+[**Podgląd interfejsu · 1.0.20261229.18**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261229.18)<br>
 Na głównym ekranie pasek jest przezroczysty, a na drugim ma efekt akrylu. Wybierz ekran na schemacie. Symbol ★ oznacza ekran główny.
 
 </div>
@@ -46,9 +46,11 @@ Na głównym ekranie pasek jest przezroczysty, a na drugim ma efekt akrylu. Wybi
 - **Podpowiedzi** · Zatrzymaj wskaźnik na opcji przez pół sekundy, aby zobaczyć jej opis.
 - **Ogłoszenia** · Najpierw widać najnowsze ogłoszenie. Rozwiń listę, aby przeczytać wcześniejsze wpisy.
 - **Akryl bez zabarwienia** · Włącz tę opcję, aby rozmyć tło bez dodawania koloru. Po jej wyłączeniu wrócą zapisany kolor i poziom przezroczystości.
-- **Okna i pasek zadań** · Na ekranie głównym wybierz styl paska zadań po zmaksymalizowaniu okna. Każdy z sześciu podstawowych trybów zapamiętuje ten wybór osobno.
+- **Okna i pasek zadań** · Na ekranie głównym wybierz styl paska zadań po zmaksymalizowaniu okna. Każdy z ośmiu podstawowych trybów zapamiętuje ten wybór osobno.
 - **Pełny ekran** · Jedna reguła obowiązuje we wszystkich trybach, również na pełnym ekranie bez ramek. Możesz pozostawić efekty włączone, wstrzymać renderowanie z zachowaniem pozycji odtwarzania lub zatrzymać je i zwolnić zasoby.
-- **Kolory paska zadań** · Wybierz systemowy, czarny lub biały kolor tekstu. Dla obrazów i animacji możesz osobno ustawić przezroczyste lub akrylowe tło.
+- **Kolory paska zadań** · Osobno wybierz kolor tekstu i ikon systemowych. Dostępny jest kolor systemowy, czarny i biały. Dla obrazów i animacji możesz osobno ustawić przezroczyste lub akrylowe tło.
+- **Eksperymentalny przycisk Start** · Zmień ikonę lub wyśrodkuj grupę aplikacji, pozostawiając przycisk Start po lewej stronie. Na pionowym pasku przycisk znajduje się u góry.
+- **Motywy panelu** · W motywie prostym ustaw przezroczystość, a w neumorficznym głębię. Przyspieszenie sprzętowe jest domyślnie włączone. Wyłącz je w razie problemów z wyświetlaniem.
 - **Wiele monitorów** · Domyślnie ustawienia są wspólne. Włącz „Osobne ekrany”, aby dla każdego ekranu wybrać tryb, obraz, animację, położenie, rozmiar i styl po zmaksymalizowaniu okna. Przy jednym ekranie wybór jest ukryty. Ustawienia wracają po ponownym podłączeniu.
 - **Źródło** · W Chinach kontynentalnych aplikacja najpierw korzysta z serwera regionalnego, a w pozostałych regionach z GitHuba. Gdy serwer jest niedostępny, podpis jest nieprawidłowy lub dane wygasły, aplikacja przełącza się na GitHub.
 - **12 języków** · Wybierz język interfejsu w menu **Ustawienia → Język**. Możesz tu też ustawić przezroczystość panelu, uruchamianie po zalogowaniu i ponowne uruchamianie po awarii.
@@ -68,7 +70,17 @@ Po zamknięciu panelu ClearBar nadal działa w obszarze powiadomień. Przed ręc
 
 <a name="effects"></a>
 
-## 🎬 Nagrania paska zadań
+## 🎬 Efekty paska zadań
+
+### Porównanie efektów na tym samym tle
+
+[Wbudowany podgląd · 1.0.20261229.18](../../src/UI/GlassPreview.cs) · Efekty „Płynne szkło” i „Rozmycie Gaussa” można zastosować do całego paska zadań lub jego segmentów.
+
+| Płynne szkło · Załamanie światła na krawędziach | Rozmycie Gaussa · Jednolite rozmycie |
+| :---: | :---: |
+| ![Płynne szkło · Załamanie światła na krawędziach](../../docs/media/liquid.png) | ![Rozmycie Gaussa · Jednolite rozmycie](../../docs/media/gaussian.png) |
+
+### Nagrania paska zadań
 
 Każde nagranie pokazuje pasek zadań głównego monitora przez 4 sekundy przy 60 klatkach na sekundę. Pierwsze cztery nagrano w wersji `.06`, pozostałe dwa w `.05`. Kliknij nagranie, aby zobaczyć je w pełnym rozmiarze.
 
@@ -92,7 +104,7 @@ Każde nagranie pokazuje pasek zadań głównego monitora przez 4 sekundy przy 6
 
 ![Nagrania paska zadań · Animacja](../../docs/media/motion.png)
 
-**Obraz** · Wczytaj plik PNG, JPEG lub BMP, zmień rozmiar z zachowaniem proporcji i przesuń obraz w lewo lub w prawo.
+**Obraz** · Wczytaj plik PNG, JPEG lub BMP, zmień rozmiar z zachowaniem proporcji i przesuń obraz wzdłuż paska zadań.
 
 ![Nagrania paska zadań · Obraz](../../docs/media/picture.png)
 

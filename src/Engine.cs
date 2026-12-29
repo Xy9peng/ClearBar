@@ -27,6 +27,9 @@ namespace ClearBar
         public static int PanelTransparency=55;
         internal static int PanelDepth=50;
         const string DepthPrefix="panel-depth-v1|";
+        // 2026/12/29 17:20:05  Xy9peng  默认允许面板硬件加速，只在用户关闭时追加偏好，旧版字段不移位。
+        const string SoftwareFlag="panel-gpu-v1|0";
+        internal static bool HardwareAcceleration=true;
         internal static bool RestartOnCrash=true;
         internal const int Split=3,Motion=4,Picture=5,Liquid=6,Gaussian=7;
         internal static bool Optical(int style){return style==Liquid || style==Gaussian;}
@@ -163,6 +166,7 @@ namespace ClearBar
             if(LetterMode>2){LetterMode=0;}
             SoftTheme=lines.Length>24 && lines[24]=="1";
             PanelDepth=50;
+            HardwareAcceleration=lines.Length<=32 || Array.IndexOf(lines,SoftwareFlag,32)<0;
             // 从扩展区读取，忽略未知或损坏的值，媒体和屏幕记录仍在原位置。
             for(int n=32;n<lines.Length;n++)
             {
@@ -260,6 +264,11 @@ namespace ClearBar
             {
                 Array.Resize(ref lines,lines.Length+1);
                 lines[lines.Length-1]=DepthPrefix+PanelDepth.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
+            if(!HardwareAcceleration)
+            {
+                Array.Resize(ref lines,lines.Length+1);
+                lines[lines.Length-1]=SoftwareFlag;
             }
             if(Source!=DeliveryMode.Auto)
             {

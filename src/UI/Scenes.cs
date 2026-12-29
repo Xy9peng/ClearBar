@@ -1,3 +1,4 @@
+// 2026/12/29 17:23:43  Xy9peng  星光和灯串改用画刷透明度，保留场景图元，只更新亮度和落雪位移。
 // 2026/12/24 11:52:13  Xy9peng  绘制 60 帧冬夜雪景，缓存静态图形，保留原有彩蛋动画。
 // 2026/12/24 10:14:10  Xy9peng  窗口内按键序列、星空与圣诞夜矢量场景。
 using System;
@@ -62,8 +63,15 @@ namespace ClearBar
             preview=small;
             IsHitTestVisible=false;
             ClipToBounds=true;
-            timer.Interval=TimeSpan.FromMilliseconds(125);
-            timer.Tick+=delegate{Time=clock.Elapsed.TotalSeconds;InvalidateVisual();};
+            bool winter=holiday && !desktop && !preview;
+            lights=new Starlight[winter?snowfall.Length:16];
+            for(int i=0;i<lights.Length;i++)
+            {
+                lights[i]=new Starlight(winter);
+            }
+            // 星空只改变亮度，预览和背景优先让出输入时间。雪景仍按系统合成时间移动。
+            timer.Interval=TimeSpan.FromMilliseconds(1000.0/24);
+            timer.Tick+=delegate{Animate(clock.Elapsed.TotalSeconds);};
         }
 
         internal bool Running
@@ -133,9 +141,10 @@ namespace ClearBar
                 Shape(dc,0xFFCA66,"M-52,-33 Q0,-9 52,-33",1.8);
                 for(int j=0;j<7;j++)
                 {
-                    dc.PushOpacity(.77+.23*Math.Sin(t*3+i+j));
-                    Dot(dc,(i+j)%3==0?0xFF5664u:0xFFDA68u,-48+j*16,-20-(j-3)*(j-3),4.7);
-                    dc.Pop();
+                    // 每盏灯只有一个圆，直接调节画刷，避免为一个小点分配整个面板的中间图层。
+                    var bulb=Ink((i+j)%3==0?0xFF5664u:0xFFDA68u).Clone();
+                    bulb.Opacity=.77+.23*Math.Sin(t*3+i+j);
+                    dc.DrawEllipse(bulb,null,new Point(-48+j*16,-20-(j-3)*(j-3)),4.7,4.7);
                 }
                 dc.Pop();dc.Pop();
             }
@@ -266,8 +275,19 @@ namespace ClearBar
             return scene;
         }
 
-        // 六组星光和雪层各自只改变透明度或位移，让 WPF 保留树、积雪与小雪人的图元。
-        readonly DrawingGroup[] stars=new DrawingGroup[6];
+        // 同一相位的星光共用三支本场景私有的画刷。全局调色板始终冻结，预览暂停不影响背景。
+        sealed class Starlight
+        {
+            internal readonly SolidColorBrush Cool,Warm,Ray=Brushes.White.Clone();
+
+            /// <summary>按 winter 选用雪景或星空的两种色温，仅分配可独立修改的画刷。</summary>
+            internal Starlight(bool winter)
+            {
+                Cool=Ink(winter?0xE2F5FFu:0xDBF8FFu).Clone();
+                Warm=Ink(winter?0xFFE5A6u:0xFFEABBu).Clone();
+            }
+        }
+        readonly Starlight[] lights;
         readonly TranslateTransform[] snowfall=new TranslateTransform[6];
         long lastFrame=-1;
 
@@ -277,13 +297,25 @@ namespace ClearBar
             long frame=(long)Math.Round(((RenderingEventArgs)args).RenderingTime.TotalSeconds*60);
             if(frame==lastFrame){return;}
             lastFrame=frame;
-            Time=clock.Elapsed.TotalSeconds;
-            if(stars[0]==null){return;}
-            for(int i=0;i<stars.Length;i++)
+            Animate(clock.Elapsed.TotalSeconds);
+        }
+
+        /// <summary>按经过的秒数 seconds 更新本场景的星光和雪层，不请求重新布局或重建画面。</summary>
+        internal void Animate(double seconds)
+        {
+            Time=seconds;
+            bool winter=holiday && !desktop && !preview;
+            for(int i=0;i<lights.Length;i++)
             {
-                stars[i].Opacity=.60+.39*Math.Sin(Time*(1.1+i*.18)+i*9);
-                snowfall[i].X=12*Math.Sin(Time*.85+i);
-                snowfall[i].Y=236*((Time*(.063+.022*i))%1);
+                var star=lights[i];
+                double alpha=winter?.60+.39*Math.Sin(seconds*(1.1+i*.18)+i*9):
+                    .64+.35*Math.Sin(seconds*1.45+i*Math.PI/8);
+                star.Cool.Opacity=star.Warm.Opacity=star.Ray.Opacity=alpha;
+                if(winter && snowfall[i]!=null)
+                {
+                    snowfall[i].X=12*Math.Sin(seconds*.85+i);
+                    snowfall[i].Y=236*((seconds*(.063+.022*i))%1);
+                }
             }
         }
 
@@ -292,24 +324,21 @@ namespace ClearBar
         {
             dc.DrawDrawing(WinterStill(w,h));
             dc.PushClip(new RectangleGeometry(new Rect(0,0,w,229)));
-            for(int layer=0;layer<stars.Length;layer++)
+            for(int layer=0;layer<lights.Length;layer++)
             {
-                stars[layer]=new DrawingGroup();
-                using(var light=stars[layer].Open())
+                var star=lights[layer];
+                for(int i=layer;i<66;i+=lights.Length)
                 {
-                    for(int i=layer;i<66;i+=stars.Length)
+                    double x=w*((.15+i*.61803399)%1),y=184*((.21+i*i*.019328)%1);
+                    if((x>145 && x<240 && y>68) || (x<193 && y<50) || (x>310 && y<50)){continue;}
+                    double radius=i%8==0?1.5:.85;
+                    dc.DrawEllipse(i%5==0?star.Warm:star.Cool,null,new Point(x,y),radius,radius);
+                    if(i%8==0)
                     {
-                        double x=w*((.15+i*.61803399)%1),y=184*((.21+i*i*.019328)%1);
-                        if((x>145 && x<240 && y>68) || (x<193 && y<50) || (x>310 && y<50)){continue;}
-                        Dot(light,i%5==0?0xFFE5A6u:0xE2F5FFu,x,y,i%8==0?1.5:.85);
-                        if(i%8==0)
-                        {
-                            light.DrawRectangle(Brushes.White,null,new Rect(x-.4,y-3.5,.8,7));
-                            light.DrawRectangle(Brushes.White,null,new Rect(x-3.5,y-.4,7,.8));
-                        }
+                        dc.DrawRectangle(star.Ray,null,new Rect(x-.4,y-3.5,.8,7));
+                        dc.DrawRectangle(star.Ray,null,new Rect(x-3.5,y-.4,7,.8));
                     }
                 }
-                dc.DrawDrawing(stars[layer]);
                 snowfall[layer]=new TranslateTransform();
                 dc.PushTransform(snowfall[layer]);
                 // 上下两个周期拼接，使图层回绕时没有断帧。
@@ -347,8 +376,10 @@ namespace ClearBar
             if(holiday && !desktop && !preview)
             {
                 Winter(dc,w,h);
+                Animate(t);
                 return;
             }
+            Animate(t);
             double u=Math.Min(w/1440,h/840);
             if(desktop){dc.PushOpacity(.88*Ease(t/.65)*Ease((Length-t)/.8));}
             var night=new LinearGradientBrush(Color.FromRgb(10,21,60),holiday?Color.FromRgb(19,99,120):Color.FromRgb(64,58,132),90);
@@ -360,14 +391,14 @@ namespace ClearBar
             {
                 double x=w*((.13+i*.61803399)%1),y=h*((.71+i*i*.019328)%1);
                 double size=(.65+.38*(i%4))*(desktop?Math.Max(1,u):.85);
-                dc.PushOpacity(.64+.35*Math.Sin(t*1.45+i*43));
-                Dot(dc,i%4==0?0xFFEABB:0xDBF8FFu,x,y,size);
+                // 将原有相位就近分到 16 组，保留每颗星的位置、大小、色温和闪烁周期。
+                var star=lights[(int)Math.Round(i*43*8/Math.PI)%lights.Length];
+                dc.DrawEllipse(i%4==0?star.Warm:star.Cool,null,new Point(x,y),size,size);
                 if(i%9==0)
                 {
-                    dc.DrawRectangle(Brushes.White,null,new Rect(x-.45,y-size*3,.9,size*6));
-                    dc.DrawRectangle(Brushes.White,null,new Rect(x-size*3,y-.45,size*6,.9));
+                    dc.DrawRectangle(star.Ray,null,new Rect(x-.45,y-size*3,.9,size*6));
+                    dc.DrawRectangle(star.Ray,null,new Rect(x-size*3,y-.45,size*6,.9));
                 }
-                dc.Pop();
             }
             double mx=.83*w,my=desktop?.18*h:.29*h,r=desktop?63*u:Math.Min(32,h*.21);
             if(desktop){dc.PushOpacity(Ease((t-.25)/1.2));}

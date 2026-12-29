@@ -1,3 +1,4 @@
+// 2026/12/29 17:25:46  Xy9peng  验证应用增减后的重新排列无需控制端轮询，仍遵守心跳失联时限。
 // 2026/12/29 16:36:12  Xy9peng  验证新版只使用自身端点，旧通道保留给回退版本。
 // 2026/12/29 16:17:14  Xy9peng  在独立诊断窗口验证图标位、非法参数和布局受阻回执。
 using System;
@@ -61,14 +62,17 @@ static class Fixture
                         Console.WriteLine("OK matching XAML receiver survives changed bridge title");
                         string name=bar.ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture)+"."+
                             bridge.ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture);
-                        if(Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v7",name)!=receiver ||
+                        if(Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v10",name)!=receiver ||
+                            Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v9",name)!=IntPtr.Zero ||
+                            Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v8",name)!=IntPtr.Zero ||
+                            Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v7",name)!=IntPtr.Zero ||
                             Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v6",name)!=IntPtr.Zero ||
                             Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v5",name)!=IntPtr.Zero ||
                             Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v4",name)!=IntPtr.Zero ||
                             Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v3",name)!=IntPtr.Zero) return 20;
-                        Console.WriteLine("OK fixture advertises only the v7 brush channel");
+                        Console.WriteLine("OK fixture advertises only the v10 brush channel");
                         if(transport.StartSupport(bar)!=true) return 31;
-                        Console.WriteLine("OK read-only start capability on matched v7 endpoint");
+                        Console.WriteLine("OK read-only start capability on matched v10 endpoint");
                         if(transport.AppearanceStatus(bar,receiver)!=0x43490000){return 33;}
                         Console.WriteLine("OK independent system icon capability, no owner or foreground side effects");
                         foreach(int invalid in new[]{0xff01,0x6502,0xfe02,0xff03,0x1ff04,0x30001,0xc0001,0x100001,0x40000,0x40104})
@@ -117,7 +121,18 @@ static class Fixture
                         var moved=child.StandardOutput.ReadLineAsync();
                         if(!moved.Wait(2000) || moved.Result!="changed") return 28;
                         Console.WriteLine("OK start layout and icon acknowledged across the private test processes");
-                        Thread.Sleep(5800);
+                        var silence=Stopwatch.StartNew();
+                        foreach(int change in new[]{1,0,2,3,2,1,0})
+                        {
+                            int add=change&1;
+                            if(!PostMessage(bar,0x8000+96+(uint)(change>>1),(IntPtr)add,IntPtr.Zero))return 36;
+                            var answer=child.StandardOutput.ReadLineAsync();
+                            if(!answer.Wait(1800) || answer.Result==null)return 37;
+                            Console.WriteLine("Layout without heartbeat "+change+" "+answer.Result+" ms");
+                            if(!answer.Result.StartsWith("aligned ",StringComparison.Ordinal))return 38;
+                        }
+                        Console.WriteLine("OK centered and leading rows recenter without a heartbeat or an intermediate reset");
+                        Thread.Sleep(Math.Max(0,5800-(int)silence.ElapsedMilliseconds));
                         if(!PostMessage(bar,0x8000+91,IntPtr.Zero,IntPtr.Zero)) return 13;
                         var idle=child.StandardOutput.ReadLineAsync();
                         if(!idle.Wait(2000) || idle.Result!="restored") return 14;

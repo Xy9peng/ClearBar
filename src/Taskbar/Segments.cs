@@ -1,3 +1,4 @@
+// 2026/12/29 17:40:26  Xy9peng  侧栏沿纵向识别留白，区域、指针命中像素和恢复校验都使用本屏坐标。
 // 2026/12/28 12:52:10  Xy9peng  分段扫描缓存逐屏隔离，原子恢复文件仍由同一个界面线程管理。
 // 2026/12/23 14:07:05  Xy9peng  明确分段恢复记录的控制进程，切换时向整条前景提供已核验的圆角边界。
 // 2026/12/23 12:50:48  Xy9peng  区分原生分段和整条显示所用的前景窗口。
@@ -65,19 +66,27 @@ namespace ClearBar
             internal IntPtr Content,Front;
             internal bool NoRegion,Square;
             internal int Width,Height,Start,End,SecondStart,SecondEnd;
+            internal BarAxes Axes {get{return new BarAxes(Width,Height);}}
             double firstApp=double.MaxValue,lastApp;
             internal bool ValidGaps()
             {
-                return Start>=Height && End<=Width-Height && End>Start && End-Start>=2*Height &&
+                var axes=Axes;
+                int span=axes.Length,depth=axes.Thickness;
+                return Start>=depth && End<=span-depth && End>Start && End-Start>=2*depth &&
                     ((SecondStart==0 && SecondEnd==0) ||
-                    (SecondStart>=End+2*Height && SecondEnd<=Width-Height && SecondEnd>SecondStart &&
-                    SecondEnd-SecondStart>=2*Height));
+                    (SecondStart>=End+2*depth && SecondEnd<=span-depth && SecondEnd>SecondStart &&
+                    SecondEnd-SecondStart>=2*depth));
             }
 
             internal bool ContainsGap(int x)
             {
                 return (x>=Start && x<End) || (x>=SecondStart && x<SecondEnd);
             }
+            internal bool GapAt(int x,int y)
+            {
+                return x>=0 && x<Width && y>=0 && y<Height && ContainsGap(Axes.Vertical?y:x);
+            }
+
             internal int Left,Top,PointX=-1,PointY;
             readonly List<Rect> occupied=new List<Rect>();
             bool frame,apps,tray;
@@ -86,21 +95,24 @@ namespace ClearBar
             /// <summary>收集相对任务栏的控件边界 box 和类名 name。不读取控件文本，无返回值。</summary>
             internal void Add(string name,Rect box)
             {
-                if(box.IsEmpty || box.Width<=0 || box.Height<=0 || box.Bottom<=0 || box.Top>=Height)
+                if(box.IsEmpty || box.Width<=0 || box.Height<=0){return;}
+                var axes=Axes;
+                if(axes.Vertical){box=new Rect(box.Top,box.Left,box.Height,box.Width);}
+                if(box.Bottom<=0 || box.Top>=axes.Thickness)
                 {
                     return;
                 }
-                // 只排除横跨任务栏的布局容器。其他未知控件也预留位置，例如硬件监视器。
+                // 只排除覆盖整条任务栏的布局容器。其他未知控件也预留位置，例如硬件监视器。
                 if(name=="Taskbar.TaskbarFrameAutomationPeer")
                 {
-                    frame=box.Left<=1 && box.Right>=Width-1;
+                    frame=box.Left<=1 && box.Right>=axes.Length-1;
                     return;
                 }
-                if(name=="Windows.UI.Input.InputSite.WindowClass" || box.Right<=0 || box.Left>=Width)
+                if(name=="Windows.UI.Input.InputSite.WindowClass" || box.Right<=0 || box.Left>=axes.Length)
                 {
                     return;
                 }
-                if(name=="StartButton" && box.Left>=-1 && box.Left<Height && box.Width<=2*Height)leftStarts++;
+                if(name=="StartButton" && box.Left>=-1 && box.Left<axes.Thickness && box.Width<=2*axes.Thickness)leftStarts++;
                 if(name=="Taskbar.TaskListButtonAutomationPeer")
                 {
                     apps=true;
@@ -114,9 +126,11 @@ namespace ClearBar
             /// <summary>保留未知控件周围的安全区。仅在原生端确认开始按钮左移后，分别查找应用组两侧空隙。</summary>
             internal bool FindGap(bool separate=false)
             {
+                var axes=Axes;
+                int depth=axes.Thickness;
                 // 变换后再由 UI 自动化确认开始按钮和应用组，避免旧坐标把真实图标裁去。
-                if(separate && (leftStarts!=1 || firstApp<Height || lastApp<Width/2-Height))return false;
-                if(!frame || !apps || !tray || Height<28 || Height>180 || Width<8*Height)
+                if(separate && (leftStarts!=1 || firstApp<depth || lastApp<axes.Length/2-depth))return false;
+                if(!frame || !apps || !tray || !axes.Valid())
                 {
                     return false;
                 }
@@ -125,21 +139,21 @@ namespace ClearBar
                 int right=0;
                 foreach(Rect box in occupied)
                 {
-                    // 两侧各留一个任务栏高度，容纳相邻按钮动画和下次检查前新开的应用。
+                    // 两侧各留一倍栏厚，容纳相邻按钮动画和下次检查前新开的应用。
                     int left=(int)Math.Floor(box.Left);
-                    if(separate && right>=lastApp && left-right>=4*Height && left-right-2*Height>SecondEnd-SecondStart)
+                    if(separate && right>=lastApp && left-right>=4*depth && left-right-2*depth>SecondEnd-SecondStart)
                     {
-                        SecondStart=right+Height;
-                        SecondEnd=left-Height;
+                        SecondStart=right+depth;
+                        SecondEnd=left-depth;
                     }
-                    else if(right>0 && (!separate || left<=firstApp) && left-right-2*Height>End-Start)
+                    else if(right>0 && (!separate || left<=firstApp) && left-right-2*depth>End-Start)
                     {
-                        Start=right+Height;
-                        End=left-Height;
+                        Start=right+depth;
+                        End=left-depth;
                     }
                     right=Math.Max(right,(int)Math.Ceiling(box.Right));
                 }
-                if(End-Start<2*Height)
+                if(End-Start<2*depth)
                 {
                     Start=SecondStart;
                     End=SecondEnd;
@@ -166,16 +180,20 @@ namespace ClearBar
 
             bool Cut(IntPtr full,int start,int end)
             {
+                var axes=Axes;
                 if(Square)
                 {
-                    IntPtr blank=CreateRectRgn(start,0,end,Height);
+                    var gap=axes.Slice(start,end);
+                    IntPtr blank=CreateRectRgn(gap.Left,gap.Top,gap.Right,gap.Bottom);
                     bool cut=blank!=IntPtr.Zero && CombineRgn(full,full,blank,4)==3;
                     DeleteObject(blank);
                     return cut;
                 }
-                int diameter=Height/2;
-                IntPtr left=CreateRoundRectRgn(-diameter,0,start+1,Height+1,diameter,diameter);
-                IntPtr right=CreateRoundRectRgn(end,0,Width+diameter,Height+1,diameter,diameter);
+                int diameter=axes.Thickness/2;
+                var first=axes.Slice(-diameter,start);
+                var last=axes.Slice(end,axes.Length+diameter);
+                IntPtr left=CreateRoundRectRgn(first.Left,first.Top,first.Right+1,first.Bottom+1,diameter,diameter);
+                IntPtr right=CreateRoundRectRgn(last.Left,last.Top,last.Right+1,last.Bottom+1,diameter,diameter);
                 // RGN_OR=2 合并两侧，RGN_AND=1 裁回原始边界。结果必须为复杂区域。
                 bool ok=left!=IntPtr.Zero && right!=IntPtr.Zero &&
                     CombineRgn(left,left,right,2)==3 && CombineRgn(full,full,left,1)==3;
@@ -209,7 +227,7 @@ namespace ClearBar
                 !uint.TryParse(fields[1],out item.Owner) || item.Owner==0 ||
                 !int.TryParse(fields[2],out item.Width) || !int.TryParse(fields[3],out item.Height) ||
                 !int.TryParse(fields[4],out item.Start) || !int.TryParse(fields[5],out item.End) ||
-                item.Height<28 || item.Height>180 || item.Width<8*item.Height || item.Width>65535 ||
+                !item.Axes.Valid() ||
                 (fields.Length==12 && (!int.TryParse(fields[9],out item.SecondStart) || item.SecondStart==0 ||
                 !int.TryParse(fields[10],out item.SecondEnd))) || !item.ValidGaps())
             {
@@ -467,7 +485,7 @@ namespace ClearBar
                 Bounds box;
                 // RGN_XOR 只容许空白处新增一个输入点，不能放过图标区的缺口或第三方形状。
                 return CombineRgn(difference,current,shape,3)==2 && GetRgnBox(difference,out box)==2 &&
-                    box.Right==box.Left+1 && box.Bottom==box.Top+1 && layout.ContainsGap(box.Left) && box.Top>=0 && box.Top<layout.Height && PtInRegion(current,box.Left,box.Top);
+                    box.Right==box.Left+1 && box.Bottom==box.Top+1 && layout.GapAt(box.Left,box.Top) && PtInRegion(current,box.Left,box.Top);
             }
             finally
             {
@@ -499,7 +517,7 @@ namespace ClearBar
                         continue;
                     }
                     int x=point.X-area.Left,y=point.Y-area.Top;
-                    if(!area.ContainsGap(x) || y<0 || y>=area.Height)
+                    if(!area.GapAt(x,y))
                     {
                         x=-1;
                         y=0;
@@ -604,7 +622,7 @@ namespace ClearBar
             // 只对安全余量以内的微小变化保持旧边界，防止硬件监控数字更新引起闪烁。
             if(next!=null && old!=null && next.Square==old.Square && next.Width==old.Width && next.Height==old.Height &&
                 next.SecondStart==old.SecondStart && next.SecondEnd==old.SecondEnd &&
-                Math.Abs(next.Start-old.Start)<=next.Height/3 && Math.Abs(next.End-old.End)<=next.Height/3)
+                Math.Abs(next.Start-old.Start)<=next.Axes.Thickness/3 && Math.Abs(next.End-old.End)<=next.Axes.Thickness/3)
             {
                 next=old;
             }

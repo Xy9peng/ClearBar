@@ -4,7 +4,7 @@
 
 # ClearBar
 
-**Customise the Windows 11 taskbar with transparency, a frosted tint, photos or animation.**
+**Choose from eight Windows 11 taskbar styles for each display, including Liquid Glass, Gaussian blur, photos and animations.**
 
 <a name="languages"></a>
 <p align="center">
@@ -28,13 +28,13 @@
 [![Windows 11 x64](https://img.shields.io/badge/Platform-Windows%2011%20x64-0078D4)](#download)
 [![Custom licence · Non-commercial + NO CLAUDE](https://img.shields.io/badge/Custom%20licence-Non--commercial%20%2B%20NO%20CLAUDE-6659A8)](../../LICENSE)
 
-[**Download**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[Six modes](#effects)　·　[Build & privacy](../../docs/DESKTOP.md)　·　[Report an issue](https://github.com/Xy9peng/ClearBar/issues)
+[**Download**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[Taskbar effects](#effects)　·　[Build & privacy](../../docs/DESKTOP.md)　·　[Report an issue](https://github.com/Xy9peng/ClearBar/issues)
 
 <br>
 
-<img src="en-GB/panel.png" width="31%" alt="Home with a clear primary taskbar"> <img src="en-GB/displays.png" width="31%" alt="Display map with Clear and Acrylic on different screens"> <img src="en-GB/console.png" width="31%" alt="Console with automatic source selection">
+<img src="en-GB/panel.png" width="31%" alt="Home with a clear primary taskbar"> <img src="en-GB/displays.png" width="31%" alt="Display map with Clear and Acrylic on different screens"> <img src="en-GB/console.png" width="31%" alt="Neumorphic console with hardware acceleration on">
 
-[**Interface preview · 1.0.20261228.15**](../../src/UI/Displays.cs)<br>
+[**Interface preview · 1.0.20261229.18**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261229.18)<br>
 Use Clear on the main display and Acrylic on the other. Select a screen on the map to edit it. ★ marks the main display.
 
 </div>
@@ -45,9 +45,11 @@ Use Clear on the main display and Acrylic on the other. Select a screen on the m
 - **Image and animation presets** · ClearBar remembers the paths of up to 30 recent files per mode. Removing an entry leaves the original file in place.
 - **Tooltips** · Hover over an option for half a second to see what it does.
 - **Untinted acrylic** · Turn this on to blur the background without adding a colour tint. Turn it off to use your saved tint and transparency again.
-- **Window rules** · On Home, choose a taskbar style for maximised windows. Each of the six normal modes remembers its own choice.
+- **Window rules** · On Home, choose a taskbar style for maximised windows. Each of the eight normal modes remembers its own choice.
 - **Full screen** · One rule applies to all modes, including when an app runs in borderless full screen. Keep effects running, pause rendering to keep your playback position or stop rendering to free resources.
-- **Taskbar colours** · Use system, black or white text. Choose a clear or acrylic background separately for images and animations.
+- **Taskbar colours** · Choose the system colour, black or white separately for text and system icons. Choose a clear or acrylic background separately for images and animations.
+- **Experimental Start button** · Change the Start icon or centre the app group with Start on the left. On a vertical taskbar, Start moves to the top.
+- **Panel themes** · Adjust transparency in Simple or depth in Neumorphic. Hardware acceleration is on by default. Turn it off if you see rendering problems.
 - **Multiple displays** · Displays share settings by default. Turn on **Per display** to choose a mode, image, animation, size, position, and maximised window style for each screen. The selector hides on one display and remembers your settings when you reconnect.
 - **Update source** · ClearBar tries a regional mirror first in mainland China and uses GitHub elsewhere. If the mirror is unreachable or its signed feed is invalid or expired, ClearBar checks GitHub.
 - **12 interface languages** · Choose your language in **Console → Language**. You can also adjust panel transparency, launch at sign-in and restart after a crash.
@@ -67,7 +69,17 @@ Closing the panel leaves ClearBar running in the system tray. Before a manual up
 
 <a name="effects"></a>
 
-## 🎬 Taskbar recordings
+## 🎬 Taskbar effects
+
+### Two effects on the same background
+
+[Built-in preview · 1.0.20261229.18](../../src/UI/GlassPreview.cs) · Apply Liquid Glass or Gaussian blur to the whole taskbar or to individual segments.
+
+| Liquid Glass · Edge refraction | Gaussian blur · Even softening |
+| :---: | :---: |
+| ![Liquid Glass · Edge refraction](../../docs/media/liquid.png) | ![Gaussian blur · Even softening](../../docs/media/gaussian.png) |
+
+### Taskbar recordings
 
 Each clip shows four seconds of the primary monitor’s taskbar at 60 fps. The first four were recorded with `.06`, the last two with `.05`. Select a clip to view it at full size.
 
@@ -91,7 +103,7 @@ Each clip shows four seconds of the primary monitor’s taskbar at 60 fps. The f
 
 ![Taskbar recordings · Animated](../../docs/media/motion.png)
 
-**Image** · Choose a PNG, JPEG or BMP, resize it proportionally and move it left or right.
+**Image** · Choose a PNG, JPEG or BMP, resize it proportionally and move it along the taskbar.
 
 ![Taskbar recordings · Image](../../docs/media/picture.png)
 

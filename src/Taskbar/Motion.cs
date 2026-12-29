@@ -1,3 +1,4 @@
+// 2026/12/29 17:40:26  Xy9peng  图片和动画按所在任务栏长轴定位，侧栏保留原始宽高比和朝向。
 // 2026/12/28 14:31:48  Xy9peng  关闭视频后解除画面和事件引用，按需复用同一界面线程中仍存活的空播放器。
 // 2026/12/28 12:52:10  Xy9peng  统一播放按来源复用解码器，暂停或释放单个目标时不干扰其他屏幕。
 // 2026/12/24 14:09:53  Xy9peng  为动图和图片保留透明像素，分离媒体窗口和下层材质。
@@ -164,7 +165,9 @@ namespace ClearBar
             double ratio=Math.Min((double)w/sw,(double)h/sh)*Math.Min(100,Math.Max(5,size))/100;
             int x=Math.Min(w,Math.Max(1,(int)Math.Round(sw*ratio)));
             int y=Math.Min(h,Math.Max(1,(int)Math.Round(sh*ratio)));
-            return new Rect((int)Math.Round((w-x)*Math.Min(100,Math.Max(0,position))/100.0),(h-y)/2,x,y);
+            double fraction=Math.Min(100,Math.Max(0,position))/100.0;
+            return h>w?new Rect((w-x)/2,(int)Math.Round((h-y)*fraction),x,y):
+                new Rect((int)Math.Round((w-x)*fraction),(h-y)/2,x,y);
         }
 
         /// <summary>创建或校正 bar 对应的无焦点背景，放在 front 下方的 x、y，大小为 w、h。返回物理范围和层级是否正确。</summary>

@@ -1,3 +1,4 @@
+// 2026/12/29 18:29:00  Xy9peng  更新 GitHub 桌面发行版本为 1.0.20261229.18。
 // 2026/12/29 14:17:08  Xy9peng  主面板只更新本窗底色，保留任务栏独立折射。
 // 2026/12/29 14:11:25  Xy9peng  切换到 .17 候选，桌面和商店使用同一产品版本。
 // 2026/12/28 13:48:05  Xy9peng  停用节日轮询，模式切换先显示选择动画再刷新目标任务栏。
@@ -42,8 +43,8 @@ using Forms=System.Windows.Forms;
 
 [assembly: AssemblyTitle("澄栏 ClearBar")]
 [assembly: AssemblyProduct("ClearBar")]
-[assembly: AssemblyVersion("1.0.17.0")]
-[assembly: AssemblyInformationalVersion("1.0.20261229.17")]
+[assembly: AssemblyVersion("1.0.18.0")]
+[assembly: AssemblyInformationalVersion("1.0.20261229.18")]
 [assembly: AssemblyCompany("Xy9peng")]
 
 namespace ClearBar {
@@ -1383,8 +1384,22 @@ namespace ClearBar {
                     PanelTheme.Apply(panel,Engine.SoftTheme,glass);
                 }));
             }
+            // 2026/12/29 17:37:33  Xy9peng  普通整条由原生端点就地重排，仅分段需按本屏新按钮位置重测。
+            if(!quitting && msg==NativeTaskbar.RowChanged)
+            {
+                var changed=screens.Find(view=>view.style==Engine.Split && view.native.OwnsLayout(w,l));
+                if(changed!=null)
+                {
+                    Dispatcher.BeginInvoke(DispatcherPriority.Normal,new Action(delegate
+                    {
+                        if(quitting || changed.Retired || changed.style!=Engine.Split || !changed.native.OwnsLayout(w,l)){return;}
+                        changed.Invalidate(false);
+                        changed.Try(changed.Check);
+                    }));
+                }
+            }
             // WM_DISPLAYCHANGE、WM_POWERBROADCAST 恢复事件和桌面重建后，等待任务栏窗口就绪。
-            if(!quitting && (msg==0x7E || (msg==0x218 && (w.ToInt64()==18 || w.ToInt64()==7)) ||
+            if(!quitting && (msg==0x7E || (msg==0x218 && (w.ToInt64()==18 || w.ToInt64()==7 || w.ToInt64()==6)) ||
                 (taskbarCreated!=0 && msg==taskbarCreated)))
             {
                 topologyDirty=true;
@@ -1816,7 +1831,8 @@ namespace ClearBar {
                     try{monitor.EnsureMonitor();}
                     catch(Exception error){TaskbarGuard.Log("early monitor",error);}
                     // 2026/12/29 11:09:42  Xy9peng  WPF 窗口统一用轻量绘制，切换媒体不再另开一套界面设备。视频仍由系统播放器解码。
-                    RenderOptions.ProcessRenderMode=RenderMode.SoftwareOnly;
+                    // 2026/12/29 17:20:05  Xy9peng  在创建窗口前读入面板渲染偏好，不改变视频解码和任务栏的路径。
+                    PanelTheme.SetAcceleration(Engine.HardwareAcceleration);
                     var application=new Application();
                     app=new App(show,initialStyle,atLogin,clock,monitor);
                     try { app.exitCommand=new ExitCommand(ExitCommand.Name); }

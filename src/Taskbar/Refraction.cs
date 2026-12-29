@@ -1,3 +1,4 @@
+// 2026/12/29 17:42:03  Xy9peng  竖栏只对调边带几何和采样方向，保留桌面原像素朝向。
 using System;
 using System.Collections.Generic;
 using System.Runtime.InteropServices;
@@ -27,6 +28,7 @@ namespace ClearBar
             internal int X,Y,Width,Height,DX,DY;
             internal Band(int x,int y,int w,int h,int dx,int dy)
             {X=x;Y=y;Width=w;Height=h;DX=dx;DY=dy;}
+            internal Band Transposed(){return new Band(Y,X,Height,Width,DY,DX);}
         }
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32),DllImport("Magnification.dll")] static extern bool MagInitialize();
         [DefaultDllImportSearchPaths(DllImportSearchPath.System32),DllImport("Magnification.dll")] static extern bool MagUninitialize();
@@ -101,11 +103,12 @@ namespace ClearBar
         internal static int Radius(int h,bool split){return split?h/4:(int)Math.Round(.355*h);}
         internal static IEnumerable<Pane> Panes(int w,int h,Segments.Layout clip)
         {
-            if(clip==null){yield return new Pane(0,w,Radius(h,false));yield break;}
-            int r=clip.Square?0:Radius(h,true);
+            var axes=new BarAxes(w,h);
+            if(clip==null){yield return new Pane(0,axes.Length,Radius(axes.Thickness,false));yield break;}
+            int r=clip.Square?0:Radius(axes.Thickness,true);
             yield return new Pane(0,clip.Start,r);
             if(clip.SecondStart>0)yield return new Pane(clip.End,clip.SecondStart,r);
-            yield return new Pane(clip.SecondStart>0?clip.SecondEnd:clip.End,w,r);
+            yield return new Pane(clip.SecondStart>0?clip.SecondEnd:clip.End,axes.Length,r);
         }
         internal static IntPtr Outline(int w,int h,Segments.Layout clip)
         {
@@ -114,8 +117,9 @@ namespace ClearBar
             foreach(var p in Panes(w,h,clip))
             {
                 int d=p.Radius*2;
-                IntPtr part=d==0?CreateRectRgn(p.Left,0,p.Right,h):
-                    CreateRoundRectRgn(p.Left,0,p.Right+1,h+1,d,d);
+                var a=new BarAxes(w,h).Slice(p.Left,p.Right);
+                IntPtr part=d==0?CreateRectRgn(a.Left,a.Top,a.Right,a.Bottom):
+                    CreateRoundRectRgn(a.Left,a.Top,a.Right+1,a.Bottom+1,d,d);
                 bool ok=part!=IntPtr.Zero && CombineRgn(region,region,part,2)>1;
                 if(part!=IntPtr.Zero)DeleteObject(part);
                 if(!ok){DeleteObject(region);return IntPtr.Zero;}
@@ -148,8 +152,11 @@ namespace ClearBar
         internal static List<Band> Bands(int width,int height,Segments.Layout clip)
         {
             var list=new List<Band>();
-            if(height<28 || height>180 || width<8*height ||
+            var axes=new BarAxes(width,height);
+            if(!axes.Valid(65536) ||
                 (clip!=null && (clip.Width!=width || clip.Height!=height || !clip.ValidGaps())))return list;
+            width=axes.Length;
+            height=axes.Thickness;
             var offsets=RowOffsets(height);
             for(int y=0;y<height/2 && offsets[y]>0;)
             {
@@ -165,6 +172,10 @@ namespace ClearBar
                     list.Add(new Band(pane.Left+side.X,side.Y,side.Width,side.Height,side.DX,0));
                     list.Add(new Band(pane.Right-side.X-side.Width,side.Y,side.Width,side.Height,-side.DX,0));
                 }
+            if(axes.Vertical)
+            {
+                for(int i=0;i<list.Count;i++){list[i]=list[i].Transposed();}
+            }
             return list;
         }
         const int SideBands=4;
@@ -182,9 +193,9 @@ namespace ClearBar
             }
         }
         /// <summary>把物理矩形 [l,r) × [t,b) 加入输出区域 shape，释放临时句柄，返回合并是否成功。</summary>
-        internal static bool IncludeBand(IntPtr shape,int l,int t,int r,int b)
+        internal static bool IncludeBand(IntPtr shape,int l,int t,int r,int b,bool vertical=false)
         {
-            IntPtr part=CreateRectRgn(l,t,r,b);
+            IntPtr part=vertical?CreateRectRgn(t,l,b,r):CreateRectRgn(l,t,r,b);
             if(part==IntPtr.Zero)return false;
             try{return CombineRgn(shape,shape,part,2)>1;}
             finally{DeleteObject(part);}
@@ -198,9 +209,11 @@ namespace ClearBar
             {
                 // 同一投影层内，边带的源和输出不能相交。四角保留底图和轮廓高光，
                 // 纵向采样止于侧带之前，横向采样限于上下折射区之间。
-                int inset=0,side=0;
-                foreach(var band in bands)
+                bool vertical=h>w;
+                int inset=0,side=0,depth=Math.Min(w,h);
+                foreach(var physical in bands)
                 {
+                    var band=vertical?physical.Transposed():physical;
                     if(band.DY>0)inset=Math.Max(inset,band.Y+band.Height);
                     if(band.DX>0)side=Math.Max(side,SideBands*band.Width);
                 }
@@ -208,10 +221,10 @@ namespace ClearBar
                 foreach(var pane in Panes(w,h,clip))
                 {
                     int l=pane.Left,r=pane.Right;
-                    if(!IncludeBand(shape,l+side,0,r-side,inset) ||
-                        !IncludeBand(shape,l+side,h-inset,r-side,h) ||
-                        !IncludeBand(shape,l,inset,l+side,h-inset) ||
-                        !IncludeBand(shape,r-side,inset,r,h-inset))return IntPtr.Zero;
+                    if(!IncludeBand(shape,l+side,0,r-side,inset,vertical) ||
+                        !IncludeBand(shape,l+side,depth-inset,r-side,depth,vertical) ||
+                        !IncludeBand(shape,l,inset,l+side,depth-inset,vertical) ||
+                        !IncludeBand(shape,r-side,inset,r,depth-inset,vertical))return IntPtr.Zero;
                 }
                 IntPtr ends=Outline(w,h,clip);
                 if(ends==IntPtr.Zero)return IntPtr.Zero;

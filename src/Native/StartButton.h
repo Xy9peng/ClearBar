@@ -1,3 +1,6 @@
+// 2026/12/29 18:16:08  Xy9peng  纯应用行共用位移，让新按钮在系统排版的第一帧就紧邻已有应用。
+// 2026/12/29 18:01:42  Xy9peng  按钮增减只在一轮排版中替换位移，保留当前图标与命中校验。
+// 2026/12/29 17:36:42  Xy9peng  按横栏或侧栏的长轴布局，以系统排版事件检测按钮增减，撤销时解除订阅。
 // 2026/12/29 16:51:42  Xy9peng  心跳一并核对先前隐藏的槽位，复用任务按钮后重新计算居中位置。
 // 2026/12/29 16:42:31  Xy9peng  同量反向调整原生按钮两侧边距，让显示、布局与输入使用同一坐标。
 // 2026/12/29 16:36:45  Xy9peng  优先检查搜索逻辑内容，覆盖混合缩放下的遮挡和回收项。
@@ -52,6 +55,9 @@ class StartButton {
     anim::Storyboard group{nullptr};
     std::vector<Part> parts;
     StartPacket active{};
+    Element::LayoutUpdated_revoker observer;
+    bool vertical{};
+    double rowShift{};
     int budget{};
     bool ambiguous{};
     // 回执只包含阶段、成功标志和搜索容器类型，不包含窗口、标题、路径或屏幕坐标。
@@ -158,8 +164,12 @@ class StartButton {
         int n = Tree::GetChildrenCount(node);
         for (int i = 0; i < n && !ambiguous; ++i) find(Tree::GetChild(node, i), scope, inside, depth+1);
     }
+    // 布局内部统一使用「沿任务栏、跨任务栏」的坐标，仅在读取和写回 XAML 时换轴。
+    double length() const { return vertical ? frame.ActualHeight() : frame.ActualWidth(); }
+    double thickness() const { return vertical ? frame.ActualWidth() : frame.ActualHeight(); }
     Rect bounds(Element const& e) const {
-        return e.TransformToVisual(frame).TransformBounds({0,0,static_cast<float>(e.ActualWidth()),static_cast<float>(e.ActualHeight())});
+        auto r=e.TransformToVisual(frame).TransformBounds({0,0,static_cast<float>(e.ActualWidth()),static_cast<float>(e.ActualHeight())});
+        return vertical ? Rect{r.Y,r.X,r.Height,r.Width} : r;
     }
     /// @brief 以系统任务栏根窗口的中线为准，扣除任务栏框架自身的横向偏移。部分系统把托盘留在框架之外。
     /// @param
@@ -172,11 +182,11 @@ class StartButton {
             return -1;
         }
         auto origin=frame.TransformToVisual(nullptr).TransformPoint({0,0});
-        return root.Size().Width*.5-origin.X;
+        return vertical ? root.Size().Height*.5-origin.Y : root.Size().Width*.5-origin.X;
     }
 
     // 只处理原本左对齐或居中的连续原生行。按实际宽度计算分组中心，保留不等宽标签。
-    bool plan() {
+    bool plan(std::vector<Part> const& previous,bool share,double& offset) {
         check=Check::Row;
         extendedSearch=false;
         auto row = Tree::GetParent(button);
@@ -187,22 +197,33 @@ class StartButton {
 #endif
         if (name != L"Taskbar.TaskbarFrameRepeater" && name != L"Microsoft.UI.Xaml.Controls.ItemsRepeater") return false;
         check=Check::Frame;
-        double width = frame.ActualWidth(), height = frame.ActualHeight();
+        double width = length(), height = thickness();
         if (width < 8*height || height < 28 || height > 120 || frame.FlowDirection() != xaml::FlowDirection::LeftToRight)
             return false;
         frameCenter=center();
         if (!std::isfinite(frameCenter) || frameCenter<height || frameCenter>width-height) return false;
         double limit=width;
+        auto container=row.try_as<Element>();
+        auto panel=row.try_as<Panel>();
+        share=share && container && !container.Clip() && (!panel || !panel.Background());
         int n = Tree::GetChildrenCount(row);
         if (n < 2 || n > 128) return false;
         for (int i=0; i<n; ++i) {
             auto e = Tree::GetChild(row,i).try_as<Element>();
-            if (!e || e.Visibility() != xaml::Visibility::Visible || e.ActualWidth() <= 0 || e.ActualHeight() <= 0) { continue; }
+            if (!e || e.Visibility() != xaml::Visibility::Visible || e.ActualWidth() <= 0 || e.ActualHeight() <= 0)
+            {
+                // 已确认的回收槽可继承行位移。未知占位、托盘和屏外项沿用独立边距，避免越界。
+                if (share && (!e || !isApp(e))) { share=false; }
+                continue;
+            }
             check=Check::Bounds;
             auto r = bounds(e);
+            // 新排版仍带着上轮的等量反向边距。按元素身份还原位置，不能按可能已重排的序号扣减。
+            auto old=std::find_if(previous.begin(),previous.end(),[&](Part const& p){return p.node==e;});
+            r.X-=static_cast<float>(old!=previous.end()?old->shift:rowShift);
             if (!std::isfinite(r.X) || !std::isfinite(r.Y) || !std::isfinite(r.Width) || !std::isfinite(r.Height)) { return false; }
             // 回收项可以沿任一轴离开任务栏。只检查真正处在当前行中的内容。
-            if (e!=button && (r.X+r.Width<=0 || r.X>=width || r.Y+r.Height<=0 || r.Y>=height)) { continue; }
+            if (e!=button && (r.X+r.Width<=0 || r.X>=width || r.Y+r.Height<=0 || r.Y>=height)) { share=false; continue; }
             check=Check::Child;
             if (e!=button && !isApp(e))
             {
@@ -218,6 +239,7 @@ class StartButton {
                     else { check=Check::Decoration; }
                     return false;
                 }
+                share=false;
                 limit=(std::min)(limit,static_cast<double>(r.X));
                 continue;
             }
@@ -245,7 +267,7 @@ class StartButton {
         check=Check::Space;
         auto scale=frame.XamlRoot().RasterizationScale();
         if (!std::isfinite(scale) || scale<=0) { return false; }
-        double offset=std::round((frameCenter-(first.X+last.X+last.Width)/2)*scale)/scale;
+        offset=std::round((frameCenter-(first.X+last.X+last.Width)/2)*scale)/scale;
         if ((!alreadyLeft && (offset>=0 || -offset>height)) || first.X+offset < start.Width+height ||
             last.X+last.Width+offset > (std::min)(width-2*height,limit)) return false;
         check=Check::Spacing;
@@ -255,16 +277,21 @@ class StartButton {
             p.shift = p.node == button ? (alreadyLeft ? 0 : 4-start.X) : offset;
             end=p.original.X+p.original.Width;
         }
+        // 只有系统沿前端排列的纯按钮行才共享位移。原本居中的行沿用系统自身的组动画。
+        if (!share || !alreadyLeft) { offset=0; }
         return true;
     }
     // 命中测试只查询现有视觉树。用户点击、右键与键盘操作均由原系统按钮处理。
     bool hit(double x,double y,Element const& expected) const {
+        if (vertical) { std::swap(x,y); }
         auto point = winrt::Windows::Foundation::Point{static_cast<float>(x),static_cast<float>(y)};
         auto list=Tree::FindElementsInHostCoordinates(frame.TransformToVisual(nullptr).TransformPoint(point),frame);
         for (auto const& e : list) {
             bool control=false;
             for (auto p=e.try_as<xaml::DependencyObject>(); p && p!=frame; p=Tree::GetParent(p)) {
                 if (expected && p==expected) return true;
+                // 更新前沿占位时忽略本次已经移动的开始按钮，仍须检查它后面的其他控件。
+                if (!expected && p==button && (active.flags&1)) { control=false; break; }
                 if (p==button || p.try_as<xaml::Controls::Control>()) control=true;
             }
             if (control) return false;
@@ -280,7 +307,7 @@ class StartButton {
         if (rowSize==static_cast<int>(parts.size())) { return true; }
         auto const& last=parts.back();
         double end=last.original.X+last.original.Width+last.shift;
-        double height=frame.ActualHeight();
+        double height=thickness();
         for (int i=0; i<rowSize; ++i)
         {
             auto e=Tree::GetChild(row,i).try_as<Element>();
@@ -291,6 +318,7 @@ class StartButton {
                 return e==part.node;
             })) { continue; }
             if (e.Visibility()!=xaml::Visibility::Visible || e.ActualWidth()<=0 || e.ActualHeight()<=0) { continue; }
+            if (rowShift!=0) { return false; }
             auto r=bounds(e);
             if (r.X+r.Width<=0 || r.X>=frameWidth || r.Y+r.Height<=0 || r.Y>=height) { continue; }
             // 未登记的可见项只有已避开的右侧托盘能保留。其余一律回到完整布局检查。
@@ -303,7 +331,7 @@ class StartButton {
         if (!button || !frame || !button.IsLoaded() || !frame.IsLoaded() || !isStart(button) || !button.IsHitTestVisible() ||
             button.Visibility()!=xaml::Visibility::Visible || button.Opacity()<.9) return false;
         auto b=bounds(button);
-        if (b.Width < 16 || b.Height < 16 || b.X < 0 || b.X+b.Width>frame.ActualWidth()+1) return false;
+        if (b.Width < 16 || b.Height < 16 || b.X < 0 || b.X+b.Width>length()+1) return false;
         if (image) {
             if (!icon || Tree::GetParent(image)!=parent || Tree::GetParent(icon)!=parent || icon.Opacity()>.01) return false;
             auto r=bounds(image), s=bounds(icon);
@@ -312,7 +340,7 @@ class StartButton {
         }
         if (!moved) return hit(b.X+b.Width/2,b.Y+b.Height/2,button);
         auto row=Tree::GetParent(button);
-        if (!row || Tree::GetChildrenCount(row)!=rowSize || std::abs(frame.ActualWidth()-frameWidth)>1 ||
+        if (!row || Tree::GetChildrenCount(row)!=rowSize || std::abs(length()-frameWidth)>1 ||
             std::abs(center()-frameCenter)>1 || !membersUnchanged(row)) { return false; }
         for (auto const& part:parts) {
             if ((part.node!=button && (!isApp(part.node) || isStart(part.node))) ||
@@ -355,31 +383,44 @@ class StartButton {
         anim::Storyboard::SetTargetProperty(change,property);
         group.Children().Append(change);
     }
-    bool install(StartPacket const& packet) {
+    // 正反边距的和不变，不改变系统测量宽度、按钮尺寸或原始变换。
+    void move(Element const& node,double distance)
+    {
+        if (distance==0) { return; }
+        auto spacing=node.Margin();
+        if (vertical) { spacing.Top+=distance; spacing.Bottom-=distance; }
+        else { spacing.Left+=distance; spacing.Right-=distance; }
+        hold(node,L"Margin",winrt::box_value(spacing));
+    }
+    bool install(StartPacket const& packet,bool share) {
+        vertical=frame.ActualHeight()>frame.ActualWidth();
         bool moved = (packet.flags & 1)!=0;
         check=Check::Original;
-        if (!healthy(false)) return false;
-        group=anim::Storyboard();
+        std::vector<Part> previous;
+        double offset{};
+        if (active.flags&1) { parts.swap(previous); }
+        else if (!healthy(false)) { return false; }
         if (moved) {
-            if (!plan()) return false;
+            if (!plan(previous,share,offset)) return false;
             rowSize=Tree::GetChildrenCount(Tree::GetParent(button));
-            frameWidth=frame.ActualWidth();
+            frameWidth=length();
             auto b=parts.front().original;
             check=Check::Occupied;
             if (parts.front().shift!=0)
                 for (double f : {.15,.5,.85}) if (!hit(4+b.Width*f,b.Y+b.Height/2,nullptr)) return false;
-            for (auto const& p:parts)
-            {
-                if (p.shift==0) { continue; }
-                // 左右边距增减相同的量，行总宽不变。让系统重新布局真实按钮并保留其自有动画。
-                auto spacing=p.node.Margin();
-                spacing.Left+=p.shift;
-                spacing.Right-=p.shift;
-                hold(p.node,L"Margin",winrt::box_value(spacing));
-            }
+        }
+        // 不在 Stop 和 Begin 之间调用 UpdateLayout，避免把系统原位排进中间帧。
+        if (group) { group.Stop(); }
+        group=anim::Storyboard();
+        rowShift=offset;
+        if (moved)
+        {
+            if (rowShift!=0) { move(Tree::GetParent(button).as<Element>(),rowShift); }
+            for (auto const& p:parts) { move(p.node,p.shift-rowShift); }
         }
         check=Check::Applying;
-        if (packet.flags & 2) {
+        if (image) { hold(icon,L"Opacity",winrt::box_value(0.0)); }
+        else if (packet.flags & 2) {
             if (!icon || icon.Opacity()<.9 || icon.ActualWidth()<8 || icon.ActualWidth()>48 ||
                 icon.ActualHeight()<8 || icon.ActualHeight()>48) return false;
             auto type=winrt::get_class_name(icon);
@@ -454,24 +495,55 @@ public:
                 if (IsRectEmpty(&area)) continue;
                 for (auto const& part:parts) {
                     if (part.shift==0) continue;
-                    double x=host.left+(origin.X+part.original.X+part.shift)*scale;
-                    double y=host.top+(origin.Y+part.original.Y)*scale;
-                    if (x<area.right && x+part.original.Width*scale>area.left &&
-                        y<area.bottom && y+part.original.Height*scale>area.top) return false;
+                    double along=part.original.X+part.shift, across=part.original.Y;
+                    double x=host.left+(origin.X+(vertical?across:along))*scale;
+                    double y=host.top+(origin.Y+(vertical?along:across))*scale;
+                    if (x<area.right && x+(vertical?part.original.Height:part.original.Width)*scale>area.left &&
+                        y<area.bottom && y+(vertical?part.original.Width:part.original.Height)*scale>area.top) return false;
                 }
             }
             check=Check::Ok;
             return true;
         } catch (...) {return false;}
     }
+    // 此事件也可能来自时钟或其他控件。普通排版只读行长和首尾位置，不命中测试、不写属性。
+    bool changed() const noexcept
+    {
+        if (!(active.flags&1) || parts.empty()) { return false; }
+        try
+        {
+            auto row=Tree::GetParent(button);
+            if (!row || Tree::GetChildrenCount(row)!=rowSize || std::abs(length()-frameWidth)>1) { return true; }
+            for (auto part : {&parts.front(),&parts.back()})
+            {
+                if (part->node.Visibility()!=xaml::Visibility::Visible || Tree::GetParent(part->node)!=row) { return true; }
+                auto r=bounds(part->node);
+                if (std::abs(r.X-part->original.X-part->shift)>1 || std::abs(r.Width-part->original.Width)>1) { return true; }
+            }
+            // 系统靠前排列时新增的回收项不一定会推动原来两端的按钮。
+            return parts.front().shift==0 && !membersUnchanged(row);
+        }
+        catch (...) { return false; }
+    }
+    template<class Handler> void observe(Handler const& handler) noexcept
+    {
+        if ((active.flags&1) && !observer)
+        {
+            try { observer=frame.LayoutUpdated(winrt::auto_revoke,handler); }
+            catch (...) { /* 不支持订阅时仍由心跳核对。 */ }
+        }
+    }
+    // 重新安装会撤销旧的 active 状态，先快照已通过校验的请求。
+    StartPacket snapshot() const noexcept { return active; }
     bool restore() noexcept {
+        observer.revoke();
         try {
             if (group)
             {
                 group.Stop();
                 group=nullptr;
                 // 解除临时边距后，下一次测量必须看到真实的原布局。
-                if (frame && !parts.empty() && frame.IsLoaded()) { frame.UpdateLayout(); }
+                if (frame && ((active.flags&1) || !parts.empty()) && frame.IsLoaded()) { frame.UpdateLayout(); }
             }
             if (parent && image) {
                 uint32_t i{};
@@ -482,6 +554,7 @@ public:
             button=nullptr;
             icon=nullptr;
             parent=nullptr;
+            rowShift=0;
             parts.clear();
             active.flags=0;
             return true;
@@ -494,13 +567,24 @@ public:
             if (root && packet.valid()) {
                 if (active.flags==packet.flags && (!(packet.flags & 2) ||
                     std::memcmp(packet.pixels,active.pixels,sizeof packet.pixels)==0) &&
-                    frame.XamlRoot() && frame.XamlRoot()==root.XamlRoot() && healthy((packet.flags & 1)!=0)) return true;
-                if (!restore()) return false;
-                check=Check::Locate;
-                budget=2048;
-                ambiguous=false;
-                find(root,nullptr,false,0);
-                if (!ambiguous && button && frame && install(packet)) return true;
+                    frame.XamlRoot() && frame.XamlRoot()==root.XamlRoot())
+                {
+                    if (healthy((packet.flags & 1)!=0)) { return true; }
+                    if (changed() && button.IsLoaded() && isStart(button) &&
+                        vertical==(frame.ActualHeight()>frame.ActualWidth()) && install(packet,rowShift!=0)) { return true; }
+                }
+                // 限制负边距或裁剪子项的模板可能不能移动整行。撤销后再尝试逐项布局。
+                for (int attempt=0;attempt<2;attempt++)
+                {
+                    if (!restore()) { return false; }
+                    check=Check::Locate;
+                    budget=2048;
+                    ambiguous=false;
+                    find(root,nullptr,false,0);
+                    if (ambiguous || !button || !frame) { break; }
+                    if (install(packet,attempt==0)) { return true; }
+                    if (rowShift==0) { break; }
+                }
             }
         } catch (...) {}
         restore();

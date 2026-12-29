@@ -1,3 +1,4 @@
+// 2026/12/29 17:40:26  Xy9peng  横栏与侧栏统一沿长轴测量，窗口、图像和恢复记录仍使用实际物理宽高。
 // 2026/12/23 11:59:50  Xy9peng  定位内容子窗口，保留父任务栏的输入范围。
 // 2026/12/23 10:16:45  Xy9peng  集中窗口读写，允许离线测试提供独立的双屏环境。
 // 2026/12/23 09:53:15  Xy9peng  只识别系统任务栏窗口，不读取外部程序的模块。
@@ -7,6 +8,38 @@ using System.Runtime.InteropServices;
 
 namespace ClearBar
 {
+    // Length 表示从开始按钮指向托盘的长度，Thickness 表示跨栏厚度。这里只变换坐标，图像保持正立。
+    internal struct BarAxes
+    {
+        internal readonly bool Vertical;
+        internal readonly int Length,Thickness;
+
+        internal BarAxes(int width,int height)
+        {
+            Vertical=height>width;
+            Length=Vertical?height:width;
+            Thickness=Vertical?width:height;
+        }
+
+        internal bool Valid(int maximum=65535)
+        {
+            return Thickness>=28 && Thickness<=180 && Length>=8*Thickness && Length<=maximum;
+        }
+
+        /// <summary>把沿栏范围 [start,end) 映射到本地物理矩形，不改变屏幕原点。</summary>
+        internal System.Drawing.Rectangle Slice(int start,int end)
+        {
+            return Vertical?new System.Drawing.Rectangle(0,start,Thickness,end-start):
+                new System.Drawing.Rectangle(start,0,end-start,Thickness);
+        }
+
+        /// <summary>按该栏相对所属屏幕的位置识别左边或顶部；窗口可处在负坐标屏幕。</summary>
+        internal bool LeadingEdge(int left,int top,System.Drawing.Rectangle screen)
+        {
+            return Vertical?(long)left-screen.Left<screen.Width/2:(long)top-screen.Top<screen.Height/2;
+        }
+    }
+
     internal class Probe
     {
         [StructLayout(LayoutKind.Sequential)]

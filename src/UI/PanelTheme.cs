@@ -1,3 +1,4 @@
+// 2026/12/29 17:20:05  Xy9peng  面板可选硬件加速，拟态提示沿用按键的底色、光影和层次。
 // 2026/12/29 15:23:23  Xy9peng  依本次排版绘制整张卡片，滚动边缘只渐隐仍有后续内容的方向。
 // 2026/12/29 14:53:04  Xy9peng  简洁保留透明度，拟态以实色衬底和可调光影表现层次。
 // 2026/12/29 14:43:02  Xy9peng  拟态的底板、按键、凹槽共用光源。光影只绘制在文字后面。
@@ -5,6 +6,7 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 
@@ -12,6 +14,19 @@ namespace ClearBar
 {
     internal static class PanelTheme
     {
+        /// <summary>按 enabled 设置 WPF 绘制偏好。启动时不传 window，运行中同步当前窗口并保留系统软件回退。</summary>
+        internal static void SetAcceleration(bool enabled,Window window=null)
+        {
+            var mode=enabled?RenderMode.Default:RenderMode.SoftwareOnly;
+            var source=window==null?null:PresentationSource.FromVisual(window) as HwndSource;
+            RenderOptions.ProcessRenderMode=mode;
+            if(source!=null && source.CompositionTarget!=null)
+            {
+                source.CompositionTarget.RenderMode=mode;
+            }
+            Engine.HardwareAcceleration=enabled;
+        }
+
         /// <summary>按当前显示器刷新率 hz 返回动画节奏，未知或无效时使用 60 Hz。只影响临时动画。</summary>
         internal static int TransitionRate(int hz)
         {
@@ -149,6 +164,21 @@ namespace ClearBar
                     drawing.SetValue(FrameworkElement.TagProperty,kind);
                     drawing.SetBinding(Relief.DepthProperty,depth);
                     palette[kind]=new ControlTemplate(typeof(Control)){VisualTree=drawing};
+                }
+            }
+            // 悬停窗与托盘菜单不在面板的可视树中。只在拟态下提供隐式样式，切回简洁或高对比度时交还系统。
+            if(Application.Current!=null)
+            {
+                var resources=Application.Current.Resources;
+                if(soft)
+                {
+                    resources["ClearBarTipFace"]=palette["Raised"];
+                    resources[typeof(ToolTip)]=panel.Resources["SoftTip"];
+                }
+                else if(resources.Contains("ClearBarTipFace"))
+                {
+                    resources.Remove(typeof(ToolTip));
+                    resources.Remove("ClearBarTipFace");
                 }
             }
             foreach(string name in new[]{"Interface","StartEditor","MediaChooser","Palette","UpdateWarning"})

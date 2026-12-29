@@ -4,7 +4,7 @@
 
 # ClearBar
 
-**Tùy chỉnh thanh tác vụ Windows 11 với nền trong suốt, kính mờ, ảnh hoặc hoạt ảnh.**
+**Chọn một trong tám kiểu thanh tác vụ Windows 11 cho từng màn hình, gồm Kính lỏng, Mờ Gaussian, ảnh và ảnh động.**
 
 <a name="languages"></a>
 <p align="center">
@@ -28,13 +28,13 @@
 [![Windows 11 x64](https://img.shields.io/badge/N%E1%BB%81n%20t%E1%BA%A3ng-Windows%2011%20x64-0078D4)](#download)
 [![Giấy phép riêng · Phi thương mại + NO CLAUDE](https://img.shields.io/badge/Gi%E1%BA%A5y%20ph%C3%A9p%20ri%C3%AAng-Phi%20th%C6%B0%C6%A1ng%20m%E1%BA%A1i%20%2B%20NO%20CLAUDE-6659A8)](../../LICENSE)
 
-[**Tải bản mới nhất**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[6 chế độ](#effects)　·　[Biên dịch và quyền riêng tư](../../docs/DESKTOP.md)　·　[Báo lỗi](https://github.com/Xy9peng/ClearBar/issues)
+[**Tải bản mới nhất**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[Hiệu ứng thanh tác vụ](#effects)　·　[Biên dịch và quyền riêng tư](../../docs/DESKTOP.md)　·　[Báo lỗi](https://github.com/Xy9peng/ClearBar/issues)
 
 <br>
 
-<img src="vi-VN/panel.png" width="31%" alt="Trang chính với thanh tác vụ trong suốt"> <img src="vi-VN/displays.png" width="31%" alt="Sơ đồ màn hình với hai kiểu riêng"> <img src="vi-VN/console.png" width="31%" alt="Tự động chọn nguồn trong cài đặt">
+<img src="vi-VN/panel.png" width="31%" alt="Trang chính với thanh tác vụ trong suốt"> <img src="vi-VN/displays.png" width="31%" alt="Sơ đồ màn hình với hai kiểu riêng"> <img src="vi-VN/console.png" width="31%" alt="Bảng điều khiển Nổi khối đã bật tăng tốc phần cứng">
 
-[**Xem trước giao diện · 1.0.20261228.15**](../../src/UI/Displays.cs)<br>
+[**Xem trước giao diện · 1.0.20261229.18**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261229.18)<br>
 Thanh tác vụ trong suốt trên màn hình chính và dùng Acrylic trên màn hình phụ. Chọn màn hình trên sơ đồ để chỉnh. Dấu ★ chỉ màn hình chính.
 
 </div>
@@ -46,9 +46,11 @@ Thanh tác vụ trong suốt trên màn hình chính và dùng Acrylic trên mà
 - **Chú giải** · Di chuột lên một tùy chọn trong khoảng nửa giây để xem giải thích.
 - **Lịch sử thông báo** · Ban đầu chỉ hiện thông báo mới nhất. Mở rộng danh sách để đọc các thông báo trước.
 - **Acrylic không nhuộm màu** · Bật tùy chọn này để làm mờ nền mà không phủ thêm màu. Khi bạn tắt, ứng dụng dùng lại màu và độ trong suốt đã lưu.
-- **Cửa sổ và thanh tác vụ** · Trên Trang chủ, chọn kiểu thanh tác vụ khi phóng to cửa sổ. Mỗi chế độ trong sáu chế độ thông thường sẽ ghi nhớ lựa chọn riêng.
+- **Cửa sổ và thanh tác vụ** · Trên Trang chủ, chọn kiểu thanh tác vụ khi phóng to cửa sổ. Mỗi chế độ trong tám chế độ thông thường sẽ ghi nhớ lựa chọn riêng.
 - **Toàn màn hình** · Tất cả các chế độ dùng chung một quy tắc, kể cả khi ứng dụng chạy toàn màn hình không viền. Bạn có thể giữ hiệu ứng, tạm dừng vẽ để giữ vị trí phát hoặc dừng vẽ để giải phóng tài nguyên.
-- **Màu thanh tác vụ** · Chọn màu chữ theo hệ thống, đen hoặc trắng. Bạn có thể chọn nền trong suốt hoặc Acrylic riêng cho ảnh và ảnh động.
+- **Màu thanh tác vụ** · Chọn riêng màu chữ và màu biểu tượng hệ thống theo màu mặc định, đen hoặc trắng. Bạn có thể chọn nền trong suốt hoặc Acrylic riêng cho ảnh và ảnh động.
+- **Nút Bắt đầu · Thử nghiệm** · Đổi biểu tượng hoặc căn giữa nhóm ứng dụng và đặt nút Bắt đầu ở bên trái. Trên thanh tác vụ dọc, nút này nằm ở phía trên.
+- **Giao diện bảng điều khiển** · Điều chỉnh độ trong suốt ở chế độ Đơn giản và độ nổi ở chế độ Nổi khối. Tăng tốc phần cứng được bật theo mặc định. Hãy tắt nếu có lỗi hiển thị.
 - **Nhiều màn hình** · Mặc định các màn hình dùng chung cài đặt. Bật “Từng màn hình” để chọn riêng chế độ, ảnh, hoạt ảnh, vị trí, kích thước và kiểu khi phóng to cửa sổ. Khi chỉ có một màn hình, bộ chọn sẽ ẩn. Cài đặt vẫn được giữ khi kết nối lại.
 - **Nguồn** · ClearBar ưu tiên máy chủ khu vực ở Trung Quốc đại lục và dùng GitHub ở các khu vực khác. Nếu mất kết nối, chữ ký không hợp lệ hoặc dữ liệu hết hạn, ứng dụng sẽ chuyển sang GitHub.
 - **12 ngôn ngữ** · Chọn ngôn ngữ hiển thị trong mục **Điều khiển → Ngôn ngữ**. Bạn cũng có thể chỉnh độ trong suốt của bảng, bật khởi động khi đăng nhập và tự khởi động lại sau sự cố.
@@ -68,7 +70,17 @@ Khi đóng bảng, ClearBar vẫn chạy trong khay hệ thống. Trước khi c
 
 <a name="effects"></a>
 
-## 🎬 Video thanh tác vụ
+## 🎬 Hiệu ứng thanh tác vụ
+
+### So sánh hai hiệu ứng trên cùng một nền
+
+[Bản xem trước tích hợp · 1.0.20261229.18](../../src/UI/GlassPreview.cs) · Áp dụng Kính lỏng hoặc Mờ Gaussian cho toàn bộ thanh tác vụ hoặc từng phần.
+
+| Kính lỏng · Khúc xạ ở viền | Mờ Gaussian · Làm mờ đều |
+| :---: | :---: |
+| ![Kính lỏng · Khúc xạ ở viền](../../docs/media/liquid.png) | ![Mờ Gaussian · Làm mờ đều](../../docs/media/gaussian.png) |
+
+### Video thanh tác vụ
 
 Mỗi đoạn ghi lại 4 giây trên thanh tác vụ của màn hình chính ở 60 khung hình/giây. Bốn đoạn đầu dùng bản `.06`, hai đoạn cuối dùng bản `.05`. Nhấn để xem ở kích thước gốc.
 
@@ -92,7 +104,7 @@ Mỗi đoạn ghi lại 4 giây trên thanh tác vụ của màn hình chính �
 
 ![Video thanh tác vụ · Động](../../docs/media/motion.png)
 
-**Ảnh** · Chọn ảnh PNG, JPEG hoặc BMP, phóng to hoặc thu nhỏ theo tỷ lệ và di chuyển sang trái hoặc phải.
+**Ảnh** · Chọn ảnh PNG, JPEG hoặc BMP, phóng to hoặc thu nhỏ theo tỷ lệ và di chuyển dọc theo thanh tác vụ.
 
 ![Video thanh tác vụ · Ảnh](../../docs/media/picture.png)
 

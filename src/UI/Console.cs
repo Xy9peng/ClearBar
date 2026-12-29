@@ -1,3 +1,4 @@
+// 2026/12/29 17:23:43  Xy9peng  样张完全遮住星空预览时暂停其动画，切回后继续原进度。
 // 2026/12/28 13:48:05  Xy9peng  只展示用户已解锁的背景，取消定时切换。
 // 2026/12/28 12:52:10  Xy9peng  切换显示器时仅回填控件，避免改动另一屏的分段与配色。
 // 2026/12/25 12:01:40  Xy9peng  提交时固定操作区，保留滚动和预览操作。允许取消等待，超时后保留草稿。
@@ -32,6 +33,7 @@ namespace ClearBar
         void SetupScenes(Grid panel)
         {
             background=(Grid)panel.FindName("Night");
+            ((Grid)panel.FindName("NightPreview")).IsVisibleChanged+=delegate{UpdateAnimation();};
             face=(FrameworkElement)panel.FindName("Interface");
             effects.Children.Add(new ScaleTransform());
             effects.Children.Add(new RotateTransform());
@@ -84,7 +86,7 @@ namespace ClearBar
             var panel=(Grid)Content;
             UpdateHeader(panel);
             if(sky!=null){sky.Running=visible;}
-            if(landscape!=null){landscape.Running=visible;}
+            if(landscape!=null){landscape.Running=visible && landscape.IsVisible;}
         }
 
         void UpdateHeader(Grid panel)

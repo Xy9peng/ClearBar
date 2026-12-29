@@ -1,3 +1,4 @@
+// 2026/12/29 17:25:46  Xy9peng  隔离宿主只调整原生行，不发新命令，核对按钮复用和退出。
 // 2026/12/29 16:51:10  Xy9peng  覆盖同一节点从隐藏区重新进入按钮行，子项数量不变时也要重新居中。
 // 2026/12/29 16:42:31  Xy9peng  覆盖真实按钮的边距恢复、占位时钟和次屏图标状态。
 // 2026/12/29 16:36:45  Xy9peng  回放逻辑内容切换和只显示时钟的副屏折叠模板。
@@ -63,6 +64,14 @@ static int serveFixture() {
     }
     xaml::Controls::Canvas::SetLeft(start,272);
     xaml::Controls::Canvas::SetLeft(app,320);
+    xaml::Controls::Grid spare;
+    spare.Name(L"FixtureApp");
+    spare.Background(original);
+    spare.Width(48);
+    spare.Height(48);
+    spare.Visibility(xaml::Visibility::Collapsed);
+    xaml::Controls::Canvas::SetLeft(spare,344);
+    row.Children().Append(spare);
     frame.Children().Append(row);
     auto intact=[&](){return glyph.Opacity()==1 && start.Children().Size()==1 &&
         start.TransformToVisual(frame).TransformPoint({0,0}).X==272 && app.TransformToVisual(frame).TransformPoint({0,0}).X==320;};
@@ -89,9 +98,58 @@ static int serveFixture() {
     if (!frame.IsLoaded()) return 10;
     printf("%llu %llu\n", reinterpret_cast<UINT_PTR>(host), reinterpret_cast<UINT_PTR>(bridge));
     fflush(stdout);
+    ULONGLONG changedAt{};
+    bool expanded{}, leading{}, reset{}, countChanged{};
+    // 只看最终位置会漏掉重排中间曾还原系统布局的那一帧。
+    auto observed=frame.LayoutUpdated(winrt::auto_revoke,[&](auto const&,auto const&)
+    {
+        if (changedAt && (glyph.Opacity()!=0 || start.Children().Size()!=2 ||
+            app.TransformToVisual(frame).TransformPoint({0,0}).X==(leading?48:(expanded?296:320)))) { reset=true; }
+    });
     SetTimer(host, 1, 20000, nullptr);
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
-        if (msg.hwnd == host && (msg.message == WM_TIMER || msg.message == WM_CLOSE)) break;
+        if (msg.hwnd == host && ((msg.message == WM_TIMER && msg.wParam == 1) || msg.message == WM_CLOSE)) break;
+        if (msg.hwnd == host && (msg.message == WM_APP + 96 || msg.message == WM_APP + 97))
+        {
+            // 保持行内子项总数不变。系统改变组宽后没有来自控制端的心跳或重发。
+            countChanged=expanded!=(msg.wParam!=0);
+            expanded=msg.wParam!=0;
+            leading=msg.message==WM_APP+97;
+            reset=false;
+            changedAt=GetTickCount64();
+            xaml::Controls::Canvas::SetLeft(start,leading?0:(expanded?248:272));
+            xaml::Controls::Canvas::SetLeft(app,leading?48:(expanded?296:320));
+            xaml::Controls::Canvas::SetLeft(spare,leading?96:344);
+            spare.Visibility(expanded?xaml::Visibility::Visible:xaml::Visibility::Collapsed);
+            frame.UpdateLayout();
+            SetTimer(host,2,10,nullptr);
+            continue;
+        }
+        if (msg.hwnd == host && msg.message == WM_TIMER && msg.wParam == 2)
+        {
+            bool centered=start.TransformToVisual(frame).TransformPoint({0,0}).X==(leading?0:4) &&
+                app.TransformToVisual(frame).TransformPoint({0,0}).X==(expanded?272:296) &&
+                (!expanded || spare.TransformToVisual(frame).TransformPoint({0,0}).X==320) &&
+                glyph.Opacity()==0 && start.Children().Size()==2;
+            auto elapsed=GetTickCount64()-changedAt;
+            // 纯对齐切换可由已有的 500 ms 保护检查兜底，应用增减应在保护检查前完成。
+            auto limit=countChanged?350u:800u;
+            if (centered || elapsed>limit)
+            {
+                KillTimer(host,2);
+                changedAt=0;
+                if (!centered || elapsed>limit)
+                {
+                    printf("late %llu start=%.1f app=%.1f other=%.1f opacity=%.1f children=%u\n",elapsed,
+                        start.TransformToVisual(frame).TransformPoint({0,0}).X,
+                        app.TransformToVisual(frame).TransformPoint({0,0}).X,
+                        spare.TransformToVisual(frame).TransformPoint({0,0}).X,glyph.Opacity(),start.Children().Size());
+                }
+                else { printf("%s %llu\n",reset?"reset":"aligned",elapsed); }
+                fflush(stdout);
+            }
+            continue;
+        }
         if (msg.hwnd == host && msg.message == WM_APP + 92) {
             puts(SetWindowTextW(bridge, L"ClearBar.TestBridge") ? "renamed" : "unchanged");
             fflush(stdout);
@@ -297,6 +355,9 @@ static void checkStart(clearbar::Source const& a) {
     verify(change.update(a,packet) && pos(slot)==246,"collapsed app does not consume width");
     recycled.Visibility(xaml::Visibility::Visible);
     arrange();
+    // 模拟系统先排出新增按钮，再交给澄栏重算组宽。第一帧就应紧跟原来的最后一项。
+    verify(pos(recycled)==pos(two)+two.ActualWidth() && recycled.Margin().Left==0,
+        "newly visible task joins the active row before the reflow message");
     verify(change.update(a,packet) && pos(slot)==222 && pos(two)==322 && pos(recycled)==370,
         "previously collapsed button joins group without changing child count");
     xaml::Controls::Canvas::SetLeft(recycled,-10000);
@@ -308,8 +369,14 @@ static void checkStart(clearbar::Source const& a) {
         "reused offscreen button joins group on heartbeat");
     recycled.Visibility(xaml::Visibility::Collapsed);
     arrange();
-    verify(change.update(a,packet) && pos(slot)==246 && change.restore() && pos(two)==148 && pos(slot)==48,
+    verify(change.update(a,packet) && pos(slot)==246 && change.restore() && pos(two)==148 && pos(slot)==48 &&
+        row.Margin()==xaml::Thickness{} && start.Margin()==xaml::Thickness{},
         "disappearing task restores width and original positions");
+    recycled.Name(L"FixtureUnknown");
+    verify(change.update(a,packet) && pos(slot)==246 && row.Margin()==xaml::Thickness{} &&
+        pos(start)==0 && change.restore() && pos(slot)==48,
+        "unknown collapsed control keeps its parent stationary");
+    recycled.Name(L"FixtureApp");
     // 复用系统已有的布局属性时，须保留原先的有符号边距和变换引用。
     two.Margin({2,0,-2,0});
     auto shellTransform=media::TranslateTransform();
@@ -322,6 +389,44 @@ static void checkStart(clearbar::Source const& a) {
         "layout does not take ownership of a system transform or add any width");
     verify(change.restore() && pos(two)==from && two.Margin()==previous && two.RenderTransform()==shellTransform,
         "signed margin and original transform restored exactly");
+    // 同一个已加载的任务栏转为侧边竖列，保留图标朝向，命中位置和边距沿纵轴移动。
+    row.Children().Clear();
+    frame.Width(48);
+    frame.Height(640);
+    MoveWindow(GetParent(bridge),-32000,-32000,h,w,FALSE);
+    MoveWindow(bridge,0,0,h,w,FALSE);
+    int y=248;
+    for(auto e:{start,app,two})
+    {
+        e.Width(48);
+        e.Margin({});
+        xaml::Controls::Canvas::SetLeft(e,0);
+        xaml::Controls::Canvas::SetTop(e,y);
+        row.Children().Append(e);
+        y+=48;
+    }
+    app.Name(L"FixtureApp");
+    app.Children().Clear();
+    for(int i=0;i<240 && (!start.IsLoaded() || frame.XamlRoot().Size().Height<639);++i)
+    {
+        MSG update{};
+        while(PeekMessageW(&update,nullptr,0,0,PM_REMOVE)) { TranslateMessage(&update); DispatchMessageW(&update); }
+        Sleep(5);
+    }
+    frame.Measure({48,640});
+    frame.Arrange({0,0,48,640});
+    frame.UpdateLayout();
+    auto top=[&](xaml::FrameworkElement const& e){return e.TransformToVisual(frame).TransformPoint({0,0}).Y;};
+    verify(top(start)==248 && top(app)==296 && top(two)==344,"vertical fixture starts centered");
+    packet.flags=3;
+    bool applied=change.update(a,packet);
+    if(!applied) { printf("vertical stage %u, root %.1f x %.1f, frame %.1f x %.1f\n",change.result(),
+        frame.XamlRoot().Size().Width,frame.XamlRoot().Size().Height,frame.ActualWidth(),frame.ActualHeight()); }
+    verify(applied && top(start)==4 && top(app)==272 && top(two)==320 &&
+        pos(start)==0 && pos(two)==0 && glyph.Opacity()==0 && two.RenderTransform()==shellTransform,
+        "side bar keeps Start at the top and centers apps with native vertical hit areas");
+    verify(change.restore() && top(start)==248 && top(app)==296 && top(two)==344 &&
+        glyph.Opacity()==1 && start.Children().Size()==1,"side bar restores original buttons and icon");
     a.Content(nullptr);
 }
 int main(int argc, char** argv) {

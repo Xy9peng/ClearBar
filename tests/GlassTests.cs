@@ -1,3 +1,4 @@
+// 2026/12/29 17:44:02  Xy9peng  对照侧栏与横栏的物理采样范围、边缘留白和中段透明区域。
 using System;
 using System.Windows;
 using System.Windows.Controls;
@@ -94,6 +95,19 @@ partial class Tests
                 safe&=x>=0 && y>=0 && x+part.Width<=w && y+part.Height<=h && part.Width>0 && part.Height>0;
                 if(part.DX!=0) safe&=!split.ContainsGap(x) && !split.ContainsGap(x+part.Width-1);
             }
+            var upright=new Segments.Layout{Width=h,Height=w,Start=split.Start,End=split.End,
+                SecondStart=split.SecondStart,SecondEnd=split.SecondEnd};
+            var sideBands=Refraction.Bands(h,w,upright);
+            bool transposed=sideBands.Count==bands.Count && sideBands.Count>0;
+            for(int i=0;transposed && i<bands.Count;i++)
+            {
+                var a=bands[i];
+                var b=sideBands[i];
+                transposed=b.X==a.Y && b.Y==a.X && b.Width==a.Height && b.Height==a.Width &&
+                    b.DX==a.DY && b.DY==a.DX && b.X+b.DX>=0 && b.X+b.DX+b.Width<=h &&
+                    b.Y+b.DY>=0 && b.Y+b.DY+b.Height<=w;
+            }
+            Assert(transposed,"vertical refraction keeps bands and samples on the same monitor "+h);
             var plain=Refraction.Bands(w,h,null);
             int[] shifts=Refraction.RowOffsets(h);
             foreach(var b in plain)
@@ -106,6 +120,21 @@ partial class Tests
                 "liquid bounded edge bands with left start at height "+h);
             foreach(bool square in new[]{false,true})
             {
+                upright.Square=square;
+                IntPtr sideShape=Refraction.Outline(h,w,upright);
+                IntPtr sideEdge=Refraction.EdgeRegion(h,w,upright,sideBands);
+                try
+                {
+                    Assert(sideShape!=IntPtr.Zero && sideEdge!=IntPtr.Zero &&
+                        PtInRegion(sideShape,h/2,h) && !PtInRegion(sideShape,h/2,5*h) &&
+                        !PtInRegion(sideEdge,h/2,h) && PtInRegion(sideEdge,0,h) && !PtInRegion(sideEdge,0,5*h),
+                        "side glass preserves middle and both gaps "+square+" @"+h);
+                }
+                finally
+                {
+                    if(sideShape!=IntPtr.Zero){DeleteObject(sideShape);}
+                    if(sideEdge!=IntPtr.Zero){DeleteObject(sideEdge);}
+                }
                 split.Square=square;
                 IntPtr shape=Refraction.Outline(w,h,split);
                 try

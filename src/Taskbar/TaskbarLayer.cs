@@ -1,3 +1,5 @@
+// 2026/12/29 18:10:54  Xy9peng  原生背景刚退出时，只给空白首帧两次重取机会，常规取帧频率不变。
+// 2026/12/29 17:40:26  Xy9peng  从物理边缘识别分隔线与托盘，侧栏按行处理，避免旋转画面或分配额外帧。
 // 2026/12/29 16:16:35  Xy9peng  兼容合成复用时钟的后台查询，严格按相邻快捷设置按钮的边界给中性图标着色。
 // 2026/12/28 12:52:10  Xy9peng  合成前景、文字和恢复操作仅针对本屏。
 // 2026/12/24 14:09:53  Xy9peng  按系统时钟控件的实际范围处理子像素边缘，保留彩色图标和文字的连续覆盖率。
@@ -50,8 +52,23 @@ namespace ClearBar
             refresh.Tick+=Tick;
         }
 
-        /// <summary>按 split 中仍生效的分段准备各屏首帧。返回后台取帧任务，整条模式已运行时返回空。只在界面线程操作窗口。</summary>
-        internal Task<bool[]> Prepare(IReadOnlyDictionary<IntPtr,Segments.Layout> split)
+        /// <summary>capture 读取一帧，current 核对请求是否仍有效。短暂空白时异步补采，取得首个有效帧即返回真。</summary>
+        internal static async Task<bool> FirstFrame(Func<Task<bool>> capture,Func<bool> current)
+        {
+            if(await capture()){return true;}
+            // 原生画刷已恢复时合成器仍可能给出全黑或过渡帧。沿用外层 1400 ms 总期限。
+            for(int retry=0;retry<2;retry++)
+            {
+                if(!current()){return false;}
+                await Task.Delay(retry==0?80:240);
+                if(!current()){return false;}
+                if(await capture()){return true;}
+            }
+            return false;
+        }
+
+        /// <summary>按 split 准备各屏首帧，currentRequest 校验会话。返回后台取帧任务，整条模式已运行时返回空。只在界面线程操作窗口。</summary>
+        internal Task<bool[]> Prepare(IReadOnlyDictionary<IntPtr,Segments.Layout> split,Func<bool> currentRequest)
         {
             var previous=BarImage.SetThreadDpiAwarenessContext(new IntPtr(-4));
             if(previous==IntPtr.Zero)
@@ -104,7 +121,7 @@ namespace ClearBar
                     // 分段期间不采样。切回时两屏独立读取最新内容，不显示上次隐藏前的画面。
                     Segments.Layout before;
                     split.TryGetValue(bar,out before);
-                    frames.Add(frame.Capture(before));
+                    frames.Add(FirstFrame(()=>frame.Capture(before),currentRequest));
                 }
                 return Task.WhenAll(frames);
             }
@@ -271,6 +288,8 @@ namespace ClearBar
         readonly uint owner;
         readonly Bounds area;
         readonly int width,height;
+        readonly BarAxes axes;
+        readonly bool leading;
         readonly int[] captured,pixels;
         readonly int[] histogram=new int[256];
         TrayBounds tray;
@@ -299,10 +318,12 @@ namespace ClearBar
             }
             width=area.r-area.l;
             height=area.b-area.t;
-            if(height<28 || height>180 || width<8*height || width>16384)
+            axes=new BarAxes(width,height);
+            if(!axes.Valid(16384))
             {
                 throw new InvalidOperationException("当前任务栏尺寸不支持整条显示。");
             }
+            leading=axes.LeadingEdge(area.l,area.t,Screen.FromHandle(bar).Bounds);
             captured=new int[width*height];
             pixels=new int[captured.Length];
         }
@@ -335,7 +356,9 @@ namespace ClearBar
         /// <summary>根据物理坐标 pos 判断指针是否接近本屏任务栏，返回是否加速刷新，无副作用。</summary>
         internal bool Near(Point pos)
         {
-            return pos.X>=area.l && pos.X<area.r && pos.Y>=area.t-height/2 && pos.Y<area.b+height/2;
+            return axes.Vertical?
+                pos.Y>=area.t && pos.Y<area.b && pos.X>=area.l-width/2 && pos.X<area.r+width/2:
+                pos.X>=area.l && pos.X<area.r && pos.Y>=area.t-height/2 && pos.Y<area.b+height/2;
         }
 
         /// <summary>为当前任务栏创建隐藏的鼠标穿透窗口和缓冲区。无参数，返回材质层需要的布局。</summary>
@@ -355,7 +378,7 @@ namespace ClearBar
             }
             CreateHandle(new CreateParams{Caption="ClearBar.Foreground",Style=unchecked((int)0x80000000),
                 ExStyle=0x080800A0,X=area.l,Y=area.t,Width=width,Height=height});
-            return new Segments.Layout{Owner=owner,Content=child,Width=width,Height=height,Start=0,End=width,Front=Handle};
+            return new Segments.Layout{Owner=owner,Content=child,Width=width,Height=height,Start=0,End=axes.Length,Front=Handle};
         }
 
         /// <summary>复查窗口归属，提交刚刚读取的新帧并显示在原生任务栏后方。无参数，返回是否成功。</summary>
@@ -494,34 +517,47 @@ namespace ClearBar
         }
 
         /// <summary>将 data 的 w×h 任务栏前景分离到 output，hist 统计中性底色，split 标明裁剪区。
-        /// clockStart 至 clockEnd 使用 letters，iconStart 至 iconEnd 使用 icons。两个范围独立，返回是否能可靠分离。</summary>
+        /// clockStart 至 clockEnd 使用 letters，iconStart 至 iconEnd 使用 icons。范围沿长边计，leading 表示顶部或左侧，返回能否可靠分离。</summary>
         internal static bool Separate(int[] data,int w,int h,int[] hist,Segments.Layout split=null,
-            int clockStart=0,int clockEnd=0,int letters=0,int[] output=null,int iconStart=0,int iconEnd=0,int icons=0)
+            int clockStart=0,int clockEnd=0,int letters=0,int[] output=null,int iconStart=0,int iconEnd=0,int icons=0,bool leading=false)
         {
+            var axes=new BarAxes(w,h);
             if(output==null){output=data;data=(int[])data.Clone();}
             if(split!=null)
             {
                 // 系统会把被裁去的像素交回成实黑。沿圆角向两侧最多扩展一个半径，仍在布局预留的安全余量内。
-                int radius=split.Square?0:(h+3)/4;
+                int radius=split.Square?0:(axes.Thickness+3)/4;
                 if(split.Width!=w || split.Height!=h || !split.ValidGaps())
                 {
                     return false;
                 }
-                for(int y=0;y<h;y++)
+                if(axes.Vertical)
                 {
-                    Array.Clear(data,y*w+split.Start-radius,split.End-split.Start+2*radius);
+                    Array.Clear(data,(split.Start-radius)*w,(split.End-split.Start+2*radius)*w);
                     if(split.SecondStart!=0)
-                        Array.Clear(data,y*w+split.SecondStart-radius,split.SecondEnd-split.SecondStart+2*radius);
+                        Array.Clear(data,(split.SecondStart-radius)*w,(split.SecondEnd-split.SecondStart+2*radius)*w);
+                }
+                else
+                {
+                    for(int y=0;y<h;y++)
+                    {
+                        Array.Clear(data,y*w+split.Start-radius,split.End-split.Start+2*radius);
+                        if(split.SecondStart!=0)
+                            Array.Clear(data,y*w+split.SecondStart-radius,split.SecondEnd-split.SecondStart+2*radius);
+                    }
                 }
             }
             Array.Clear(hist,0,hist.Length);
-            // 从每屏实际中性色估计基底，排除 XAML 顶部分隔线和轻微噪点。
-            for(int i=2*w;i<data.Length;i+=4)
+            // 靠桌面一侧的分隔线随停靠方向变化，行内只扫描有效列。
+            int edge=Math.Max(1,(axes.Thickness+24)/48);
+            int first=!axes.Vertical && !leading?w*edge:0,last=data.Length-(!axes.Vertical && leading?w*edge:0);
+            int left=axes.Vertical && !leading?edge:0,right=w-(axes.Vertical && leading?edge:0);
+            for(int row=first;row<last;row+=w)
             {
-                int p=data[i],r=(p>>16)&255,g=(p>>8)&255,b=p&255;
-                if(p!=0 && Math.Abs(r-b)<3 && Math.Abs(r-g)<3)
+                for(int i=row+left;i<row+right;i+=4)
                 {
-                    hist[g]++;
+                    int p=data[i],r=(p>>16)&255,g=(p>>8)&255,b=p&255;
+                    if(p!=0 && Math.Abs(r-b)<3 && Math.Abs(r-g)<3){hist[g]++;}
                 }
             }
             int mid=0;
@@ -537,19 +573,19 @@ namespace ClearBar
                 return false;
             }
             int foreground=0;
-            int skip=w*Math.Max(1,(h+24)/48);
-            int rowEnd=w,start=clockStart,end=clockEnd;
-            bool tintIcons=(icons==1 || icons==2) && iconStart>=0 && iconStart<iconEnd &&
-                iconEnd<=w && iconEnd<=clockStart && clockStart<clockEnd && clockEnd<=w;
+            bool clock=clockStart>=0 && clockStart<clockEnd && clockEnd<=axes.Length;
+            bool tintIcons=clock && (icons==1 || icons==2) && iconStart>=0 && iconStart<iconEnd && iconEnd<=clockStart;
             // 副屏时钟可能整体半透明。只有指定颜色时，才按多处相同的笔画实心值校准覆盖率。
             int full=mid<128?255-mid:mid;
             int spanText=full;
-            if(letters!=0 && clockStart>=0 && clockStart<clockEnd && clockEnd<=w)
+            if(letters!=0 && clock)
             {
                 int peak=0,repeated=0;
-                for(int row=skip;row<data.Length;row+=w)
+                int begin=axes.Vertical?clockStart*w:first,stop=axes.Vertical?clockEnd*w:last;
+                int x1=axes.Vertical?left:clockStart,x2=axes.Vertical?right:clockEnd;
+                for(int row=begin;row<stop;row+=w)
                 {
-                    for(int x=clockStart;x<clockEnd;x++)
+                    for(int x=x1;x<x2;x++)
                     {
                         int pixel=data[row+x];
                         if(pixel==0){continue;}
@@ -566,77 +602,82 @@ namespace ClearBar
                 // 不放大低对比噪点或孤立的抗锯齿像素。中间灰阶连续映射，不将边缘拉成实心。
                 if(repeated>=4 && peak*3>=2*full){spanText=peak;}
             }
-            for(int i=0;i<data.Length;i++)
+            // 在原位行走，竖栏的图标和时钟区间直接乘物理行宽。未命中的像素仍写零，避免复用旧帧。
+            if(first>0){Array.Clear(output,0,first);}
+            if(last<data.Length){Array.Clear(output,last,data.Length-last);}
+            int unit=axes.Vertical?w:1;
+            if(!clock){clockStart=clockEnd=0;}
+            for(int row=first;row<last;row+=w)
             {
-                if(i==rowEnd)
+                int offset=axes.Vertical?0:row;
+                int start=offset+clockStart*unit,end=offset+clockEnd*unit;
+                int iconFirst=offset+iconStart*unit,iconLast=offset+iconEnd*unit;
+                if(left>0){Array.Clear(output,row,left);}
+                if(right<w){Array.Clear(output,row+right,w-right);}
+                for(int i=row+left;i<row+right;i++)
                 {
-                    start+=w;
-                    end+=w;
-                    iconStart+=w;
-                    iconEnd+=w;
-                    rowEnd+=w;
+                    int p=data[i],r=(p>>16)&255,g=(p>>8)&255,b=p&255;
+                    int high=Math.Max(Math.Max(r,g),b),low=Math.Min(Math.Min(r,g),b);
+                    if(p==0 || (high==mid && low==mid))
+                    {
+                        output[i]=0;
+                        continue;
+                    }
+                    bool inside=i>=2*w && i<data.Length-2*w && i>=row+2 && i<row+w-2;
+                    bool noise=Math.Max(high-mid,mid-low)<=5 && high-low<=3;
+                    if(noise && (!inside || (i>=start && i<end) ||
+                        (high==low && !Tinted(data[i-2]) && !Tinted(data[i+2]) && !Tinted(data[i-2*w]) && !Tinted(data[i+2*w]))))
+                    {
+                        output[i]=0;
+                        continue;
+                    }
+                    if(!noise) foreground++;
+                    if(i>=start && i<end)
+                    {
+                        // 在时钟的小字号文字内合并 ClearType 三个通道的覆盖率，避免明暗背景切换时留下红蓝轮廓。
+                        int luminance=(r+2*g+b+2)>>2;
+                        bool light=luminance>mid;
+                        int span=light?255-mid:mid;
+                        if(light==(mid<128)){span=spanText;}
+                        int coverage=(Math.Abs(luminance-mid)*255+span/2)/span;
+                        bool white=letters==0?light:letters==1;
+                        output[i]=(coverage<<24)|(white?coverage*0x010101:0);
+                        continue;
+                    }
+                    // 灰底给 RGB 三通道增加同一数值。若按色差反算的底色恰好等于最低通道，
+                    // 色差就是饱和图标的覆盖率，避免用接近 0 的分母放大取整误差。
+                    int alpha=high-low;
+                    int basePart=(mid*(255-alpha)+127)/255;
+                    bool colored=inside && alpha>0 && alpha<255;
+                    if(colored && !noise && SolidBlock(data,i,w,p))
+                    {
+                        output[i]=p|unchecked((int)0xff000000);
+                        continue;
+                    }
+                    bool saturated=basePart==low && !noise;
+                    if(!saturated) alpha=Math.Max((high-mid)*255/(255-mid),(mid-low)*255/mid);
+                    if(inside && alpha<255)
+                    {
+                        int inferred=EdgeCoverage(data,i,w,mid,r-mid,g-mid,b-mid,alpha);
+                        if(inferred<=255) alpha=inferred;
+                        // 单点满足饱和色方程，也可能只是渐变中的一次取整。两侧同样满足才保留连续斜坡。
+                        else if(colored && Interior(data,i,w,mid,r,g,b) && (!saturated ||
+                            (!(SaturatedEdge(data[i-1],mid) && SaturatedEdge(data[i+1],mid)) &&
+                             !(SaturatedEdge(data[i-w],mid) && SaturatedEdge(data[i+w],mid))))) alpha=255;
+                        else if(noise){output[i]=0;continue;}
+                    }
+                    // 保持原有抗锯齿覆盖率。彩色状态层、通知图标和时钟均不走该分支。
+                    if(tintIcons && i>=iconFirst && i<iconLast && high-low<=20)
+                    {
+                        output[i]=(alpha<<24)|(icons==1?alpha*0x010101:0);
+                        continue;
+                    }
+                    basePart=(mid*(255-alpha)+127)/255;
+                    output[i]=(alpha<<24)|(Math.Min(alpha,Math.Max(r-basePart,0))<<16)|
+                        (Math.Min(alpha,Math.Max(g-basePart,0))<<8)|Math.Min(alpha,Math.Max(b-basePart,0));
                 }
-                int p=data[i],r=(p>>16)&255,g=(p>>8)&255,b=p&255;
-                int high=Math.Max(Math.Max(r,g),b),low=Math.Min(Math.Min(r,g),b);
-                if(i<skip || p==0 || (high==mid && low==mid))
-                {
-                    output[i]=0;
-                    continue;
-                }
-                bool inside=i>=2*w && i<data.Length-2*w && i>=rowEnd-w+2 && i<rowEnd-2;
-                bool noise=Math.Max(high-mid,mid-low)<=5 && high-low<=3;
-                if(noise && (!inside || (i>=start && i<end) ||
-                    (high==low && !Tinted(data[i-2]) && !Tinted(data[i+2]) && !Tinted(data[i-2*w]) && !Tinted(data[i+2*w]))))
-                {
-                    output[i]=0;
-                    continue;
-                }
-                if(!noise) foreground++;
-                if(i>=start && i<end)
-                {
-                    // 在时钟的小字号文字内合并 ClearType 三个通道的覆盖率，避免明暗背景切换时留下红蓝轮廓。
-                    int luminance=(r+2*g+b+2)>>2;
-                    bool light=luminance>mid;
-                    int span=light?255-mid:mid;
-                    if(light==(mid<128)){span=spanText;}
-                    int coverage=(Math.Abs(luminance-mid)*255+span/2)/span;
-                    bool white=letters==0?light:letters==1;
-                    output[i]=(coverage<<24)|(white?coverage*0x010101:0);
-                    continue;
-                }
-                // 灰底给 RGB 三通道增加同一数值。若按色差反算的底色恰好等于最低通道，
-                // 色差就是饱和图标的覆盖率，避免用接近 0 的分母放大取整误差。
-                int alpha=high-low;
-                int basePart=(mid*(255-alpha)+127)/255;
-                bool colored=inside && alpha>0 && alpha<255;
-                if(colored && !noise && SolidBlock(data,i,w,p))
-                {
-                    output[i]=p|unchecked((int)0xff000000);
-                    continue;
-                }
-                bool saturated=basePart==low && !noise;
-                if(!saturated) alpha=Math.Max((high-mid)*255/(255-mid),(mid-low)*255/mid);
-                if(inside && alpha<255)
-                {
-                    int inferred=EdgeCoverage(data,i,w,mid,r-mid,g-mid,b-mid,alpha);
-                    if(inferred<=255) alpha=inferred;
-                    // 单点满足饱和色方程，也可能只是渐变中的一次取整。两侧同样满足才保留连续斜坡。
-                    else if(colored && Interior(data,i,w,mid,r,g,b) && (!saturated ||
-                        (!(SaturatedEdge(data[i-1],mid) && SaturatedEdge(data[i+1],mid)) &&
-                         !(SaturatedEdge(data[i-w],mid) && SaturatedEdge(data[i+w],mid))))) alpha=255;
-                    else if(noise){output[i]=0;continue;}
-                }
-                // 保持原有抗锯齿覆盖率。彩色状态层、通知图标和时钟均不走该分支。
-                if(tintIcons && i>=iconStart && i<iconEnd && high-low<=20)
-                {
-                    output[i]=(alpha<<24)|(icons==1?alpha*0x010101:0);
-                    continue;
-                }
-                basePart=(mid*(255-alpha)+127)/255;
-                output[i]=(alpha<<24)|(Math.Min(alpha,Math.Max(r-basePart,0))<<16)|
-                    (Math.Min(alpha,Math.Max(g-basePart,0))<<8)|Math.Min(alpha,Math.Max(b-basePart,0));
             }
-            return foreground>h && foreground<data.Length/2;
+            return foreground>axes.Thickness && foreground<data.Length/2;
         }
 
         // 兼容合成只处理 Windows 明确分组的快捷设置。单独的时钟或散落的应用图标不会构成该组。
@@ -645,7 +686,7 @@ namespace ClearBar
             internal int ClockLeft,ClockRight,IconLeft,IconRight;
             Rectangle left,middle,right;
 
-            /// <summary>只记录已筛选的系统按钮 kind 与本屏水平边界 x、end。width、height 用于排除异常尺寸。</summary>
+            /// <summary>只记录已筛选的系统按钮 kind 与沿栏区间 x、end。width、height 表示栏长和厚度。</summary>
             internal void Add(string kind,int x,int end,int width,int height)
             {
                 if(x<0 || end<=x || end>width || width-end>height*7){return;}
@@ -697,8 +738,17 @@ namespace ClearBar
                 foreach(UIA.AutomationElement item in root.FindAll(UIA.TreeScope.Descendants,query))
                 {
                     var box=item.Current.BoundingRectangle;
-                    if(box.IsEmpty || box.Top<area.t || box.Bottom>area.b || box.Height<height*.5){continue;}
-                    bounds.Add(item.Current.ClassName,(int)Math.Round(box.Left-area.l),(int)Math.Round(box.Right-area.l),width,height);
+                    if(box.IsEmpty){continue;}
+                    if(axes.Vertical)
+                    {
+                        if(box.Left<area.l || box.Right>area.r || box.Width<width*.5){continue;}
+                        bounds.Add(item.Current.ClassName,(int)Math.Round(box.Top-area.t),(int)Math.Round(box.Bottom-area.t),height,width);
+                    }
+                    else
+                    {
+                        if(box.Top<area.t || box.Bottom>area.b || box.Height<height*.5){continue;}
+                        bounds.Add(item.Current.ClassName,(int)Math.Round(box.Left-area.l),(int)Math.Round(box.Right-area.l),width,height);
+                    }
                 }
                 bounds.Resolve();
                 return bounds;
@@ -710,78 +760,85 @@ namespace ClearBar
         /// <summary>只读取任务栏窗口到内存，合并父层的附属控件。split 提供首帧上仍在裁剪的区域。返回是否获取了有效帧。</summary>
         bool Read(Segments.Layout split)
         {
-            if(split!=null && (split.Content!=child || split.Owner!=owner))
+            // 物理矩形校验和 PrintWindow 必须在同一缩放上下文，不能依赖线程池上一次使用的 DPI。
+            IntPtr previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
+            if(previous==IntPtr.Zero){return false;}
+            try
             {
-                return false;
-            }
-            Bounds box;
-            if(probe.Owner(bar)!=owner || probe.Owner(child)!=owner || probe.Content(bar)!=child ||
-                !GetWindowRect(child,out box) || !box.Equals(area) || IsHungAppWindow(bar) || !PrintWindow(child,dc,2))
-            {
-                return false;
-            }
-            GdiFlush();
-            Marshal.Copy(bits,captured,0,captured.Length);
-            // 沿用每屏单个后台查询，图标和时钟共用结果，避免逐帧请求辅助功能接口。
-            int now=Environment.TickCount;
-            if(trayLookup!=null && trayLookup.IsCompleted)
-            {
-                tray=trayLookup.Result;
-                trayLookup=null;
-            }
-            bool contrast=SystemInformation.HighContrast;
-            int icons=contrast?0:profile.IconMode;
-            if(trayLookup==null && (lastTray==0 || unchecked(now-lastTray)>=(icons==0?10000:3000)))
-            {
-                lastTray=now;
-                trayLookup=Task.Run((Func<TrayBounds>)LocateTray);
-            }
-            if(!Separate(captured,width,height,histogram,split,tray.ClockLeft,tray.ClockRight,
-                contrast?0:profile.LetterMode,pixels,tray.IconLeft,tray.IconRight,icons))
-            {
-                return false;
-            }
-            int tick=Environment.TickCount;
-            if(enabled && (lastExtra==0 || unchecked(tick-lastExtra)>=450))
-            {
-                lastExtra=tick;
-                if(!HasExtra())
+                if(split!=null && (split.Content!=child || split.Owner!=owner))
                 {
-                    extra=null;
+                    return false;
                 }
-                else
+                Bounds box;
+                if(probe.Owner(bar)!=owner || probe.Owner(child)!=owner || probe.Content(bar)!=child ||
+                    !GetWindowRect(child,out box) || !box.Equals(area) || IsHungAppWindow(bar) || !PrintWindow(child,dc,2))
                 {
-                    if(!PrintWindow(bar,dc,2))
-                    {
-                        return false;
-                    }
-                    GdiFlush();
-                    if(extra==null)
-                    {
-                        extra=new int[pixels.Length];
-                    }
-                    Marshal.Copy(bits,extra,0,extra.Length);
+                    return false;
                 }
-            }
-            // 复用缓冲区，分段切回时首帧跳过旧数据。Reveal 清零刷新时刻，下一帧重新读取监控数字。
-            if(enabled && extra!=null)
-            {
-                for(int j=0;j<extra.Length;j++)
+                GdiFlush();
+                Marshal.Copy(bits,captured,0,captured.Length);
+                // 沿用每屏单个后台查询，图标和时钟共用结果，避免逐帧请求辅助功能接口。
+                int now=Environment.TickCount;
+                if(trayLookup!=null && trayLookup.IsCompleted)
                 {
-                    int p=extra[j]&0xffffff;
-                    if(p<=0x010101)
+                    tray=trayLookup.Result;
+                    trayLookup=null;
+                }
+                bool contrast=SystemInformation.HighContrast;
+                int icons=contrast?0:profile.IconMode;
+                if(trayLookup==null && (lastTray==0 || unchecked(now-lastTray)>=(icons==0?10000:3000)))
+                {
+                    lastTray=now;
+                    trayLookup=Task.Run((Func<TrayBounds>)LocateTray);
+                }
+                if(!Separate(captured,width,height,histogram,split,tray.ClockLeft,tray.ClockRight,
+                    contrast?0:profile.LetterMode,pixels,tray.IconLeft,tray.IconRight,icons,leading))
+                {
+                    return false;
+                }
+                int tick=Environment.TickCount;
+                if(enabled && (lastExtra==0 || unchecked(tick-lastExtra)>=450))
+                {
+                    lastExtra=tick;
+                    if(!HasExtra())
                     {
-                        continue;
+                        extra=null;
                     }
-                    int intensity=Math.Max((p>>16)&255,Math.Max((p>>8)&255,p&255));
-                    if(intensity>3)
+                    else
                     {
-                        pixels[j]=p|(Math.Min(255,(intensity*255+105)/210)<<24);
+                        if(!PrintWindow(bar,dc,2))
+                        {
+                            return false;
+                        }
+                        GdiFlush();
+                        if(extra==null)
+                        {
+                            extra=new int[pixels.Length];
+                        }
+                        Marshal.Copy(bits,extra,0,extra.Length);
                     }
                 }
+                // 复用缓冲区，分段切回时首帧跳过旧数据。Reveal 清零刷新时刻，下一帧重新读取监控数字。
+                if(enabled && extra!=null)
+                {
+                    for(int j=0;j<extra.Length;j++)
+                    {
+                        int p=extra[j]&0xffffff;
+                        if(p<=0x010101)
+                        {
+                            continue;
+                        }
+                        int intensity=Math.Max((p>>16)&255,Math.Max((p>>8)&255,p&255));
+                        if(intensity>3)
+                        {
+                            pixels[j]=p|(Math.Min(255,(intensity*255+105)/210)<<24);
+                        }
+                    }
+                }
+                Marshal.Copy(pixels,0,bits,pixels.Length);
+                return true;
             }
-            Marshal.Copy(pixels,0,bits,pixels.Length);
-            return true;
+            finally{SetThreadDpiAwarenessContext(previous);}
         }
 
         /// <summary>在界面线程提交已经分离的前景，不接收鼠标事件。无参数，返回系统合成结果。</summary>
@@ -805,22 +862,7 @@ namespace ClearBar
             {
                 return false;
             }
-            var request=Task.Run(delegate
-            {
-                IntPtr previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
-                if(previous==IntPtr.Zero)
-                {
-                    return false;
-                }
-                try
-                {
-                    return Read(split);
-                }
-                finally
-                {
-                    SetThreadDpiAwarenessContext(previous);
-                }
-            });
+            var request=Task.Run(()=>Read(split));
             pending=request;
             try
             {

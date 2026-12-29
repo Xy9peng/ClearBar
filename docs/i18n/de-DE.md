@@ -4,7 +4,7 @@
 
 # ClearBar
 
-**Gestalte die Taskleiste von Windows 11 mit Transparenz, Milchglas, Fotos oder Animationen.**
+**Wähle für jeden Bildschirm einen von acht Stilen für die Windows-11-Taskleiste, darunter Flüssigglas, Gauß-Weichzeichner, Fotos und Animationen.**
 
 <a name="languages"></a>
 <p align="center">
@@ -28,13 +28,13 @@
 [![Windows 11 x64](https://img.shields.io/badge/Plattform-Windows%2011%20x64-0078D4)](#download)
 [![Eigene Lizenz · Nicht kommerziell + NO CLAUDE](https://img.shields.io/badge/Eigene%20Lizenz-Nicht%20kommerziell%20%2B%20NO%20CLAUDE-6659A8)](../../LICENSE)
 
-[**Herunterladen**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[Sechs Modi](#effects)　·　[Build und Datenschutz](../../docs/DESKTOP.md)　·　[Problem melden](https://github.com/Xy9peng/ClearBar/issues)
+[**Herunterladen**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[Taskleisteneffekte](#effects)　·　[Build und Datenschutz](../../docs/DESKTOP.md)　·　[Problem melden](https://github.com/Xy9peng/ClearBar/issues)
 
 <br>
 
-<img src="de-DE/panel.png" width="31%" alt="Startseite mit transparenter Taskleiste"> <img src="de-DE/displays.png" width="31%" alt="Bildschirmanordnung mit zwei Stilen"> <img src="de-DE/console.png" width="31%" alt="Automatische Quellenwahl">
+<img src="de-DE/panel.png" width="31%" alt="Startseite mit transparenter Taskleiste"> <img src="de-DE/displays.png" width="31%" alt="Bildschirmanordnung mit zwei Stilen"> <img src="de-DE/console.png" width="31%" alt="Neumorphe Einstellungen mit eingeschalteter Hardwarebeschleunigung">
 
-[**Vorschau · 1.0.20261228.15**](../../src/UI/Displays.cs)<br>
+[**Vorschau · 1.0.20261229.18**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261229.18)<br>
 Auf dem Hauptbildschirm ist die Taskleiste transparent, auf dem zweiten erscheint sie in Acryl. Wähle den Bildschirm in der Übersicht aus. ★ markiert den Hauptbildschirm.
 
 </div>
@@ -46,9 +46,11 @@ Auf dem Hauptbildschirm ist die Taskleiste transparent, auf dem zweiten erschein
 - **Kurzinfos** · Lass den Mauszeiger eine halbe Sekunde auf einer Option stehen, um ihre Funktion zu sehen.
 - **Mitteilungen** · Zunächst siehst du die neueste Mitteilung. Klappe die Liste auf, um frühere Beiträge zu lesen.
 - **Acryl ohne Färbung** · Aktiviere die Option, um den Hintergrund ohne zusätzliche Farbe weichzuzeichnen. Schaltest du sie aus, gelten wieder deine gespeicherte Farbe und Transparenz.
-- **Fenster und Taskleiste** · Wähle auf der Startseite einen Taskleistenstil für maximierte Fenster. Jeder der sechs Standardmodi speichert deine Auswahl separat.
+- **Fenster und Taskleiste** · Wähle auf der Startseite einen Taskleistenstil für maximierte Fenster. Jeder der acht Standardmodi speichert deine Auswahl separat.
 - **Vollbild** · Für alle Modi gilt dieselbe Regel, auch bei randlosem Vollbild. Du kannst die Effekte beibehalten, die Darstellung pausieren und die Wiedergabeposition speichern oder die Darstellung stoppen und Ressourcen freigeben.
-- **Farben der Taskleiste** · Wähle die Systemfarbe, Schwarz oder Weiß für den Text. Für Bilder und Animationen kannst du den Hintergrund jeweils auf Transparent oder Acryl stellen.
+- **Farben der Taskleiste** · Wähle die Systemfarbe, Schwarz oder Weiß für Text und Systemsymbole getrennt. Für Bilder und Animationen kannst du den Hintergrund jeweils auf Transparent oder Acryl stellen.
+- **Startknopf · Experimentell** · Ändere das Startsymbol oder zentriere die Apps, während der Startknopf links bleibt. Bei einer vertikalen Taskleiste sitzt der Startknopf oben.
+- **Fensterdesign** · Im schlichten Design lässt sich die Transparenz einstellen, im neumorphen die Reliefstärke. Die Hardwarebeschleunigung ist standardmäßig aktiv. Schalte sie bei Darstellungsproblemen aus.
 - **Mehrere Bildschirme** · Standardmäßig gelten die Einstellungen für alle Bildschirme. Mit „Pro Bildschirm“ legst du Modus, Bild, Animation, Position, Größe und Stil bei maximierten Fenstern getrennt fest. Bei nur einem Bildschirm ist die Auswahl ausgeblendet. Beim erneuten Anschließen bleiben die Einstellungen erhalten.
 - **Quelle** · In Festlandchina nutzt ClearBar zuerst einen regionalen Spiegelserver, andernorts GitHub. Bei Verbindungsfehlern, ungültiger Signatur oder abgelaufenen Daten wechselt ClearBar zu GitHub.
 - **12 Sprachen** · Öffne die **Einstellungen** und wähle im Menü **Sprache** die gewünschte Sprache aus. Hier kannst du auch die Fenstertransparenz, den Start bei der Anmeldung und den Neustart nach einem Absturz einstellen.
@@ -68,7 +70,17 @@ Wenn du das Fenster schließt, läuft ClearBar im Infobereich weiter. Wähle vor
 
 <a name="effects"></a>
 
-## 🎬 Aufnahmen der Taskleiste
+## 🎬 Taskleisteneffekte
+
+### Zwei Effekte vor demselben Hintergrund
+
+[Integrierte Vorschau · 1.0.20261229.18](../../src/UI/GlassPreview.cs) · Du kannst Flüssigglas und den Gauß-Weichzeichner auf die ganze Taskleiste oder auf einzelne Segmente anwenden.
+
+| Flüssigglas · Lichtbrechung am Rand | Gauß-Weichzeichner · Gleichmäßige Unschärfe |
+| :---: | :---: |
+| ![Flüssigglas · Lichtbrechung am Rand](../../docs/media/liquid.png) | ![Gauß-Weichzeichner · Gleichmäßige Unschärfe](../../docs/media/gaussian.png) |
+
+### Aufnahmen der Taskleiste
 
 Die Aufnahmen zeigen die Taskleiste des Hauptbildschirms für jeweils 4 Sekunden bei 60 Bildern pro Sekunde. Die ersten vier stammen aus `.06`, die letzten beiden aus `.05`. Klicke für die Originalgröße auf eine Aufnahme.
 
@@ -92,7 +104,7 @@ Die Aufnahmen zeigen die Taskleiste des Hauptbildschirms für jeweils 4 Sekunden
 
 ![Aufnahmen der Taskleiste · Animiert](../../docs/media/motion.png)
 
-**Bild** · Lade eine PNG-, JPEG- oder BMP-Datei, skaliere sie proportional und verschiebe sie nach links oder rechts.
+**Bild** · Lade eine PNG-, JPEG- oder BMP-Datei, skaliere sie proportional und verschiebe sie entlang der Taskleiste.
 
 ![Aufnahmen der Taskleiste · Bild](../../docs/media/picture.png)
 

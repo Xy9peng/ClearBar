@@ -1,3 +1,4 @@
+// 2026/12/29 17:37:33  Xy9peng  按 v10 端点校验本屏应用行变化通知，旧组件仍能独立接管。
 // 2026/12/29 16:36:12  Xy9peng  按 v7 通道重新发现当前组件，不复用旧版占用的窗口或要求重启桌面。
 // 2026/12/29 16:15:15  Xy9peng  按端点协商系统图标能力。只有已明确拒绝布局的新组件才做有限次延时复核。
 // 2026/12/29 10:03:07  Xy9peng  分屏记录图标与布局的独立确认，冲突时只重试一次图标。
@@ -18,7 +19,7 @@ namespace ClearBar
     // No arbitrary process, path, XAML or command is accepted from settings or the command line.
     internal class NativeTransport
     {
-        const string Channel="ClearBar.TaskbarBrush.v7";
+        const string Channel="ClearBar.TaskbarBrush.v10";
         static readonly Guid Component=new Guid("c5c2988b-f365-4d8c-949d-d135a0a73753");
         static readonly IntPtr MessageOnly=new IntPtr(-3);
         readonly Probe probe;
@@ -261,6 +262,9 @@ namespace ClearBar
         static readonly int[] LateChecks={2000,5000,12000};
         int started,retryAt,lateStart,lateIndex;
         bool discovering,blocked,retried;
+        // 2026/12/29 17:47:09  Xy9peng  记录阻塞阶段。仅在合成也不可用、系统组件已就绪时重新交接。
+        NativeStage failureStage;
+        bool reclaimed;
         NativeStage? previous;
         internal int LastError { get; private set; }
         internal NativeTaskbar(NativeTransport transport){api=transport;}
@@ -299,6 +303,14 @@ namespace ClearBar
         internal StartOptions AppliedStart {get;private set;}
         internal bool StartApplied {get{return AppliedStart!=null;}}
         internal bool StartMoved {get;private set;}
+        internal const int RowChanged=0x8000+0x35b;
+
+        /// <summary>只接受当前已应用布局的 bar 和接收端 receiver，忽略旧组件排队中的通知。</summary>
+        internal bool OwnsLayout(IntPtr bar,IntPtr receiver)
+        {
+            IntPtr active;
+            return StartMoved && targets.TryGetValue(bar,out active) && active==receiver;
+        }
         internal bool Active { get { return targets.Count>0; } }
         internal bool PollSoon { get { return discovering && unchecked(api.Ticks-started)<DiscoveryMs; } }
         internal int Count { get { return targets.Count; } }
@@ -311,7 +323,7 @@ namespace ClearBar
             iconReceiver=IntPtr.Zero;
             LegacyIcons=MissingIcons=false;
             LegacyStart=false;
-            blocked=false;
+            blocked=reclaimed=false;
             LastError=0;
             if(connect!=null && connect.IsCompleted) connect=null;
             discovering=false;
@@ -320,17 +332,39 @@ namespace ClearBar
         }
 
         // 仅观察迟到的端点。全屏就绪前不停止合成，不重复初始化已成功或仍在进行的连接。
-        internal bool LateReady()
+        internal bool LateReady(bool missingFrame=false)
         {
-            if(!blocked || Active || lateIndex>=LateChecks.Length) return false;
+            if(!blocked || Active) return false;
             int elapsed=unchecked(api.Ticks-lateStart);
-            if(elapsed<LateChecks[lateIndex]) return false;
-            lateIndex++;
-            if(api.Shell!=shell) return false;
+            bool due=lateIndex<LateChecks.Length && elapsed>=LateChecks[lateIndex];
+            bool recover=missingFrame && !reclaimed &&
+                (LastError==258 || failureStage==NativeStage.Send || Transient(LastError));
+            if(!due && !recover) return false;
+            if(due) lateIndex++;
+            uint current=api.Shell;
+            if(current==0) return false;
+            if(current!=shell)
+            {
+                if(!missingFrame) return false;
+                Retry();
+                return true;
+            }
             var bars=api.Bars();
-            if(bars.Count==0 || !bars.TrueForAll(bar=>api.Receiver(bar)!=IntPtr.Zero)) return false;
-            api.Trace(NativeStage.Late,elapsed,bars.Count,bars.Count,0);
+            if(bars.Count==0) return false;
+            // 唤醒时桌面窗口可能比桥接层先出现。只有此前缺失的桥接层已建好才恢复发现。
+            bool bridge=recover && failureStage==NativeStage.Bridge && bars.TrueForAll(api.HasBridge);
+            if(!bridge)
+            {
+                foreach(var bar in bars)
+                {
+                    var receiver=api.Receiver(bar);
+                    if(receiver==IntPtr.Zero || (recover && api.AppearanceStatus(bar,receiver)<=0)) return false;
+                }
+            }
+            api.Trace(NativeStage.Late,elapsed,bridge?0:bars.Count,bars.Count,0);
             Retry();
+            // 同一轮恢复只重交一次，永久拒绝的端点仍由显式重试或下一次桌面重建处理。
+            reclaimed=recover;
             return true;
         }
 
@@ -358,9 +392,10 @@ namespace ClearBar
             api.Trace(stage,discovering?unchecked(api.Ticks-started):0,ready,total,error);
             api.Report(error);
             blocked=true;
+            failureStage=stage;
+            lateStart=api.Ticks;
             if(error==258)
             {
-                lateStart=api.Ticks;
                 lateIndex=0;
             }
             return Restore(client)?NativeResult.Fallback:NativeResult.Restoring;
@@ -570,6 +605,7 @@ namespace ClearBar
                 api.Trace(NativeStage.Ready,discovering?unchecked(api.Ticks-started):0,bars.Count,bars.Count,0);
             discovering=false;
             if(connect!=null && connect.IsCompleted) connect=null;
+            reclaimed=false;
             LastError=0;
             return NativeResult.Active;
         }

@@ -1,3 +1,4 @@
+// 2026/12/29 17:47:09  Xy9peng  本屏原生与合成都失效时，允许在桌面真正就绪后重新交接。
 // 2026/12/29 16:15:15  Xy9peng  普通分段也可单用系统图标，首页报告实际未应用的前景项。
 // 2026/12/28 12:52:10  Xy9peng  按实际任务栏调度原生、分段和实时合成。所有异步续体只持有本屏状态。
 using System;
@@ -377,7 +378,7 @@ namespace ClearBar
                 int failed;
                 try
                 {
-                    var frames=whole.Prepare(segments.Applied);
+                    var frames=whole.Prepare(segments.Applied,()=>!quitting && generation==version && !app.topologyDirty);
                     if(frames!=null)
                     {
                         // 让合成器与取帧并行准备目标色。系统暂时不响应时保留可操作的面板。
@@ -449,7 +450,7 @@ namespace ClearBar
                 bool custom=Engine.Optical(style) || glassSplit || media || (style==2 && profile.DarkTint!=Engine.DefaultDark) ||
                     sharedAcrylic || (style==1 && !profile.AutoAcrylic && profile.Tint!=Engine.DefaultTint);
                 bool wanted=NativeTransport.Included && Engine.NativePreferred && (NativeTaskbar.Supports(style) || custom || textOnly);
-                if(!wanted || (usingFallback && native.LateReady())) usingFallback=false;
+                if(!wanted || (usingFallback && native.LateReady((route==4 || route==5) && whole.Areas.Count==0))) usingFallback=false;
                 if(!wanted || usingFallback)
                 {
                     if(native.Restore(Controller))

@@ -1,3 +1,4 @@
+// 2026/12/29 17:42:03  Xy9peng  侧栏独立取样，不把分离的屏幕区域并入同一张大表面。
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -69,22 +70,23 @@ namespace ClearBar
                 return GetWindowThreadProcessId(Material,out current)!=0 && current==pid &&
                     IsWindowVisible(Material) && GetWindowRect(Material,out box) &&
                     box.L==Bounds.Left && box.T==Bounds.Top && box.R==Bounds.Right && box.B==Bounds.Bottom &&
-                    GetWindowRect(Bar,out box) && box.L<=Bounds.Left && box.R>=Bounds.Right &&
-                    box.T==Bounds.Top && box.B==Bounds.Bottom;
+                    GetWindowRect(Bar,out box) && (Bounds.Height>Bounds.Width?
+                        box.T<=Bounds.Top && box.B>=Bounds.Bottom && box.L==Bounds.Left && box.R==Bounds.Right:
+                        box.L<=Bounds.Left && box.R>=Bounds.Right && box.T==Bounds.Top && box.B==Bounds.Bottom);
             }
         }
 
         /// <summary>检查任务栏矩形 r 的尺寸及右下角都可用整数表示，拒绝溢出的坐标。</summary>
         static bool Valid(Rectangle r)
         {
-            return r.Width>=224 && r.Width<=65536 && r.Height>=28 && r.Height<=180 &&
+            return new BarAxes(r.Width,r.Height).Valid(65536) &&
                 r.X<=int.MaxValue-r.Width && r.Y<=int.MaxValue-r.Height;
         }
 
         /// <summary>仅允许横向相接的窄条 a、b 共用合成源。限制跨度和空白开销，无法节省资源的布局返回 false。</summary>
         internal static bool CanShare(Rectangle a,Rectangle b)
         {
-            if(!Valid(a) || !Valid(b) || (a.Right!=b.Left && b.Right!=a.Left)){return false;}
+            if(!Valid(a) || !Valid(b) || a.Height>a.Width || b.Height>b.Width || (a.Right!=b.Left && b.Right!=a.Left)){return false;}
             long w=a.Width+b.Width,h=(long)Math.Max(a.Bottom,b.Bottom)-Math.Min(a.Top,b.Top);
             return w<=8192 && h<=384 && w*h<=2097152 && w*h<=6L*(a.Width*a.Height+b.Width*b.Height);
         }

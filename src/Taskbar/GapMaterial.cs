@@ -1,3 +1,4 @@
+// 2026/12/29 17:40:26  Xy9peng  按实际栏厚设置磨砂与玻璃，沿屏幕长边放置竖向分段材质。
 // 2026/12/29 15:33:10  Xy9peng  短时切换复用材质，连续闲置后归还该屏的隐藏窗口与合成器。
 // 2026/12/28 12:52:10  Xy9peng  按屏管理合成目标和媒体租用，切换屏幕编辑目标不重新打开文件。
 // 2026/12/24 14:09:53  Xy9peng  按系统图标、透明媒体、可选磨砂的顺序排列自有图层。
@@ -109,11 +110,12 @@ namespace ClearBar
                 optics.Add(outline);
                 float inset=thickness*.5f;
                 outline.Offset=new Vector2(inset,inset);
-                outline.Size=new Vector2(pane.Right-pane.Left-thickness,glassHeight-thickness);
+                var box=new BarAxes(glassWidth,glassHeight).Slice(pane.Left,pane.Right);
+                outline.Size=new Vector2(box.Width-thickness,box.Height-thickness);
                 outline.CornerRadius=new Vector2(Math.Max(0,pane.Radius-inset));
                 var band=c.CreateSpriteShape(outline);
                 optics.Add(band);
-                band.Offset=new Vector2(pane.Left,0);
+                band.Offset=new Vector2(box.Left,box.Top);
                 band.StrokeBrush=stroke;
                 band.StrokeThickness=thickness;
                 rim.Shapes.Add(band);
@@ -123,14 +125,17 @@ namespace ClearBar
             {
                 rim=c.CreateShapeVisual();
                 rim.Size=new Vector2(glassWidth,glassHeight);
-                var shadow=Gradient(c,new Vector2(0,glassHeight),Refraction.Shadow);
-                float unit=Refraction.StrokeUnit(glassHeight);
+                var axes=new BarAxes(glassWidth,glassHeight);
+                int depth=axes.Thickness;
+                var shadow=Gradient(c,axes.Vertical?new Vector2(depth,0):new Vector2(0,depth),Refraction.Shadow);
+                float unit=Refraction.StrokeUnit(depth);
                 foreach(var pane in Refraction.Panes(glassWidth,glassHeight,clip))
                 {
                     float w=pane.Right-pane.Left,k=Refraction.LightSlope;
                     // 沿 (1,k) 的投影，渐变位置为 (x+k*y)/(w+k*h)。
-                    float length=(w+k*glassHeight)/(1+k*k);
-                    var light=Gradient(c,new Vector2(length,k*length),Refraction.Reflections(w,glassHeight));
+                    float length=(w+k*depth)/(1+k*k);
+                    var direction=axes.Vertical?new Vector2(k*length,length):new Vector2(length,k*length);
+                    var light=Gradient(c,direction,Refraction.Reflections(w,depth));
                     Contour(c,pane,shadow,unit*Refraction.ShadowWidth);
                     Contour(c,pane,light,unit*Refraction.LightWidth);
                 }
@@ -149,7 +154,7 @@ namespace ClearBar
                 catch(InvalidOperationException){}
                 // 系统不支持边缘投影时，明确回退到纯高斯，保留原选择。
                 ClearOptics();
-                SetMode(c,Engine.Gaussian,h);
+                SetMode(c,Engine.Gaussian,h,w);
                 degraded=true;
             }
             int left=-1,right,secondLeft,secondRight,span,depth;
@@ -220,7 +225,7 @@ namespace ClearBar
             internal void SetMode(Compositor compositor,int style,int height=0,int width=0,Segments.Layout clip=null)
             {
                 if(style==mode && glassHeight==height && Engine.Optical(style) &&
-                    (style==Engine.Gaussian || (glassWidth==width && SameClip(clip))))return;
+                    glassWidth==width && (style==Engine.Gaussian || SameClip(clip)))return;
                 ClearOptics();
                 if(backdropTimer!=null && style!=1 && style!=Engine.Gaussian){backdropTimer.Stop();}
                 mode=style;
@@ -233,23 +238,24 @@ namespace ClearBar
                 }
                 if(Engine.Optical(style))
                 {
-                    if(height<28 || height>180)throw new InvalidOperationException();
+                    int thickness=Math.Min(width,height);
+                    if(thickness<28 || thickness>180)throw new InvalidOperationException();
+                    glassWidth=width;
                     glassHeight=height;
                     // HostBackdrop 已有系统模糊。液态模式保留中心的真实背景，让下层的窄带折射透出来。
                     if(style==Engine.Liquid)
                     {
                         root.Brush=null;
-                        glassWidth=width;
                         try{Highlight(compositor,clip);}
                         catch(COMException)
                         {
-                            SetMode(compositor,Engine.Gaussian,height);
+                            SetMode(compositor,Engine.Gaussian,height,width);
                             degraded=true;
                         }
                     }
                     else
                     {
-                        filter=GlassEffect.Blur(compositor,blur,GlassEffect.Sigma(height));
+                        filter=GlassEffect.Blur(compositor,blur,GlassEffect.Sigma(thickness));
                         root.Brush=filter;
                     }
                 }
@@ -483,7 +489,7 @@ namespace ClearBar
             if(scan==null || frame==null || !scan.TryGetValue(bar,out clip) || clip==null ||
                 clip.Owner==0 || clip.Content==IntPtr.Zero || clip.Owner!=frame.Owner || clip.Content!=frame.Content ||
                 clip.Width!=frame.Width || clip.Height!=frame.Height || clip.Left!=left || clip.Top!=top ||
-                clip.Height<28 || clip.Height>180 || clip.Width<8*clip.Height ||
+                !clip.Axes.Valid() ||
                 !clip.ValidGaps()) return null;
             return clip;
         }
@@ -513,8 +519,8 @@ namespace ClearBar
                         areas[bar]=null;
                         continue;
                     }
-                    int width=box.Right-box.Left;
-                    areas[bar]=new Segments.Layout{Width=width,End=width,Height=box.Bottom-box.Top,
+                    int width=box.Right-box.Left,height=box.Bottom-box.Top;
+                    areas[bar]=new Segments.Layout{Width=width,End=Math.Max(width,height),Height=height,
                         Owner=probe.Owner(bar),Content=probe.Content(bar)};
                 }
                 return areas.Count>0 && Update(areas,style);
@@ -607,7 +613,8 @@ namespace ClearBar
                         DropSurface(bar);
                         continue;
                     }
-                    int x=box.Left+gap.Start,y=box.Top,w=gap.End-gap.Start,h=gap.Height;
+                    var rect=gap.Axes.Slice(gap.Start,gap.End);
+                    int x=box.Left+rect.Left,y=box.Top+rect.Top,w=rect.Width,h=rect.Height;
                     IntPtr front=gap.Front==IntPtr.Zero?bar:gap.Front;
                     if(hasMedia)
                     {
