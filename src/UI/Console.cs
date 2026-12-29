@@ -89,11 +89,20 @@ namespace ClearBar
 
         void UpdateHeader(Grid panel)
         {
-            bool glass=liquidScene!=null && liquidScene.Visibility==Visibility.Visible;
-            bool night=glass || (page==0 && sky!=null);
+            // 2026/12/29 14:17:08  Xy9peng  仅首页的已解锁背景需要浅色标题，普通主题均按亮底排版。
+            bool night=page==0 && sky!=null;
             ((TextBlock)panel.FindName("Brand")).Foreground=!night?new SolidColorBrush(Color.FromRgb(21,42,66)):Brushes.White;
             ((TextBlock)panel.FindName("EnglishBrand")).Foreground=!night?new SolidColorBrush(Color.FromRgb(81,104,125)):Brushes.LightCyan;
-            ((Button)panel.FindName("ClosePanel")).Background=new SolidColorBrush(Color.FromArgb(glass?(byte)44:!night?(byte)38:(byte)220,198,219,244));
+            // 2026/12/29 14:43:02  Xy9peng  星空背景保持关闭键的对比度，返回普通页面时重新跟随主题。
+            var close=(Button)panel.FindName("ClosePanel");
+            if(night)
+            {
+                close.Background=new SolidColorBrush(Color.FromArgb(220,198,219,244));
+            }
+            else
+            {
+                close.SetResourceReference(Control.BackgroundProperty,"PanelDarkChip");
+            }
             ((Button)panel.FindName("Quit")).Foreground=!night?new SolidColorBrush(Color.FromRgb(163,55,68)):Brushes.MistyRose;
         }
 
@@ -413,15 +422,24 @@ namespace ClearBar
             {
                 pages[i].Visibility=i==page?Visibility.Visible:Visibility.Collapsed;
             }
-            if(previous!=next){EnterPage(pages[next],next>previous?16:-16);}
+            if(previous!=next && IsVisible && WindowState!=WindowState.Minimized &&
+                SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
+            {
+                // 切换只移动当前页，卡片与内容同时进入，无需等待另一层窗口。
+                PanelTheme.Slide(pages[next],next>previous?18:-18,0,AnimationRate(),true);
+            }
             navigate.SetResourceReference(ContentControl.ContentProperty,page==1?"CBHome":"CBConsole");
             ShowPreview();
 #if !MSIX
             if(page==1){UpdateLogin(null);}
 #endif
-            // 防止已隐藏的反馈输入框保留焦点。
-            System.Windows.Input.Keyboard.ClearFocus();
-            Focus();
+            // 2026/12/29 10:37:50  Xy9peng  只有焦点随旧页面消失时才归还窗口，保留导航按钮的键盘焦点。
+            var focused=System.Windows.Input.Keyboard.FocusedElement as UIElement;
+            if(focused!=null && !focused.IsVisible && Window.GetWindow(focused)==this)
+            {
+                System.Windows.Input.Keyboard.ClearFocus();
+                Focus();
+            }
         }
 
         /// <summary>将 RGB 色值 value 同步到预览、已创建的每屏画刷和偏好，重检渲染路径，无返回值。</summary>

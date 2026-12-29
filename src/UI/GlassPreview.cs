@@ -1,3 +1,4 @@
+// 2026/12/29 15:33:10  Xy9peng  大幅预览只供可见主页使用。离开光学模式后解除缓存并丢弃过期结果。
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -214,14 +215,21 @@ namespace ClearBar
             var layer=(Image)panel.FindName("OpticalPreview");
             var cache=new PreviewFrames(layer);
             layer.Tag=cache;
-            panel.IsVisibleChanged+=delegate
+            // 2026/12/29 10:38:06  Xy9peng  静默登录只保存预览选择，不提前生成大图。
+            var home=(FrameworkElement)panel.FindName("HomePage");
+            if(Window.GetWindow(panel)!=null && !home.IsVisible){cache.Trim();}
+            home.IsVisibleChanged+=delegate
             {
-                if(!panel.IsVisible){cache.Trim();return;}
-                panel.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle,
-                    new Action(delegate
-                    {
-                        if(panel.IsVisible && !SystemParameters.HighContrast)cache.Warm();
-                    }));
+                if(!home.IsVisible)
+                {
+                    cache.Trim();
+                    return;
+                }
+                // 此处仅接回已有样张或安排后台绘制，切页动画不用等待整图生成。
+                if(!SystemParameters.HighContrast)
+                {
+                    cache.Warm();
+                }
             };
             button.Click+=delegate
             {
@@ -229,39 +237,63 @@ namespace ClearBar
                 Show(panel,Engine.Material(Engine.Editing.Normal),Engine.Editing.Normal==Engine.Split);
             };
         }
-        // 每个面板最多保留四张冻结的样图。快速切换只保留最后一次请求，画面切回
-        // 非光学材质后，正在计算的结果可以缓存，但不得再写回可见层。
-        sealed class PreviewFrames
+        // 每个可见主页最多保留四张冻结的样图。快速切换只保留最后一次请求，
+        // 非光学模式不再持有这些位图，迟到的结果也不补回缓存。
+        internal sealed class PreviewFrames
         {
             readonly Image layer;
             readonly Dictionary<int,BitmapSource> frames=new Dictionary<int,BitmapSource>();
             readonly List<int> recent=new List<int>();
             const int Split=8,Moved=16,Night=32;
-            int wanted=-1;
-            bool busy,warming,trimmed;
+            int wanted=-1,previousKey=-1;
+            bool busy,trimmed;
+            WeakReference<BitmapSource> previous;
 
             internal PreviewFrames(Image layer){this.layer=layer;}
 
-            // 真正打开面板后才准备常用的两张，隐藏到托盘时释放非当前画面。
+            // 2026/12/29 11:24:14  Xy9peng  只在面板可见时生成所选样张，快速重开可复用尚未回收的同一张图。
+            /// <summary>重新显示当前预览。不保留已失效的样张，缓存未命中时才异步绘制。无参数及返回值。</summary>
             internal void Warm()
             {
                 trimmed=false;
-                if(busy)return;
-                if(!frames.ContainsKey(Engine.Liquid)){warming=true;Generate(Engine.Liquid);}
-                else if(!frames.ContainsKey(Engine.Gaussian)){warming=true;Generate(Engine.Gaussian);}
+                if(busy || wanted<0 || frames.ContainsKey(wanted)){return;}
+                BitmapSource bitmap;
+                if(previousKey==wanted && previous!=null && previous.TryGetTarget(out bitmap))
+                {
+                    frames.Add(wanted,bitmap);
+                    recent.Add(wanted);
+                    layer.Source=bitmap;
+                    return;
+                }
+                Generate(wanted);
             }
 
+            /// <summary>收起面板时清空可见图和强引用。系统可随时回收最后一张预览，无参数及返回值。</summary>
             internal void Trim()
             {
-                warming=false;
                 trimmed=true;
-                foreach(int key in recent)if(key!=wanted)frames.Remove(key);
-                recent.RemoveAll(key=>key!=wanted);
+                BitmapSource bitmap;
+                if(frames.TryGetValue(wanted,out bitmap))
+                {
+                    previousKey=wanted;
+                    previous=new WeakReference<BitmapSource>(bitmap);
+                }
+                layer.Source=null;
+                recent.Clear();
+                frames.Clear();
             }
 
             internal void Select(int mode,bool split,bool moved,bool night)
             {
-                wanted=mode<0?-1:(mode|(split?Split:0)|(moved?Moved:0)|(night?Night:0));
+                if(mode<0)
+                {
+                    wanted=-1;
+                    layer.Source=null;
+                    frames.Clear();
+                    recent.Clear();
+                    return;
+                }
+                wanted=mode|(split?Split:0)|(moved?Moved:0)|(night?Night:0);
                 BitmapSource found;
                 if(frames.TryGetValue(wanted,out found))
                 {
@@ -271,7 +303,7 @@ namespace ClearBar
                     return;
                 }
                 layer.Source=null;
-                if(!busy && wanted>=0)Generate(wanted);
+                if(!trimmed && !busy){Generate(wanted);}
             }
 
             void Generate(int key)
@@ -287,17 +319,15 @@ namespace ClearBar
                     dispatcher.BeginInvoke(new Action(delegate
                     {
                         busy=false;
-                        bool preloading=warming;
-                        warming=false;
-                        if(frame!=null && (!trimmed || key==wanted))
+                        if(trimmed || wanted<0){return;}
+                        if(frame!=null)
                         {
                             if(recent.Count==4){frames.Remove(recent[0]);recent.RemoveAt(0);}
                             frames.Add(key,frame);
                             recent.Add(key);
                             if(key==wanted)layer.Source=frame;
                         }
-                        if(wanted>=0 && wanted!=key && !frames.ContainsKey(wanted))Generate(wanted);
-                        else if(preloading && frame!=null && key==Engine.Liquid)Warm();
+                        if(wanted!=key && !frames.ContainsKey(wanted))Generate(wanted);
                     }));
                 });
             }

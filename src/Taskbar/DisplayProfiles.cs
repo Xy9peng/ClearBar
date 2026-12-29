@@ -1,3 +1,4 @@
+// 2026/12/29 16:10:09  Xy9peng  系统图标独立按屏保存，旧配置默认保留系统颜色。
 // 2026/12/28 13:50:23  Xy9peng  按 Windows 活动桌面源定位和缩放屏幕，复制组与独立设备分开记忆。
 // 2026/12/28 12:52:10  Xy9peng  保存统一与逐屏外观，按显示器接口身份绑定，不记录设备名或位置。
 using System;
@@ -13,6 +14,7 @@ namespace ClearBar
     internal sealed class DisplayProfile
     {
         internal int Normal,BarTransparency=60,Position=50,Scale=100,PicturePosition=50,PictureScale=100,LetterMode;
+        internal int IconMode;
         internal StartOptions Start=StartOptions.Off;
         internal string MediaPath="",PicturePath="";
         internal uint Tint=Engine.DefaultTint,DarkTint=Engine.DefaultDark;
@@ -143,6 +145,16 @@ namespace ClearBar
                     else if(!saved.TryGetValue(fields[1],out p))continue;
                     if(p.SplitGlass)p.SplitMaterial=fields[2]=="6"?Engine.Liquid:Engine.Gaussian;
                 }
+                else if(lines[i].StartsWith("system-icons-v1|",StringComparison.Ordinal))
+                {
+                    // 只关联已知屏幕。旧的 screen-v1 行和文字颜色字段不变。
+                    string[] fields=lines[i].Split('|');
+                    DisplayProfile profile;
+                    if(fields.Length!=3 || (fields[2]!="1" && fields[2]!="2")){continue;}
+                    if(fields[1]=="shared"){profile=Shared;}
+                    else if(!saved.TryGetValue(fields[1],out profile)){continue;}
+                    profile.IconMode=fields[2]=="1"?1:2;
+                }
                 else if(lines[i].StartsWith("start-v1|",StringComparison.Ordinal))
                 {
                     string[] fields=lines[i].Split('|');
@@ -162,15 +174,18 @@ namespace ClearBar
         /// <summary>在 lines 的历史记录后追加逐屏外观并返回，保留旧版可读的统一设置。</summary>
         internal string[] Append(string[] lines)
         {
-            if(!Independent && saved.Count==0 && Shared.Start==StartOptions.Off && !Engine.Optical(Shared.SplitMaterial)){return lines;}
+            if(!Independent && saved.Count==0 && Shared.IconMode==0 && Shared.Start==StartOptions.Off &&
+                !Engine.Optical(Shared.SplitMaterial)){return lines;}
             var result=new List<string>(lines);
             result.Add("displays-v1|"+(Independent?"1":"0")+"|"+Selected);
             if(Engine.Optical(Shared.SplitMaterial))result.Add("split-material-v1|shared|"+Shared.SplitMaterial);
+            if(Shared.IconMode!=0){result.Add("system-icons-v1|shared|"+Shared.IconMode);}
             if(Shared.Start!=StartOptions.Off)result.Add(Shared.Start.Encode("shared"));
             foreach(var entry in saved)
             {
                 result.Add(entry.Value.Encode(entry.Key));
                 if(Engine.Optical(entry.Value.SplitMaterial))result.Add("split-material-v1|"+entry.Key+"|"+entry.Value.SplitMaterial);
+                if(entry.Value.IconMode!=0){result.Add("system-icons-v1|"+entry.Key+"|"+entry.Value.IconMode);}
                 if(entry.Value.Start!=StartOptions.Off)result.Add(entry.Value.Start.Encode(entry.Key));
             }
             return result.ToArray();

@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 
 namespace ClearBar
 {
-    // 每屏只使用一个分层窗口作为实时源。所有折射带引用同一张系统表面，
+    // 相邻任务栏可共用一扇隐藏的分层源窗口。所有折射带引用同一张系统表面，
     // 裁剪和偏移在一次 DirectComposition 提交中生效，不逐行显示控件。
     internal sealed class EdgeProjection : IDisposable
     {
@@ -61,16 +61,23 @@ namespace ClearBar
             }
         }
 
+        // 2026/12/29 09:50:27  Xy9peng  同一窗口更换卡片布局时复用背景表面。
         Device device;
         Target target;
+        IntPtr surface;
 
         internal void Attach(IntPtr output,IntPtr source,List<Refraction.Band> bands)
         {
             Guid iid=typeof(Device).GUID;
             Marshal.ThrowExceptionForHR(DCompositionCreateDevice2(IntPtr.Zero,ref iid,out device));
             device.CreateTargetForHwnd(output,false,out target);
-            IntPtr surface;
             device.CreateSurfaceFromHwnd(source,out surface);
+            Draw(bands);
+        }
+
+        /// <summary>从 bands 一次提交全部折射带，替换旧布局，不会重新创建系统背景。</summary>
+        internal void Draw(List<Refraction.Band> bands)
+        {
             Visual root=null;
             try
             {
@@ -98,13 +105,13 @@ namespace ClearBar
             finally
             {
                 if(root!=null)Marshal.ReleaseComObject(root);
-                Marshal.Release(surface);
             }
         }
 
         public void Dispose()
         {
             if(target!=null){Marshal.ReleaseComObject(target);target=null;}
+            if(surface!=IntPtr.Zero){Marshal.Release(surface);surface=IntPtr.Zero;}
             if(device!=null){Marshal.ReleaseComObject(device);device=null;}
         }
     }

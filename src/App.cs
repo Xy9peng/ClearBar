@@ -1,3 +1,5 @@
+// 2026/12/29 14:17:08  Xy9peng  主面板只更新本窗底色，保留任务栏独立折射。
+// 2026/12/29 14:11:25  Xy9peng  切换到 .17 候选，桌面和商店使用同一产品版本。
 // 2026/12/28 13:48:05  Xy9peng  停用节日轮询，模式切换先显示选择动画再刷新目标任务栏。
 // 2026/12/28 12:52:10  Xy9peng  单个面板按编辑目标分发操作，逐屏接管、回读和退出。
 // 2026/12/25 12:00:21  Xy9peng  澄栏 .11，公告和更新各自保留未读入口，并发检查后补查版本。
@@ -40,8 +42,8 @@ using Forms=System.Windows.Forms;
 
 [assembly: AssemblyTitle("澄栏 ClearBar")]
 [assembly: AssemblyProduct("ClearBar")]
-[assembly: AssemblyVersion("1.0.16.0")]
-[assembly: AssemblyInformationalVersion("1.0.20261228.16")]
+[assembly: AssemblyVersion("1.0.17.0")]
+[assembly: AssemblyInformationalVersion("1.0.20261229.17")]
 [assembly: AssemblyCompany("Xy9peng")]
 
 namespace ClearBar {
@@ -52,7 +54,7 @@ namespace ClearBar {
         readonly DispatcherTimer pointerTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(16)};
         readonly DispatcherTimer saveTimer=new DispatcherTimer{Interval=TimeSpan.FromMilliseconds(150)};
         readonly RadioButton[] styles=new RadioButton[Engine.Modes.Length];
-        readonly TextBlock status,detail,panelValue,barValue;
+        readonly TextBlock status,detail,barValue;
         readonly Border badge;
         readonly System.Windows.Shapes.Ellipse dot;
         readonly System.Windows.Shapes.Rectangle strip;
@@ -96,6 +98,8 @@ namespace ClearBar {
         /// <summary>初始化面板与托盘。登录时从主入口起计时，有限等待任务栏内容层。</summary>
         public App(EventWaitHandle show,int initialStyle,bool atLogin,Stopwatch clock,TaskbarGuard monitor)
         {
+            // 2026/12/29 10:37:50  Xy9peng  未编辑时不为窗口本身创建输入上下文，输入框在面板中显式启用。
+            System.Windows.Input.InputMethod.SetIsInputMethodEnabled(this,false);
             guard=monitor;
             signal=show;
             launch=clock;
@@ -117,6 +121,11 @@ namespace ClearBar {
             using(var stream=typeof(App).Assembly.GetManifestResourceStream("Panel.xaml"))
                 panel=(Grid)XamlReader.Load(stream);
             Content=panel;
+            // 2026/12/29 15:23:23  Xy9peng  只处理正文视口，固定栏、滚动条及输入框保留完整对比度。
+            foreach(string name in new[]{"HomeScroll","ConsolePage","FeedbackScroll","HistoryScroll","NotesScroll","MediaScroll","StartScroll"})
+            {
+                ((ScrollViewer)panel.FindName(name)).ScrollChanged+=PanelTheme.ScrollEdges;
+            }
             GlassPreview.Bind(panel);
             double scale=Math.Min(1,Math.Max(0.1,Math.Min((SystemParameters.WorkArea.Height-30)/panel.Height,
                 (SystemParameters.WorkArea.Width-20)/panel.Width)));
@@ -160,7 +169,6 @@ namespace ClearBar {
             status=(TextBlock)panel.FindName("Status");
             detail=(TextBlock)panel.FindName("Detail");
             renderer=(TextBlock)panel.FindName("Renderer");
-            panelValue=(TextBlock)panel.FindName("PanelValue");
             barValue=(TextBlock)panel.FindName("BarValue");
             for(int i=0;i<styles.Length;i++)
             {
@@ -180,13 +188,24 @@ namespace ClearBar {
             barOptions=(StackPanel)panel.FindName("BarOptions");
             Slider panelSlider=(Slider)panel.FindName("PanelSlider");
             Slider barSlider=(Slider)panel.FindName("BarSlider");
-            panelSlider.Value=Engine.PanelTransparency;
             barSlider.Value=Engine.BarTransparency;
+            // 2026/12/29 14:53:04  Xy9peng  切主题时滑块只回填已保存值。拖动只更新当前主题，不重载任务栏。
             panelSlider.ValueChanged+=delegate
             {
-                Engine.PanelTransparency=(int)panelSlider.Value;
-                panelValue.Text=Engine.PanelTransparency+"%";
-                PanelGlass.Transparency(panel,glass,Engine.PanelTransparency,lenses);
+                int value=(int)panelSlider.Value;
+                if(value==(Engine.SoftTheme?Engine.PanelDepth:Engine.PanelTransparency))
+                {
+                    return;
+                }
+                if(Engine.SoftTheme)
+                {
+                    Engine.PanelDepth=value;
+                }
+                else
+                {
+                    Engine.PanelTransparency=value;
+                }
+                PanelTheme.Adjust(panel,Engine.SoftTheme,glass,value);
                 ScheduleSave();
             };
             barSlider.ValueChanged+=delegate
@@ -280,8 +299,9 @@ namespace ClearBar {
                 // 无边框窗口也需提供 WM_SETICON 大小图标，供任务栏及窗口切换器读取。
                 SendMessage(hwnd,0x80,IntPtr.Zero,icon.Handle);
                 SendMessage(hwnd,0x80,new IntPtr(1),icon.Handle);
-                int acrylic=3,rounded=2;
-                glass=DwmSetWindowAttribute(hwnd,38,ref acrylic,4)==0;
+                int rounded=2;
+                SetBackdrop(hwnd);
+                PanelTheme.Adjust(panel,Engine.SoftTheme,glass,Engine.SoftTheme?Engine.PanelDepth:Engine.PanelTransparency);
                 DwmSetWindowAttribute(hwnd,33,ref rounded,4);
                 Highlight();
             };
@@ -1352,6 +1372,17 @@ namespace ClearBar {
                     }
                 }));
             }
+            // 2026/12/29 10:12:35  Xy9peng  系统更改高对比度、透明效果或桌面合成后，刷新面板而不改用户开关。
+            if(!quitting && (msg==0x001A || msg==0x031A || msg==0x031E))
+            {
+                Dispatcher.BeginInvoke(DispatcherPriority.Background,new Action(delegate
+                {
+                    if(quitting || Controller!=hwnd){return;}
+                    var panel=(Grid)Content;
+                    SetBackdrop(hwnd);
+                    PanelTheme.Apply(panel,Engine.SoftTheme,glass);
+                }));
+            }
             // WM_DISPLAYCHANGE、WM_POWERBROADCAST 恢复事件和桌面重建后，等待任务栏窗口就绪。
             if(!quitting && (msg==0x7E || (msg==0x218 && (w.ToInt64()==18 || w.ToInt64()==7)) ||
                 (taskbarCreated!=0 && msg==taskbarCreated)))
@@ -1585,10 +1616,7 @@ namespace ClearBar {
             }
             island.Visibility=split?Visibility.Visible:Visibility.Collapsed;
             ShowAppliedStart();
-            panelValue.Text=Engine.PanelTransparency+"%";
             barValue.Text=Engine.BarTransparency+"%";
-            bool edge=Engine.ClearGlass && !SystemParameters.HighContrast;
-            ApplyLiquid(panel,edge);
             uint selected=normalStyle==2?Engine.DarkTint:Engine.Tint;
             ((Border)panel.FindName("TintChip")).Background=new SolidColorBrush(Rgb(selected));
             ((TextBlock)panel.FindName("TintHex")).Text="#"+selected.ToString("X6");
@@ -1604,7 +1632,8 @@ namespace ClearBar {
             bool split=normalStyle==Engine.Split;
             bool acknowledged=editing!=null && editing.native.AppliedStart==Engine.Editing.Start &&
                 NativeTransport.Included && Engine.NativePreferred && !SystemParameters.HighContrast;
-            StartEditor.Preview(Engine.Editing.Start,previewApps,island,split,acknowledged);
+            // 2026/12/29 10:03:07  Xy9peng  原生端只确认图标时保留系统布局的预览。
+            StartEditor.Preview(Engine.Editing.Start,previewApps,island,split,acknowledged,acknowledged && editing.native.StartMoved);
             Canvas.SetLeft(previewTray,split?239:Canvas.GetLeft(previewApps));
         }
 
@@ -1786,6 +1815,8 @@ namespace ClearBar {
                     // 在载入主界面前复用还原监护，覆盖 XAML、字体及首次渲染故障。
                     try{monitor.EnsureMonitor();}
                     catch(Exception error){TaskbarGuard.Log("early monitor",error);}
+                    // 2026/12/29 11:09:42  Xy9peng  WPF 窗口统一用轻量绘制，切换媒体不再另开一套界面设备。视频仍由系统播放器解码。
+                    RenderOptions.ProcessRenderMode=RenderMode.SoftwareOnly;
                     var application=new Application();
                     app=new App(show,initialStyle,atLogin,clock,monitor);
                     try { app.exitCommand=new ExitCommand(ExitCommand.Name); }
@@ -1809,6 +1840,14 @@ namespace ClearBar {
                     {
                         app.Show();
                     }
+                    // 2026/12/29 12:17:18  Xy9peng  无关闭通知时，记录 CLR 是否仍执行了托管退出。强制终止可能跳过此事件。
+                    AppDomain.CurrentDomain.ProcessExit+=delegate
+                    {
+                        if(!app.exitStarted)
+                        {
+                            TaskbarGuard.Log("managed exit without close request="+app.quitting+" sessionEnding="+app.ending);
+                        }
+                    };
                     started=true;
                     application.Run();
                     if(!app.quitting)

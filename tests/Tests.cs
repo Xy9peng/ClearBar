@@ -1,3 +1,5 @@
+// 2026/12/29 16:17:14  Xy9peng  检查图标颜色的配置兼容、双屏隔离及合成路径，模拟不同代的原生端点。
+// 2026/12/29 14:11:25  Xy9peng  核对 .17 版本、跨版升级与按实际正式记录回滚。
 // 2026/12/28 15:06:28  Xy9peng  覆盖单屏、独立设置下断屏及恢复扩展后的首页入口。
 // 2026/12/28 13:48:05  Xy9peng  验证主题迁移、拓扑布局和屏幕选择控件。
 // 2026/12/28 12:52:10  Xy9peng  覆盖新旧偏好往返、逐屏规则、媒体时钟和原生路径隔离。
@@ -905,6 +907,31 @@ partial class Tests
                 (data[solid]&255)==(letters==2?0:a),"secondary text full stroke and half coverage "+letters);
         }
 
+        // 按本机 150% 的实际宽度构造快捷设置组，使用相反的文字和图标颜色。
+        var tray=new BarImage.TrayBounds();
+        tray.Add("SystemTray.OmniButton",2937,3054,3072,72);
+        tray.Add("SystemTray.OmniButtonRight",2895,2937,3072,72);
+        tray.Add("SystemTray.AccentButton",2817,2859,3072,72);
+        tray.Resolve();
+        Assert(tray.IconRight==0 && tray.ClockLeft==2937,"tray: missing middle cannot tint a stranger");
+        tray.Add("SystemTray.OmniButtonCenter",2859,2895,3072,72);
+        tray.Resolve();
+        Assert(tray.IconLeft==2817 && tray.IconRight==2937 && tray.ClockLeft==2937 && tray.ClockRight==3054,
+            "tray: verified quick settings next to a separate clock");
+        foreach(int mode in new[]{1,2})
+        {
+            for(int i=0;i<data.Length;i++){data[i]=0x212121;}
+            int row=10*1920;
+            for(int i=1650;i<1860;i++){data[row+i]=0xffffff;}
+            data[row+1740]=0x909090;
+            data[row+1750]=0x00ff00;
+            Assert(BarImage.Separate(data,1920,48,histogram,null,1800,1900,3-mode,null,1700,1800,mode) &&
+                data[row+1699]==-1 && (data[row+1720]&0xffffff)==(mode==1?0xffffff:0) &&
+                (data[row+1810]&0xffffff)==(mode==1?0:0xffffff) && (data[row+1750]&0xffffff)==0x00ff00 &&
+                Math.Abs(((uint)data[row+1740]>>24)-127.5)<=1,
+                "composite: separate clock and icons, preserved antialiasing, charge and neighbor "+mode);
+        }
+
         // 副屏中段超过总宽度一半，裁掉的黑块不能成为基色，也不能抹掉边上的黑色图标。
         var gap=new Segments.Layout{Width=1920,Height=48,Start=400,End=1700};
         for(int i=0;i<data.Length;i++)
@@ -982,6 +1009,9 @@ partial class Tests
         var three=render();
         Assert(contrast(three,22)<50 && contrast(three,122)>200 && contrast(three,202)<50 &&
             contrast(three,302)>200 && contrast(three,362)<50,"three island acrylic masks refresh when already split");
+        StartEditor.Preview(new StartOptions(true,true,3,""),apps,islands,false,true,false);
+        Assert(System.Windows.Controls.Canvas.GetLeft(apps)==131 && apps.Children[0].Visibility==Visibility.Visible &&
+            islands.Children[0].Visibility==Visibility.Collapsed,"only approved icon appears on the unmoved row");
         StartEditor.Preview(StartOptions.Off,apps,islands,false,true);
         WindowSettings.ShowUntintedPreview(panel,false,false);
         Assert(layer.CacheMode==null && layer.Children.Count==0 && layer.Clip==null &&
@@ -1025,7 +1055,11 @@ partial class Tests
             var panel=(System.Windows.Controls.Grid)System.Windows.Markup.XamlReader.Parse(template);
             Locale.Typography(panel);
             GlassPreview.Bind(panel);
-            if(index==0)CheckOpticalPreview(panel);
+            if(index==0)
+            {
+                CheckOpticalPreview(panel);
+                CheckPageSurfaces(template);
+            }
             HelpTips.Bind(panel);
             CheckWindowControls(panel);
             ((FrameworkElement)panel.FindName("MediaOptions")).Visibility=Visibility.Visible;
@@ -1033,6 +1067,15 @@ partial class Tests
             panel.Arrange(new Rect(panel.DesiredSize));
             panel.UpdateLayout();
             CheckHelp(panel,template);
+            // 2026/12/28 17:30:48  Xy9peng  各语言下两个媒体滑块独立分行，保留数值与可点击行程。
+            var positionTrack=(System.Windows.Controls.Slider)panel.FindName("PositionSlider");
+            var sizeTrack=(System.Windows.Controls.Slider)panel.FindName("SizeSlider");
+            Assert(positionTrack.ActualWidth>150 && sizeTrack.ActualWidth==positionTrack.ActualWidth &&
+                positionTrack.TranslatePoint(new Point(0,positionTrack.ActualHeight),panel).Y<=sizeTrack.TranslatePoint(new Point(),panel).Y &&
+                positionTrack.Minimum==0 && sizeTrack.Minimum==5 && sizeTrack.Maximum==100 &&
+                sizeTrack.TranslatePoint(new Point(sizeTrack.ActualWidth,0),panel).X<=
+                ((FrameworkElement)panel.FindName("SizeValue")).TranslatePoint(new Point(),panel).X,
+                "separate media sliders "+Locale.Codes[index]);
             CheckStartEditor(panel);
             for(int i=0;i<Engine.Modes.Length;i++)
             {
@@ -1066,6 +1109,16 @@ partial class Tests
             panel.Measure(new Size(464,double.PositiveInfinity));
             panel.Arrange(new Rect(panel.DesiredSize));
             panel.UpdateLayout();
+            // 2026/12/28 17:30:48  Xy9peng  校验滚动条完整命中区，不仅检查可见细线。
+            var consoleViewport=(System.Windows.Controls.ScrollViewer)panel.FindName("ConsolePage");
+            var rail=(FrameworkElement)consoleViewport.Template.FindName("PART_VerticalScrollBar",consoleViewport);
+            var sheet=(FrameworkElement)panel.FindName("ConsoleCard");
+            var clip=(FrameworkElement)((FrameworkElement)consoleViewport.Parent).Parent;
+            Assert(rail.ActualWidth>=10 && sheet.TranslatePoint(new Point(sheet.ActualWidth,0),consoleViewport).X+2<=
+                rail.TranslatePoint(new Point(),consoleViewport).X &&
+                rail.TranslatePoint(new Point(rail.ActualWidth,0),clip).X<=clip.ActualWidth+.01,
+                "console scroll hit area clears card and stays within clip "+Locale.Codes[index]);
+            CheckThemeLayout(panel,Locale.Codes[index]);
             complete&=news.ActualHeight>0 && historyButton.ActualHeight>0 &&
                 combo.TranslatePoint(new Point(0,combo.ActualHeight),panel).Y<=news.TranslatePoint(new Point(),panel).Y &&
                 news.TranslatePoint(new Point(news.ActualWidth,0),panel).X<=historyButton.TranslatePoint(new Point(),panel).X;
@@ -1317,6 +1370,9 @@ partial class Tests
         left.AutoAcrylic=true;
         left.DarkTint=0x884455;
         left.LetterMode=1;
+        Assert(map.Shared.IconMode==0 && left.IconMode==0 && right.IconMode==0,"legacy profiles follow system icon colors");
+        left.IconMode=2;
+        right.IconMode=1;
         left.Targets[Engine.Picture]=Engine.Motion;
         left.SplitGlass=true;
         right.Normal=Engine.Motion;
@@ -1343,6 +1399,8 @@ partial class Tests
         map=Engine.Displays;
         right=map.Resolve(b);
         left=map.Resolve(a);
+        Assert(left.IconMode==2 && right.IconMode==1 && map.Shared.IconMode==0 && left.LetterMode==1,
+            "displays: system icon colors round-trip independently of clock and display order");
         Assert(decoded==1 && map.Independent && map.Selected==b && Engine.Source==DeliveryMode.PreferCloud &&
             Engine.Fullscreen==FullscreenAction.Pause && right.Normal==Engine.Motion && left.Normal==Engine.Picture &&
             right.Position==75 && right.Scale==38 && right.MotionGlass && left.PicturePosition==14 && left.PictureScale==53 &&
@@ -1368,6 +1426,20 @@ partial class Tests
             "displays: damaged record isolated to one monitor");
 
         Action noOp=delegate{};
+        // 2026/12/29 11:09:42  Xy9peng  未选文件时不分配媒体资源，图片、共享视频与独立视频不改变全局渲染方式。
+        using(var blank=new GapMaterial(null,new DisplayProfile{MotionGlass=false,PictureGlass=false}))
+        {
+            var empty=new Dictionary<IntPtr,Segments.Layout>();
+            var media=typeof(GapMaterial).GetField("motion",BindingFlags.Instance|BindingFlags.NonPublic);
+            Assert(blank.Update(empty,Engine.Motion) && media.GetValue(blank)==null &&
+                blank.Update(empty,Engine.Picture) && media.GetValue(blank)==null && !blank.Initialized,
+                "empty animation and image with clear base do not allocate a player, window or compositor");
+        }
+        var beforeMode=System.Windows.Media.RenderOptions.ProcessRenderMode;
+        System.Windows.Media.RenderOptions.ProcessRenderMode=System.Windows.Interop.RenderMode.SoftwareOnly;
+        var pictureOnly=Motion.Acquire((IntPtr)4,map.Shared,true,noOp);
+        Assert(System.Windows.Media.RenderOptions.ProcessRenderMode==System.Windows.Interop.RenderMode.SoftwareOnly,
+            "static images do not request a continuous playback device");
         var first=Motion.Acquire((IntPtr)1,map.Shared,false,noOp);
         var second=Motion.Acquire((IntPtr)2,map.Shared,false,noOp);
         var other=Motion.Acquire((IntPtr)3,right,false,noOp);
@@ -1377,7 +1449,13 @@ partial class Tests
         Assert(first.Parked && first.SuspendTarget((IntPtr)1,false) && !first.Parked,
             "displays: shared decoder parks only when all remaining screens pause");
         first.ReleaseTarget((IntPtr)1,noOp);
+        Assert(System.Windows.Media.RenderOptions.ProcessRenderMode==System.Windows.Interop.RenderMode.SoftwareOnly,
+            "independent media does not start a second interface rendering device");
         other.ReleaseTarget((IntPtr)3,noOp);
+        Assert(System.Windows.Media.RenderOptions.ProcessRenderMode==System.Windows.Interop.RenderMode.SoftwareOnly,
+            "leaving the last video preserves lightweight rendering when a photo remains");
+        pictureOnly.ReleaseTarget((IntPtr)4,noOp);
+        System.Windows.Media.RenderOptions.ProcessRenderMode=beforeMode;
         var apiA=new TestTransport{Displays=1};
         var apiB=new TestTransport{Displays=1};
         var one=new NativeTaskbar(apiA);
@@ -1687,10 +1765,23 @@ partial class Tests
     {
         internal uint Explorer=42;
         internal int Receivers=2,Displays=2,Connects,Failures;
-        internal bool RejectSecond,HoldRestore,RecognizeStart,Older;
+        // 2026/12/29 10:04:26  Xy9peng  单独模拟仅布局被拒，记录真实发包次数。
+        internal bool RejectSecond,HoldRestore,RecognizeStart,Older,RefuseLayout;
+        internal int StartRequests,StartFlags;
+        internal int Appearance,Queries;
+        /// <summary>只对测试任务栏 bar 的当前 receiver 返回合成状态并统计查询数，无系统访问。</summary>
+        internal override int AppearanceStatus(IntPtr bar,IntPtr receiver)
+        {
+            Queries++;
+            return Receiver(bar)==receiver?Appearance:-1;
+        }
+        /// <summary>返回测试任务栏 bar 的能力，测试不连接系统任务栏。</summary>
+        internal override bool? StartSupport(IntPtr bar){return !Older;}
         internal override bool SendStart(IntPtr bar,IntPtr receiver,IntPtr client,byte[] data,out bool applied)
         {
-            applied=!Older && RecognizeStart;
+            StartRequests++;
+            StartFlags=data[4];
+            applied=!Older && RecognizeStart && (!RefuseLayout || (data[4]&1)==0);
             return !Older && Send(bar,receiver,client,BitConverter.ToInt32(data,0));
         }
         internal bool Bridge=true;
@@ -2175,13 +2266,27 @@ partial class Tests
         Assert(Updates.Decode(System.Text.Encoding.UTF8.GetBytes(entry(local)),old).NewVersion &&
             Updates.FromLatestPage("https://github.com/Xy9peng/ClearBar/releases/tag/"+local,old).NewVersion,
             "an older installation can update directly to the latest without intermediate releases");
+        // 用同一条正式记录覆盖 API、网页回退和已验签的镜像输入，中间没有 .16 正式包。
+        const string stable="1.0.20261228.15",target="1.0.20261229.17";
+        var incoming=Updates.Decode(System.Text.Encoding.UTF8.GetBytes(entry(target)),stable);
+        var mirror=Updates.FromSigned(target,"",incoming.Assets[0],stable,false);
+        Assert(incoming.NewVersion && mirror.NewVersion &&
+            Upgrade.Select(incoming,stable).Name=="ClearBar-"+target+"-win-x64-Setup.exe" &&
+            Upgrade.Select(mirror,stable).Name==Upgrade.Select(incoming,stable).Name &&
+            Updates.FromLatestPage("https://github.com/Xy9peng/ClearBar/releases/tag/"+target,stable).NewVersion,
+            "stable .15 can select .17 directly from release, mirror or web fallback");
+        // 回滚只依据实际存在的发行记录，已装 .17 不重复提示。
+        var rollback=Updates.Previous(target,(url,limit)=>list(entry(target)+","+entry(stable)+","+entry(later)));
+        Assert(rollback.Tag==stable && Upgrade.SelectPrevious(rollback,target).Name=="ClearBar-"+stable+"-win-x64-Setup.exe" &&
+            !Updates.Decode(System.Text.Encoding.UTF8.GetBytes(entry(target)),target).NewVersion,
+            "no intervening .16 release required for .17 rollback to .15 or same-version checks");
     }
 
     /// <summary>用候选程序 path 的本地样本校验附件选择、完整性与版本约束。无网络访问，不执行或修改安装包。</summary>
     static void CheckUpgrade(string path)
     {
         CheckRollback();
-        const string next="1.0.20261228.16",before="1.0.20261227.13";
+        const string next="1.0.20261229.17",before="1.0.20261227.13";
         string name="ClearBar-"+next+"-win-x64-Setup.exe";
         string url="https://github.com/Xy9peng/ClearBar/releases/download/"+next+"/"+name;
         var file=new ReleaseFile{Name=name,State="uploaded",Url=url,Size=new FileInfo(path).Length};
@@ -2264,12 +2369,45 @@ partial class Tests
         Engine.KeepDays=30;
         Engine.DarkTint=0x113355;
         Engine.LetterMode=1;
-        Engine.PictureGlass=Engine.ClearGlass=true;
+        // 2026/12/29 14:17:08  Xy9peng  旧开关沿用原位，切换面板后媒体和任务栏仍独立往返。
+        Engine.PictureGlass=Engine.SoftTheme=true;
         var lines=Engine.Encode(2,true);
         Engine.Decode(lines);
-        Assert(!Engine.Logging && Engine.KeepDays==30 && Engine.ClearGlass && Engine.LetterMode==1 &&
+        Assert(!Engine.Logging && Engine.KeepDays==30 && Engine.SoftTheme && Engine.LetterMode==1 &&
             Engine.ColorValue(2)==0xff553311 && Engine.ColorValue(1)==0x664d3521,"custom dark independent of acrylic");
         Assert(Engine.Material(4)==0 && Engine.Material(5)==1 && Engine.ColorValue(5)==Engine.ColorValue(1),"independent media glass");
+        Assert(lines[24]=="1","existing enabled panel preference selects the soft theme");
+        // 2026/12/29 14:53:04  Xy9peng  拟态层次扩展不占用透明度，也不改变外观、来源和旧字段。
+        Assert(Engine.PanelDepth==50,"existing settings use the original soft depth");
+        Engine.PanelTransparency=73;
+        Engine.Source=DeliveryMode.GitHub;
+        foreach(int depth in new[]{0,100,50,27})
+        {
+            Engine.PanelDepth=depth;
+            var profile=Engine.Encode(2,true);
+            Engine.Decode(profile);
+            Assert(Engine.PanelDepth==depth && Engine.PanelTransparency==73 && Engine.SoftTheme &&
+                profile[0]=="73" && profile[24]=="1" && Engine.PictureGlass && Engine.Source==DeliveryMode.GitHub &&
+                profile[profile.Length-1]=="delivery-v1|github","independent panel settings and source "+depth);
+        }
+        foreach(string invalid in new[]{"-1","101","NaN",""})
+        {
+            var broken=new System.Collections.Generic.List<string>(lines);
+            broken.Add("panel-depth-v1|"+invalid);
+            Engine.Decode(broken.ToArray());
+            Assert(Engine.PanelDepth==50 && Engine.SoftTheme,"ignore invalid panel depth "+invalid);
+        }
+        lines[24]="0";
+        Engine.Decode(lines);
+        Assert(!Engine.SoftTheme && Engine.Encode(2,true)[24]=="0" && Engine.PictureGlass && Engine.LetterMode==1,
+            "simple panel theme leaves taskbar and media preferences intact");
+        lines[24]="invalid";
+        Engine.Decode(lines);
+        Assert(!Engine.SoftTheme,"unknown panel theme defaults to simple");
+        Engine.Decode(new string[0]);
+        Assert(!Engine.SoftTheme,"new install uses the simple panel theme");
+        lines[24]="1";
+        Engine.Decode(lines);
         var text=Diagnostics.Snapshot(2,1,0);
         Assert(!text.Contains("UTC /") && text.Contains("XAML=1") && text.Length<=Diagnostics.MaxReport,
             "disabled history only supplies previewed snapshot");
@@ -2289,6 +2427,11 @@ partial class Tests
             Assert(Diagnostics.Recent(path,1,now).Length==2,"paused and stopped paths recorded without accepting unknown states");
             File.WriteAllLines(path,new[]{valid.Replace(" 1 2 "," 6 9 "),valid.Replace(" 1 2 "," 3 9 "),valid.Replace(" 1 2 "," 7 9 ")});
             Assert(Diagnostics.Recent(path,1,now).Length==2,"only liquid and split report refraction fallback");
+            // 2026/12/29 12:17:18  Xy9peng  零码失联可供本地预览，关闭通知、会话状态等本地细节不进入反馈。
+            const string lost="20261224110100 ! exit 0x00000000";
+            File.WriteAllLines(path,new[]{lost,lost+" closing=False",lost+" sessionEnding=False"});
+            recent=Diagnostics.Recent(path,7,now);
+            Assert(recent.Length==1 && recent[0]==lost,"zero exit without close retains only the fixed diagnostic");
             const string failure="20261224110100 ! login 0x80004005";
             File.WriteAllLines(path,new[]{failure,"20261224110100 ! private 0x80004005",failure+" file.txt",valid+" user"});
             recent=Diagnostics.Recent(path,7,now);
@@ -2995,6 +3138,9 @@ partial class Tests
         Assert(TaskbarGuard.ShouldRestart(unchecked((int)0xE0434352),false,shortRun,false),"CLR crash restarts");
         Assert(TaskbarGuard.ShouldRestart(unchecked((int)0xC0000005),false,shortRun,false),"native crash restarts");
         Assert(!TaskbarGuard.ShouldRestart(0,false,shortRun,false),"normal exit stays stopped");
+        // 2026/12/29 12:17:18  Xy9peng  未收到关闭通知不能单凭退出码 0 判崩溃，也不能覆盖主动退出。
+        Assert(!TaskbarGuard.Reportable(0,false,false,TimeSpan.FromSeconds(195),false),"zero exit without close never opens a crash report");
+        Assert(!TaskbarGuard.Reportable(TaskbarGuard.CrashExit,true,false,shortRun,false),"explicit close blocks crash prompts");
         Assert(!TaskbarGuard.ShouldRestart(1,false,shortRun,false),"unknown termination stays stopped");
         Assert(!TaskbarGuard.ShouldRestart(TaskbarGuard.CrashExit,false,shortRun,true),"shutdown stays stopped");
         Assert(!TaskbarGuard.ShouldRestart(TaskbarGuard.CrashExit,true,TimeSpan.FromSeconds(299),false),"crash loop blocked");
@@ -3080,8 +3226,8 @@ partial class Tests
 #endif
         CheckUpgrade(path);
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.0.16.0","candidate version");
-        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261228.16","release product version");
+        Assert(app.GetName().Version.ToString()=="1.0.17.0","candidate version");
+        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261229.17","release product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||

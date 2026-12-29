@@ -88,9 +88,12 @@ namespace ClearBar
                     Foreground=latest?Brushes.Teal:new SolidColorBrush(Color.FromRgb(50,76,101)),FontWeight=FontWeights.SemiBold});
             item.Children.Add(new TextBlock{Text=entry.Text,TextWrapping=TextWrapping.Wrap,FontSize=15,
                 LineHeight=23,Margin=new Thickness(0,5,0,0)});
-            list.Children.Add(new Border{Background=Brushes.White,CornerRadius=new CornerRadius(14),
-                BorderThickness=new Thickness(latest?1:0),BorderBrush=new SolidColorBrush(Color.FromRgb(149,218,212)),
-                Padding=new Thickness(14),Margin=new Thickness(0,0,4,10),Child=item});
+            // 2026/12/29 15:23:23  Xy9peng  已经展开的历史公告也跟随主题更新，保留当前公告的强调边线。
+            var card=new Border{CornerRadius=new CornerRadius(14),BorderThickness=new Thickness(latest?1:0),
+                Padding=new Thickness(14),Margin=new Thickness(0,0,4,10),Child=item};
+            card.SetResourceReference(Border.BackgroundProperty,"PanelPaper");
+            card.SetResourceReference(Border.BorderBrushProperty,"NoticeRim");
+            list.Children.Add(card);
         }
     }
 }

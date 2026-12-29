@@ -1,3 +1,4 @@
+// 2026/12/29 16:10:09  Xy9peng  单独保存并即时应用系统图标选色，不覆盖文字偏好。
 // 2026/12/28 13:50:42  Xy9peng  复用背板与卡片折射结果，切页和按压动画跟随面板所在屏幕的刷新率。
 // 2026/12/28 12:52:10  Xy9peng  切换编辑屏幕时只回填颜色与媒体基底。
 // 2026/12/25 12:04:31  Xy9peng  玻璃切换只改变材质与反光，不改变卡片和控件几何尺寸。
@@ -219,122 +220,25 @@ namespace ClearBar
             };
         }
 
-        // 2026/12/24 14:59:15  Xy9peng  以应用内部的渐变曲面作为玻璃背板，卡片按圆角法线折射。
-        Grid liquidScene;
-        Border[] lenses;
-        bool liquidPending,liquidDirty;
-        int[] scenePixels;
-        int sceneWidth,sceneHeight;
-        Int32Rect[] lensBounds;
-        readonly RadialGradientBrush glint=new RadialGradientBrush(Colors.White,Color.FromArgb(45,255,255,255))
+        // 2026/12/29 14:17:08  Xy9peng  两个面板主题共用系统底色，无需单独取景、定位或等待窗口移动。
+        // 2026/12/29 14:53:04  Xy9peng  拟态使用实色底板，切换时也关闭系统的桌面亚克力。
+        /// <summary>根据当前主题和系统透明选项设置 hwnd 的系统底板，更新本窗口可用的透明能力。</summary>
+        void SetBackdrop(IntPtr hwnd)
         {
-            Center=new Point(.18,.04),GradientOrigin=new Point(.18,.04),RadiusX=.86,RadiusY=.55
-        };
-
-        /// <summary>在 panel 内切换玻璃状态 enabled。关闭时释放折射图，并恢复 XAML 原始材质。</summary>
-        void ApplyLiquid(Grid panel,bool enabled)
-        {
-            if(liquidScene==null){return;}
-            if(enabled==(liquidScene.Visibility==Visibility.Visible))
+            int type=SystemParameters.HighContrast || Engine.SoftTheme?1:3;
+            glass=false;
+            if(hwnd==IntPtr.Zero || DwmSetWindowAttribute(hwnd,38,ref type,4)!=0 || type==1)
             {
-                PanelGlass.Transparency(panel,glass,Engine.PanelTransparency,lenses);
                 return;
             }
-            if(!enabled)
+            try
             {
-                scenePixels=null;
-                Array.Clear(lensBounds,0,lensBounds.Length);
+                glass=!object.Equals(Microsoft.Win32.Registry.GetValue(
+                    @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","EnableTransparency",1),0);
             }
-            liquidScene.Visibility=enabled?Visibility.Visible:Visibility.Collapsed;
-            PanelGlass.Palette(panel,enabled);
-            PanelGlass.Transparency(panel,glass,Engine.PanelTransparency,lenses);
-            UpdateHeader(panel);
-            foreach(Border plate in lenses)
-            {
-                if(enabled)
-                {
-                    plate.BorderBrush=glint;
-                    if(PanelGlass.Dark(plate))plate.Background=(Brush)((ResourceDictionary)panel.Resources["NightPalette"])["PanelSheet"];
-                }
-                else
-                {
-                    var old=(object[])plate.Tag;
-                    plate.Background=(Brush)old[0];
-                    plate.BorderBrush=(Brush)old[1];
-                    plate.BorderThickness=(Thickness)old[2];
-                    plate.CornerRadius=(CornerRadius)old[3];
-                }
-            }
-            QueueRefraction();
-        }
-
-        /// <summary>仅在界面可见且布局改变时合并重绘请求。隐藏到托盘后停止，不读取桌面。</summary>
-        void QueueRefraction()
-        {
-            if(!liquidScene.IsVisible){return;}
-            if(liquidPending){liquidDirty=true;return;}
-            liquidPending=true;
-            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded,new Action(async delegate
-            {
-                liquidDirty=false;
-                try
-                {
-                    if(!liquidScene.IsVisible){return;}
-                    int w=(int)Math.Ceiling(liquidScene.ActualWidth),h=(int)Math.Ceiling(liquidScene.ActualHeight);
-                    if(w<1 || h<1 || w>520 || h>900){return;}
-                    // 只缓存一张静态色带，不包含文字、桌面或用户媒体。切换页面不重复模糊整张背板。
-                    if(scenePixels==null || sceneWidth!=w || sceneHeight!=h)
-                    {
-                        scenePixels=PanelGlass.Texture(liquidScene,w,h);
-                        sceneWidth=w;
-                        sceneHeight=h;
-                        Array.Clear(lensBounds,0,lensBounds.Length);
-                    }
-                    // 每个卡片只持有当前画刷。位置或尺寸变化时只重算这一张，不按模式累计缓存。
-                    var changes=new Int32Rect[lenses.Length];
-                    var radii=new double[lenses.Length];
-                    var dark=new bool[lenses.Length];
-                    bool changed=false;
-                    for(int i=0;i<lenses.Length;i++)
-                    {
-                        var plate=lenses[i];
-                        if(!plate.IsVisible){continue;}
-                        Point offset=PanelGlass.RestingOffset(plate,liquidScene);
-                        radii[i]=plate.CornerRadius.TopLeft;
-                        dark[i]=PanelGlass.Dark(plate);
-                        var bounds=new Int32Rect((int)Math.Round(offset.X),(int)Math.Round(offset.Y),(int)Math.Round(plate.ActualWidth),(int)Math.Round(plate.ActualHeight));
-                        if(bounds==lensBounds[i]){continue;}
-                        changes[i]=bounds;
-                        changed=true;
-                    }
-                    if(!changed){return;}
-                    // 仅传递像素与几何快照。工作线程冻结结果后由界面线程接收，最多同时计算一批。
-                    var texture=scenePixels;
-                    var brushes=new Brush[changes.Length];
-                    await System.Threading.Tasks.Task.Run(delegate
-                    {
-                        for(int i=0;i<changes.Length;i++)
-                        {
-                            var rect=changes[i];
-                            if(!rect.IsEmpty){brushes[i]=PanelGlass.Refract(texture,w,h,rect,radii[i],dark[i]);}
-                        }
-                    });
-                    if(liquidDirty || texture!=scenePixels || !liquidScene.IsVisible){return;}
-                    for(int i=0;i<changes.Length;i++)
-                    {
-                        if(brushes[i]==null){continue;}
-                        lenses[i].Background=brushes[i];
-                        lensBounds[i]=changes[i];
-                    }
-                    PanelGlass.Transparency((Grid)Content,glass,Engine.PanelTransparency,lenses);
-                }
-                catch(Exception error){TaskbarGuard.Log("panel glass",error);}
-                finally
-                {
-                    liquidPending=false;
-                    if(liquidDirty && !Dispatcher.HasShutdownStarted){QueueRefraction();}
-                }
-            }));
+            catch(System.Security.SecurityException){}
+            catch(UnauthorizedAccessException){}
+            catch(System.IO.IOException){}
         }
 
         /// <summary>配置 panel 上的文字及材质偏好和局部按压反馈，仅在用户操作时写入设置。</summary>
@@ -359,36 +263,25 @@ namespace ClearBar
                 DelaySave();
                 Try(Check);
             };
-            var clear=(CheckBox)panel.FindName("GlassMode");
-            clear.IsChecked=Engine.ClearGlass;
-            liquidScene=(Grid)panel.FindName("LiquidScene");
-            string[] names={"DisplayRow","ModeCard","StyleCard","HomeNews","ConsoleCard","StartPanel","AboutPage","FeedbackPage","LogPage","NewsPage","NoticesPage"};
-            lenses=new Border[names.Length];
-            lensBounds=new Int32Rect[names.Length];
-            for(int i=0;i<names.Length;i++)
+            var icons=(ComboBox)panel.FindName("SystemIcons");
+            icons.SelectedIndex=Engine.IconMode;
+            icons.SelectionChanged+=delegate
             {
-                var plate=(Border)panel.FindName(names[i]);
-                lenses[i]=plate;
-                plate.Tag=new object[]{plate.Background,plate.BorderBrush,plate.BorderThickness,plate.CornerRadius};
-                plate.SizeChanged+=delegate{QueueRefraction();};
-                plate.IsVisibleChanged+=delegate{QueueRefraction();};
-                plate.MouseMove+=delegate(object sender,MouseEventArgs args)
-                {
-                    if(!liquidScene.IsVisible || !SystemParameters.ClientAreaAnimation){return;}
-                    Point p=args.GetPosition(plate);
-                    Point focus=new Point(p.X/plate.ActualWidth,p.Y/plate.ActualHeight);
-                    if((glint.Center-focus).LengthSquared>.0009){glint.GradientOrigin=glint.Center=focus;}
-                };
-            }
-            foreach(string name in new[]{"HomeScroll","ConsolePage"})
-                ((ScrollViewer)panel.FindName(name)).ScrollChanged+=delegate{QueueRefraction();};
-            liquidScene.SizeChanged+=delegate{QueueRefraction();};
-            liquidScene.IsVisibleChanged+=delegate{QueueRefraction();};
-            ApplyLiquid(panel,Engine.ClearGlass && !SystemParameters.HighContrast);
-            clear.Click+=delegate
+                if(syncDisplay || icons.SelectedIndex<0){return;}
+                Engine.IconMode=icons.SelectedIndex;
+                DelaySave();
+                Try(Check);
+            };
+            var theme=(ComboBox)panel.FindName("ThemeChoice");
+            theme.SelectedIndex=Engine.SoftTheme?1:0;
+            PanelTheme.Apply(panel,Engine.SoftTheme,glass);
+            theme.SelectionChanged+=delegate
             {
-                Engine.ClearGlass=clear.IsChecked==true;
-                ApplyLiquid(panel,Engine.ClearGlass && !SystemParameters.HighContrast);
+                // 语言刷新期间可能暂时没有选中项，不能把它当成用户切回简洁。
+                if(theme.SelectedIndex<0 || Engine.SoftTheme==(theme.SelectedIndex==1)){return;}
+                Engine.SoftTheme=theme.SelectedIndex==1;
+                SetBackdrop(Controller);
+                PanelTheme.Apply(panel,Engine.SoftTheme,glass);
                 DelaySave();
             };
         }
@@ -399,7 +292,7 @@ namespace ClearBar
             IntPtr monitor=DisplayTarget.MonitorFromWindow(Controller,2);
             foreach(var screen in screens)
             {
-                if(screen.target.Monitor==monitor){return PanelGlass.TransitionRate(screen.target.Refresh);}
+                if(screen.target.Monitor==monitor){return PanelTheme.TransitionRate(screen.target.Refresh);}
             }
             return 60;
         }
@@ -408,7 +301,7 @@ namespace ClearBar
         void EnterPage(FrameworkElement element,double x,double y=0)
         {
             if(!SystemParameters.ClientAreaAnimation || SystemParameters.HighContrast){return;}
-            PanelGlass.Slide(element,x,y,AnimationRate());
+            PanelTheme.Slide(element,x,y,AnimationRate());
         }
     }
 }

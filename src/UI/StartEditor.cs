@@ -1,3 +1,4 @@
+// 2026/12/29 10:03:07  Xy9peng  图标和布局选择只启用草稿，明确区分当场应用与旧组件等待登录。
 // 2026/12/28 19:41:00  Xy9peng  先预览开始按钮，保存时核验当前显示器，取消不改变正在运行的外观。
 using System;
 using System.Windows;
@@ -39,7 +40,11 @@ namespace ClearBar
             browse=(Button)panel.FindName("StartBrowse");
             open.Click+=delegate{Open();};
             enabled.Click+=delegate{Draw();};
-            left.Click+=delegate{Draw();};
+            left.Click+=delegate
+            {
+                enabled.IsChecked=left.IsChecked==true || icon.Style!=0;
+                Draw();
+            };
             ((Button)panel.FindName("StartDismiss")).Click+=delegate{Close();};
             accept.Click+=delegate
             {
@@ -69,6 +74,7 @@ namespace ClearBar
             var next=new StartOptions(true,false,4,path);
             if(next.Preview()==null){issue.Text=Locale.Text("FileError");return;}
             icon=next;
+            enabled.IsChecked=true;
             Draw();
         }
 
@@ -89,7 +95,12 @@ namespace ClearBar
                     Margin=new Thickness(1),Height=68,Padding=new Thickness(0),
                     Tag=new Image{Source=choice.Preview(),Height=30,Width=30,Margin=new Thickness(0,0,0,4)}};
                 HelpTips.Set(item,names[i]);
-                item.Click+=delegate{icon=choice;Draw();};
+                item.Click+=delegate
+                {
+                    icon=choice;
+                    enabled.IsChecked=choice.Style!=0 || left.IsChecked==true;
+                    Draw();
+                };
                 presets[i]=item;
                 list.Children.Add(item);
             }
@@ -115,14 +126,15 @@ namespace ClearBar
             label.Text=icon.Style==4?System.IO.Path.GetFileName(icon.FileName):Locale.Text("Browse")+"  ·  PNG / ICO";
             AutomationProperties.SetName(browse,Locale.Text("Browse")+" PNG / ICO");
             bool invalid=icon.Style==4 && icon.Preview()==null;
-            bool unavailable=older || !Engine.NativePreferred || SystemParameters.HighContrast;
+            bool unavailable=!Engine.NativePreferred || SystemParameters.HighContrast;
             bool on=enabled.IsChecked==true;
-            accept.Content=Locale.Text(on?"StartApply":"StartSave");
-            issue.Text=invalid?Locale.Text("FileError"):older?Locale.Text("StartLegacy"):!on?Locale.Text("StartPreview"):
-                unavailable?Locale.Text("StartFallback"):"";
-            accept.IsEnabled=!on || (!invalid && !unavailable && (moved || icon.Style!=0));
+            bool empty=!moved && icon.Style==0;
+            // 旧的任务栏组件会一直驻留到用户下次登录。允许明确保存，不能把保存等同于已应用。
+            accept.Content=Locale.Text(on && !older && !unavailable?"StartApply":"StartSave");
+            issue.Text=Locale.Text(!on?"StartPreview":invalid?"FileError":unavailable?"StartFallback":
+                empty?"StartChoose":older?"StartLegacy":"StartApplyHint");
+            accept.IsEnabled=!on || (!invalid && !unavailable && !empty);
             accept.Opacity=accept.IsEnabled?1:.52;
-            if(on && !moved && icon.Style==0 && !unavailable)issue.Text=Locale.Text("StartChoose");
         }
 
         internal void Close()
@@ -138,11 +150,11 @@ namespace ClearBar
             if(open.IsVisible)open.Focus();
         }
 
-        internal static void Preview(StartOptions options,Canvas apps,Canvas island,bool split,bool available)
+        internal static void Preview(StartOptions options,Canvas apps,Canvas island,bool split,bool available,bool layout=true)
         {
             var image=(Image)apps.Children[0];
             image.Source=available && options.Enabled && options.Style!=0?options.Preview():null;
-            bool moved=available && options.Enabled && options.Left && (options.Style==0 || image.Source!=null);
+            bool moved=available && layout && options.Enabled && options.Left && (options.Style==0 || image.Source!=null);
             image.Visibility=image.Source==null?Visibility.Collapsed:Visibility.Visible;
             apps.Children[1].Visibility=image.Source==null?Visibility.Visible:Visibility.Collapsed;
             double origin=moved?(split?147:112):(split?22:131);

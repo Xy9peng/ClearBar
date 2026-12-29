@@ -203,9 +203,10 @@ namespace ClearBar
                 text.Children.Add(new TextBlock{Text=label,FontSize=16,FontWeight=FontWeights.SemiBold,TextTrimming=TextTrimming.CharacterEllipsis});
                 text.Children.Add(new TextBlock{Text=Folder(path),FontSize=13,Foreground=new SolidColorBrush(Color.FromRgb(53,83,106)),
                     Margin=new Thickness(0,2,0,0),TextTrimming=TextTrimming.CharacterEllipsis});
-                var open=new Button{Content=content,Padding=new Thickness(8),Background=selected?
-                    new SolidColorBrush(Color.FromRgb(213,235,255)):Brushes.White,
-                    Foreground=new SolidColorBrush(selected?Color.FromRgb(7,94,171):Color.FromRgb(17,41,65))};
+                // 2026/12/29 15:23:23  Xy9peng  媒体列表沿用当前主题的内容底色和选中状态。
+                var open=new Button{Content=content,Padding=new Thickness(8)};
+                open.SetResourceReference(Control.BackgroundProperty,selected?"MenuSelected":"PanelPaper");
+                open.SetResourceReference(Control.ForegroundProperty,selected?"PanelActive":"PanelInk");
                 AutomationProperties.SetName(open,label);
                 HelpTips.Show(open,Locale.Text("UseMedia")+"\n"+path);
                 open.Click+=async delegate{await Select(path);};

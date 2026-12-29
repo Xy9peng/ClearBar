@@ -1,3 +1,7 @@
+// 2026/12/29 16:51:10  Xy9peng  覆盖同一节点从隐藏区重新进入按钮行，子项数量不变时也要重新居中。
+// 2026/12/29 16:42:31  Xy9peng  覆盖真实按钮的边距恢复、占位时钟和次屏图标状态。
+// 2026/12/29 16:36:45  Xy9peng  回放逻辑内容切换和只显示时钟的副屏折叠模板。
+// 2026/12/29 16:14:13  Xy9peng  复现同类扩展中的搜索和托盘，并验证系统图标的选色隔离与撤销。
 // 2026/12/24 14:09:53  Xy9peng  验证时钟文字颜色、未命名控件与系统主题的恢复。
 // Tests use only local XAML islands. No Explorer connection or installed instance needed.
 #include "../../src/Native/StartButton.h"
@@ -215,6 +219,109 @@ static void checkStart(clearbar::Source const& a) {
     verify(change.update(a,packet) && pos(start)==0 && pos(app)==246 && pos(two)==346,
         "left-aligned Start stays in place while unequal app widths center");
     verify(change.restore() && pos(app)==48 && pos(two)==148,"original left alignment restored");
+    // 2026/12/29 10:10:43  Xy9peng  系统托盘占用框架右侧时，应用仍按整个任务栏的中心定位。
+    frame.HorizontalAlignment(xaml::HorizontalAlignment::Left);
+    frame.Width(536);
+    arrange();
+    verify(change.update(a,packet) && pos(start)==0 && pos(app)==246 && pos(two)==346,
+        "system tray outside the frame does not move the screen center");
+    verify(change.restore() && pos(app)==48 && pos(two)==148,"narrow frame restores");
+    xaml::Controls::Grid recycled;
+    recycled.Name(L"FixtureApp");
+    recycled.Width(48);
+    recycled.Height(48);
+    xaml::Controls::Canvas::SetLeft(recycled,-10000);
+    row.Children().Append(recycled);
+    arrange();
+    verify(change.update(a,packet) && pos(app)==246 && pos(recycled)==-10000,
+        "virtualized offscreen item is not part of the group");
+    verify(change.restore() && pos(app)==48 && pos(recycled)==-10000,"virtualized layout restores");
+    // 重放本机的结构：开始后方是独立的搜索内容，右边另有系统或第三方扩展。
+    xaml::Controls::Grid search, shell;
+    app.Name(L"FixtureExtension");
+    search.Name(L"FixtureSearch");
+    shell.Children().Append(search);
+    app.Children().Append(shell);
+    arrange();
+    verify(change.update(a,packet) && pos(start)==0 && pos(app)==246 && pos(search)==246 && pos(two)==346,
+        "wrapped search and app move together while Start stays left");
+    verify(change.update(a,packet) && pos(app)==246,"wrapped search remains stable through heartbeat");
+    search.Name(L"FixtureTray");
+    verify(!change.update(a,packet) && pos(app)==48 && pos(two)==148,
+        "recycled search extension with unknown content releases the entire row");
+    search.Name(L"FixtureSearch");
+    xaml::Controls::Grid another;
+    shell.Children().Append(another);
+    arrange();
+    verify(!change.update(a,packet) && pos(app)==48,"ambiguous extension stays put");
+    shell.Children().RemoveAtEnd();
+    arrange();
+    packet.flags=3;
+    std::memset(packet.pixels,255,sizeof packet.pixels);
+    verify(change.update(a,packet) && pos(app)==246 && glyph.Opacity()==0 && change.restore() &&
+        pos(start)==0 && pos(app)==48 && glyph.Opacity()==1,"wrapper with alternate Start icon restores both");
+    // 搜索可直接作为扩展的逻辑内容，不能依赖其派生模板的子节点数量。
+    uint32_t index{};
+    verify(row.Children().IndexOf(app,index),"find search in native row");
+    row.Children().RemoveAt(index);
+    xaml::Controls::ContentControl slot;
+    xaml::Controls::Grid entry, tray;
+    slot.Name(L"FixtureExtension");
+    entry.Name(L"FixtureSearch");
+    entry.Background(media::SolidColorBrush(Color{255,35,47,55}));
+    slot.Width(100);
+    slot.Height(48);
+    slot.HorizontalContentAlignment(xaml::HorizontalAlignment::Stretch);
+    slot.VerticalContentAlignment(xaml::VerticalAlignment::Stretch);
+    slot.Content(entry);
+    xaml::Controls::Canvas::SetLeft(slot,48);
+    row.Children().Append(slot);
+    packet.flags=1;
+    arrange();
+    verify(change.update(a,packet) && pos(slot)==246 && pos(two)==346,"logical search centers with app buttons");
+    slot.Content(tray);
+    arrange();
+    verify(!change.update(a,packet) && pos(slot)==48 && pos(two)==148,"unknown logical content restores the row");
+    slot.Content(entry);
+    xaml::Controls::Canvas::SetLeft(recycled,0);
+    xaml::Controls::Canvas::SetTop(recycled,-10000);
+    arrange();
+    verify(change.update(a,packet) && pos(slot)==246 && pos(recycled)==0 && change.restore(),
+        "vertically recycled item stays outside centered group");
+    // 复用同一个 XAML 子项时，视觉树的子项总数不变，实际可见的按钮增减一枚。
+    recycled.Background(media::SolidColorBrush(Color{255,30,55,72}));
+    xaml::Controls::Canvas::SetTop(recycled,0);
+    xaml::Controls::Canvas::SetLeft(recycled,196);
+    recycled.Visibility(xaml::Visibility::Collapsed);
+    arrange();
+    verify(change.update(a,packet) && pos(slot)==246,"collapsed app does not consume width");
+    recycled.Visibility(xaml::Visibility::Visible);
+    arrange();
+    verify(change.update(a,packet) && pos(slot)==222 && pos(two)==322 && pos(recycled)==370,
+        "previously collapsed button joins group without changing child count");
+    xaml::Controls::Canvas::SetLeft(recycled,-10000);
+    arrange();
+    verify(change.update(a,packet) && pos(slot)==246 && pos(two)==346,"removed item returns group to center");
+    xaml::Controls::Canvas::SetLeft(recycled,196);
+    arrange();
+    verify(change.update(a,packet) && pos(slot)==222 && pos(recycled)==370,
+        "reused offscreen button joins group on heartbeat");
+    recycled.Visibility(xaml::Visibility::Collapsed);
+    arrange();
+    verify(change.update(a,packet) && pos(slot)==246 && change.restore() && pos(two)==148 && pos(slot)==48,
+        "disappearing task restores width and original positions");
+    // 复用系统已有的布局属性时，须保留原先的有符号边距和变换引用。
+    two.Margin({2,0,-2,0});
+    auto shellTransform=media::TranslateTransform();
+    two.RenderTransform(shellTransform);
+    arrange();
+    auto from=pos(two);
+    auto previous=two.Margin();
+    verify(change.update(a,packet) && two.RenderTransform()==shellTransform &&
+        two.Margin().Left+two.Margin().Right==previous.Left+previous.Right && pos(two)>from,
+        "layout does not take ownership of a system transform or add any width");
+    verify(change.restore() && pos(two)==from && two.Margin()==previous && two.RenderTransform()==shellTransform,
+        "signed margin and original transform restored exactly");
     a.Content(nullptr);
 }
 int main(int argc, char** argv) {
@@ -258,9 +365,39 @@ int main(int argc, char** argv) {
             untouched.Foreground(original);
             frame.Children().Append(clockLabel);
             frame.Children().Append(untouched);
+            xaml::Controls::Grid quick, network, sound, battery, foreign, unrelated;
+            xaml::Controls::TextBlock wifi, volume, power, charge, notify, external;
+            quick.Name(L"FixtureQuick");
+            network.Name(L"FixtureGlyph");
+            sound.Name(L"FixtureGlyph");
+            battery.Name(L"FixtureBattery");
+            foreign.Name(L"FixtureGlyph");
+            auto mono = media::SolidColorBrush(Color{255,37,39,40});
+            auto green = media::SolidColorBrush(Color{255,20,210,70});
+            for (auto label : {wifi,volume,power,notify,external})
+            {
+                label.Foreground(mono);
+                label.Name(L"InnerTextBlock");
+            }
+            charge.Foreground(green);
+            network.Children().Append(wifi);
+            sound.Children().Append(volume);
+            battery.Children().Append(power);
+            battery.Children().Append(charge);
+            foreign.Children().Append(notify);
+            unrelated.Children().Append(external);
+            quick.Children().Append(network);
+            quick.Children().Append(sound);
+            quick.Children().Append(battery);
+            quick.Children().Append(unrelated);
+            root.Children().Append(foreign);
+            root.Children().Append(quick);
             root.Children().Append(frame);
             second.Children().Append(other);
             a.Content(root);
+            root.Measure({640,48});
+            root.Arrange({0,0,640,48});
+            root.UpdateLayout();
             b.Content(second);
             Brushes primary, secondary;
             verify(!primary.apply(a, 1, 0), "no taskbar frame");
@@ -283,6 +420,52 @@ int main(int argc, char** argv) {
             verify(searchLabel.Foreground() == original && batteryLabel.Foreground() == original,
                 "search and battery labels restored");
             verify(clockLabel.Foreground() == theme, "clock follows current system binding");
+            primary.foreground(a, 2, 1);
+            verify(primary.iconStatus()==3 && wifi.Foreground().as<media::SolidColorBrush>().Color()==Color{255,255,255,255}
+                && volume.Foreground()==wifi.Foreground() && power.Foreground()==wifi.Foreground() &&
+                clockLabel.Foreground().as<media::SolidColorBrush>().Color()==Color{255,0,0,0},
+                "white network volume battery, independent black clock");
+            verify(charge.Foreground()==green && notify.Foreground()==mono && external.Foreground()==mono &&
+                icon.Fill()==original && wifi.IsHitTestVisible(),"charging and unknown icons retain state and input");
+            auto kept=volume.Foreground();
+            primary.foreground(a,0,1);
+            verify(clockLabel.Foreground()==theme && kept==volume.Foreground(),"clock alone restores without repainting symbols");
+            power.Foreground(green);
+            primary.foreground(a,0,1);
+            verify(power.Foreground()==green && volume.Foreground()!=mono,"battery entering color status released on heartbeat");
+            power.Foreground(mono);
+            primary.foreground(a,1,2);
+            verify(power.Foreground().as<media::SolidColorBrush>().Color()==Color{255,0,0,0} &&
+                wifi.Foreground()==power.Foreground() && volume.Foreground()==power.Foreground() &&
+                clockLabel.Foreground().as<media::SolidColorBrush>().Color()==Color{255,255,255,255},
+                "black network volume battery, independent white clock");
+            primary.foreground(a,1,0);
+            verify(primary.iconStatus()==0 && volume.Foreground()==mono && power.Foreground()==mono &&
+                clockLabel.Foreground()!=theme && primary.applied(),"icons alone restore without resetting labels or glass");
+            primary.foreground(a,0,0);
+            secondary.foreground(b,0,1);
+            verify(secondary.iconStatus()==0 && other.Fill()==original,"secondary display without Quick Settings stays unchanged");
+            xaml::Controls::Grid collapsed;
+            collapsed.Name(L"FixtureQuick");
+            collapsed.Visibility(xaml::Visibility::Collapsed);
+            second.Children().Append(collapsed);
+            secondary.foreground(b,0,2);
+            verify(secondary.iconStatus()==0,"collapsed Quick Settings does not cause an icon warning");
+            collapsed.Visibility(xaml::Visibility::Visible);
+            collapsed.Width(0);
+            secondary.foreground(b,0,1);
+            verify(secondary.iconStatus()==0,"empty Quick Settings placeholder is not a visible group");
+            collapsed.Width(80);
+            xaml::Controls::TextBlock onlyTime;
+            onlyTime.Name(L"TimeInnerTextBlock");
+            onlyTime.Foreground(theme);
+            collapsed.Children().Append(onlyTime);
+            second.Measure({640,48});
+            second.Arrange({0,0,640,48});
+            second.UpdateLayout();
+            secondary.foreground(b,0,2);
+            verify(collapsed.ActualWidth()>0 && secondary.iconStatus()==0 && onlyTime.Foreground()==theme,
+                "visible clock-only shell on secondary has no addressable icon glyphs");
             verify(secondary.apply(b, 3, 0) && other.Fill().as<media::SolidColorBrush>().Color() == Color{255,24,40,61},
                 "second island dark without border");
             verify(primary.apply(a, 2, 10), "acrylic");
@@ -301,9 +484,12 @@ int main(int argc, char** argv) {
                 primary.apply(a, 2, 25) && acrylic.TintOpacity() == 0.25, "manual zero and nonzero tint restored");
             verify(primary.apply(a, 2, untinted) && primary.apply(a, 2, untinted) && back.Fill() == first &&
                 icon.Fill() == original && secondary.applied(), "automatic mode preserves foreground and second island");
+            primary.foreground(a,2,1);
             back.Fill(theme);
             verify(primary.restore() && primary.restore() && back.Fill() == theme && edge.Fill() == original &&
                 secondary.applied(), "restore latest theme independently");
+            verify(wifi.Foreground()==mono && power.Foreground()==mono && clockLabel.Foreground()==theme,
+                "release restores all foreground bindings");
             verify(secondary.restore() && other.Fill() == original, "second restore");
             RectShape duplicate;
             duplicate.Name(L"BackgroundFill");

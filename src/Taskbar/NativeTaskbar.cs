@@ -1,3 +1,6 @@
+// 2026/12/29 16:36:12  Xy9peng  按 v7 通道重新发现当前组件，不复用旧版占用的窗口或要求重启桌面。
+// 2026/12/29 16:15:15  Xy9peng  按端点协商系统图标能力。只有已明确拒绝布局的新组件才做有限次延时复核。
+// 2026/12/29 10:03:07  Xy9peng  分屏记录图标与布局的独立确认，冲突时只重试一次图标。
 // 2026/12/28 12:52:10  Xy9peng  逐屏校验原生端点，复用同一资源管理器正在进行的连接。
 // 2026/12/24 14:09:53  Xy9peng  渲染命令分离背景和文字，记录失败码并允许启动阶段的短暂就绪延迟。
 using System;
@@ -15,7 +18,7 @@ namespace ClearBar
     // No arbitrary process, path, XAML or command is accepted from settings or the command line.
     internal class NativeTransport
     {
-        const string Channel="ClearBar.TaskbarBrush.v4";
+        const string Channel="ClearBar.TaskbarBrush.v7";
         static readonly Guid Component=new Guid("c5c2988b-f365-4d8c-949d-d135a0a73753");
         static readonly IntPtr MessageOnly=new IntPtr(-3);
         readonly Probe probe;
@@ -144,7 +147,7 @@ namespace ClearBar
         }
 
         // 只在打开编辑器时查询已有端点。没有端点或超时是未知状态，交给正常应用流程核验。
-        internal bool? StartSupport(IntPtr bar)
+        internal virtual bool? StartSupport(IntPtr bar)
         {
             IntPtr endpoint=Receiver(bar),reply;
             if(endpoint==IntPtr.Zero || SendMessageTimeout(endpoint,0x8358,IntPtr.Zero,IntPtr.Zero,
@@ -152,7 +155,20 @@ namespace ClearBar
             return reply.ToInt64()==0x43425331;
         }
 
-        // 只给已匹配的任务栏端点发送定长像素。旧组件没有确认时回到原来的 v4 材质请求。
+        /// <summary>只读核对 bar 的 receiver 是否支持独立图标及布局回执。旧版返回 0，超时或端点变化返回负数。</summary>
+        internal virtual int AppearanceStatus(IntPtr bar,IntPtr receiver)
+        {
+            IntPtr reply;
+            if(receiver==IntPtr.Zero || Receiver(bar)!=receiver ||
+                SendMessageTimeout(receiver,0x8359,IntPtr.Zero,IntPtr.Zero,0x22,100,out reply)==IntPtr.Zero)
+            {
+                return -1;
+            }
+            long state=reply.ToInt64();
+            return state>=0x43490000 && state<=0x4349ffff?(int)state:0;
+        }
+
+        // 只给已匹配的任务栏端点发送定长像素，没有确认时回到原来的材质请求。
         internal virtual bool SendStart(IntPtr bar,IntPtr receiver,IntPtr client,byte[] data,out bool applied)
         {
             applied=false;
@@ -249,9 +265,34 @@ namespace ClearBar
         internal int LastError { get; private set; }
         internal NativeTaskbar(NativeTransport transport){api=transport;}
         internal bool? StartSupport(IntPtr bar){return api.StartSupport(bar);}
-        StartOptions refused;
-        internal void DeclineStart(StartOptions choice){refused=choice;}
-        internal bool CanStart(StartOptions choice)
+        StartOptions refused,layoutRefused;
+        // 绑定当前屏幕的原生接收窗口。旧版只发旧命令，不因图标请求放弃整条任务栏。
+        IntPtr iconReceiver;
+        bool supportsIcons;
+        internal bool LegacyIcons {get;private set;}
+        internal bool MissingIcons {get;private set;}
+        StartOptions retryChoice;
+        int retryLayoutAt,attempts;
+        static readonly int[] LayoutDelays={1500,5000,15000};
+        internal bool LegacyStart {get;private set;}
+
+        /// <summary>按本屏冲突记录 choice 的布局不可用。保留单独替换图标的机会，纯布局请求则停止重试。</summary>
+        internal void DeclineLayout(StartOptions choice)
+        {
+            retryChoice=null;
+            layoutRefused=choice;
+            if(choice.Style==0)refused=choice;
+        }
+
+        /// <summary>判断本屏是否仍应尝试移动 choice 指定的按钮，不修改设置。</summary>
+        internal bool CanMoveStart(StartOptions choice)
+        {
+            bool due=retryChoice==choice && unchecked(api.Ticks-retryLayoutAt)>=0;
+            return choice.Left && choice.Requested && !System.Windows.SystemParameters.HighContrast &&
+                (due || (choice!=layoutRefused && choice!=refused));
+        }
+
+        bool CanStart(StartOptions choice)
         {
             return choice.Requested && choice!=refused && !System.Windows.SystemParameters.HighContrast;
         }
@@ -264,7 +305,12 @@ namespace ClearBar
         internal static bool Supports(int style){return style>=0 && style<=2;}
         internal void Retry()
         {
-            refused=null;
+            refused=layoutRefused=null;
+            retryChoice=null;
+            attempts=0;
+            iconReceiver=IntPtr.Zero;
+            LegacyIcons=MissingIcons=false;
+            LegacyStart=false;
             blocked=false;
             LastError=0;
             if(connect!=null && connect.IsCompleted) connect=null;
@@ -377,7 +423,7 @@ namespace ClearBar
         {
             profile=profile??Engine.Editing;
             bool experiment=profile.Start.Requested && !System.Windows.SystemParameters.HighContrast;
-            bool labels=style==Engine.Split && (profile.LetterMode!=0 || experiment);
+            bool labels=style==Engine.Split && (profile.LetterMode!=0 || profile.IconMode!=0 || experiment);
             if((!Supports(style) && !labels) || transparency<0 || transparency>100 || client==IntPtr.Zero)
                 throw new ArgumentOutOfRangeException();
             uint current=api.Shell;
@@ -418,38 +464,107 @@ namespace ClearBar
                     break;
                 }
             }
-            if(changed && !Restore(client)) return NativeResult.Restoring;
+            if(changed)
+            {
+                if(!Restore(client)){return NativeResult.Restoring;}
+                Retry();
+            }
             if(receivers.Count!=bars.Count)
             {
                 if(!Restore(client)) return NativeResult.Restoring;
                 return Discover(client,bars,receivers.Count);
             }
-            // 分段保留系统背景时仅请求文字；高对比度以系统可读性为准。
+            // 分段只请求前景。高对比度下两组都交还 Windows。
             int letters=System.Windows.SystemParameters.HighContrast?0:profile.LetterMode;
-            // v4 仅为亚克力保留独立的无着色标记，不改变其余材质或文字位。
+            int icons=System.Windows.SystemParameters.HighContrast?0:profile.IconMode;
+            LegacyIcons=MissingIcons=false;
+            if(icons!=0)
+            {
+                foreach(var bar in bars)
+                {
+                    var receiver=receivers[bar];
+                    if(iconReceiver!=receiver)
+                    {
+                        int status=api.AppearanceStatus(bar,receiver);
+                        iconReceiver=status<0?IntPtr.Zero:receiver;
+                        supportsIcons=status>0;
+                    }
+                    if(!supportsIcons)
+                    {
+                        LegacyIcons=iconReceiver!=IntPtr.Zero;
+                        MissingIcons=!LegacyIcons;
+                        icons=0;
+                        break;
+                    }
+                }
+            }
+            // 沿用 v4 的无着色标记，不改变其余材质或文字位。
             int strength=style==1 && profile.AutoAcrylic ? 0xff : 100-transparency;
-            int command=(labels?4:(style+1)|(strength<<8)) | (letters<<16);
+            int command=(labels?4:(style+1)|(strength<<8)) | (letters<<16) | (icons<<18);
             bool wasActive=Active;
-            byte[] packet=CanStart(profile.Start)?profile.Start.Packet(command):null;
+            var choice=profile.Start;
+            if(choice!=retryChoice)
+            {
+                attempts=0;
+                retryChoice=null;
+            }
+            bool move=CanMoveStart(choice);
+            if(move && choice==retryChoice)
+            {
+                layoutRefused=refused=null;
+                retryChoice=null;
+            }
+            byte[] packet=CanStart(choice)?choice.Packet(command,move):null;
+            if(choice!=refused)LegacyStart=false;
             bool all=packet!=null;
             foreach(var bar in bars)
             {
                 targets[bar]=receivers[bar];
                 bool applied;
-                if(packet!=null && api.SendStart(bar,receivers[bar],client,packet,out applied))
+                if(packet!=null)
                 {
-                    all&=applied;
-                    continue;
+                    bool received=api.SendStart(bar,receivers[bar],client,packet,out applied);
+                    // 只有确认恢复了原布局才允许重试；启动、增减按钮或动画期间的临时拒绝不会锁死本次登录。
+                    if(received && !applied && move && bars.Count==1)
+                    {
+                        int state=api.AppearanceStatus(bar,receivers[bar]);
+                        DeclineLayout(choice);
+                        if(state>0 && ((state>>8)&127)!=0 && attempts<LayoutDelays.Length)
+                        {
+                            retryChoice=choice;
+                            retryLayoutAt=unchecked(api.Ticks+LayoutDelays[attempts++]);
+                        }
+                        if(choice.Style!=0)
+                        {
+                            move=false;
+                            received=api.SendStart(bar,receivers[bar],client,choice.Packet(command,false),out applied);
+                        }
+                    }
+                    if(received)
+                    {
+                        all&=applied;
+                        continue;
+                    }
+                    LegacyStart|=api.StartSupport(bar)==false;
                 }
                 all=false;
                 // 没有文字和自定义按钮的分段只需要撤销原生接管。
                 if(!api.Send(bar,receivers[bar],client,command==4?0:command))
                     return Fail(client,unchecked((int)0x80004005),NativeStage.Send,receivers.Count,bars.Count);
             }
-            // 一屏失败后不在每次心跳重复移动。用户重新应用、重新选择或 Explorer 换代后再验证。
-            if(experiment && !all)DeclineStart(profile.Start);
-            AppliedStart=all?profile.Start:null;
-            StartMoved=all && profile.Start.Left;
+            if(icons!=0)
+            {
+                // 某些副屏只有时钟，没有快捷设置组。仅在确认有该组却无法改色时报告未应用。
+                foreach(var bar in bars)
+                {
+                    int state=api.AppearanceStatus(bar,receivers[bar]);
+                    MissingIcons|=state<=0 || (state&3)==2;
+                }
+            }
+            // 旧组件、超时及未知端点不重复移动。主动重试或 Explorer 更换后重新协商。
+            if(experiment && !all)refused=choice;
+            AppliedStart=all?choice:null;
+            StartMoved=all && move;
             // A later topology change gets its own discovery window.
             if(!wasActive || discovering)
                 api.Trace(NativeStage.Ready,discovering?unchecked(api.Ticks-started):0,bars.Count,bars.Count,0);

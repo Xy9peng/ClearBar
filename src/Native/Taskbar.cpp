@@ -1,3 +1,5 @@
+// 2026/12/29 16:36:12  Xy9peng  分离端点版本，已释放的旧组件不再拦住新布局和前景命令。
+// 2026/12/29 16:13:50  Xy9peng  向兼容客户端报告图标能力和布局阶段，分别校验、恢复文字与快捷设置图标。
 // 2026/12/24 14:09:53  Xy9peng  独立编码可撤销的文字颜色请求，保留背景和退出保护。
 // A taskbar-only Windows XAML Diagnostics extension. No CLR runs in the shell.
 #include "StartButton.h"
@@ -10,9 +12,11 @@
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 namespace clearbar {
-constexpr wchar_t channel[] = L"ClearBar.TaskbarBrush.v4";
+constexpr wchar_t channel[] = L"ClearBar.TaskbarBrush.v7";
 constexpr UINT request = WM_APP + 0x357;
 constexpr UINT startCapability = WM_APP + 0x358;
+constexpr UINT appearanceStatus = WM_APP + 0x359;
+constexpr LRESULT appearanceTag = 0x43490000;
 constexpr LRESULT accepted = 0x4342;
 constexpr LRESULT busy = 0x4343;
 constexpr UINT_PTR watchdog = 0x4342;
@@ -38,6 +42,7 @@ struct Endpoint {
     DWORD owner{};
     ULONGLONG refreshed{};
     bool updating{};
+    unsigned layoutResult{};
 
     Endpoint(HWND parent, HWND content, Source const& island) :
         bar(parent), bridge(content), source(winrt::make_weak(island)) {}
@@ -51,6 +56,7 @@ struct Endpoint {
     }
     bool reset(HWND receiver) {
         bool released=start.restore();
+        layoutResult = 0;
         if (!brushes.restore() || !released) return false;
         KillTimer(receiver, watchdog);
         controller = nullptr;
@@ -78,11 +84,13 @@ struct Endpoint {
         if (value == 0) return reset(receiver) ? accepted : 0;
         DWORD pid{};
         unsigned style = static_cast<unsigned>(value) & 255;
-        // 位 0..7 为材质，8..15 为强度，16..17 为文字选择。拒绝未知值。
+        // 位 0..7 为材质，8..15 为强度，16..17 为文字，18..19 为系统图标。保留旧端点格式。
         unsigned opacity = static_cast<unsigned>((value >> 8) & 255);
         unsigned letters = static_cast<unsigned>((value >> 16) & 3);
-        if (style < 1 || style > 4 || value < 0 || value > 0x2ffff || !validStrength(style, opacity) ||
-            (style == 4 && ((letters == 0 && !packet) || opacity != 0)) || !valid() ||
+        unsigned icons = static_cast<unsigned>((value >> 18) & 3);
+        if (style < 1 || style > 4 || value < 0 || value > 0xfffff || letters > 2 || icons > 2 ||
+            !validStrength(style, opacity) ||
+            (style == 4 && ((!letters && !icons && !packet) || opacity != 0)) || !valid() ||
             !GetWindowThreadProcessId(client, &pid) || pid == GetCurrentProcessId()) return 0;
         if (!controller && !SetTimer(receiver, watchdog, 500, nullptr)) return 0;
         owner = pid;
@@ -91,8 +99,14 @@ struct Endpoint {
         auto island = source.get();
         if (island && (style == 4 ? (!brushes.active() || brushes.restore()) : brushes.apply(island, style, opacity)))
         {
-            brushes.foreground(island, letters);
-            if (packet && start.update(island,*packet) && start.unobstructed(bar,bridge)) return 0x4344;
+            brushes.foreground(island, letters, icons);
+            if (packet)
+            {
+                bool ready = start.update(island,*packet) && start.unobstructed(bar,bridge);
+                // 回退到仅换图标时保留布局失败原因，不以材质成功代替布局成功。
+                if (packet->flags & 1) { layoutResult = start.result(); }
+                if (ready) { return 0x4344; }
+            }
             if (!start.restore()) return 0;
             return accepted;
         }
@@ -103,6 +117,10 @@ struct Endpoint {
         auto self = reinterpret_cast<Endpoint*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
         // 只读能力查询，不接管控制权，不续期，不访问 XAML 树。旧端点对此消息返回 0。
         if (msg == startCapability && self && !wp && !lp) return StartPacket::tag;
+        if (msg == appearanceStatus && self && !wp && !lp)
+        {
+            return appearanceTag | (self->layoutResult << 8) | self->brushes.iconStatus();
+        }
         if (msg == WM_CLOSE && self && self->updating) return 0;
         if (msg == WM_NCDESTROY && self) {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0);

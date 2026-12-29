@@ -62,8 +62,12 @@ namespace ClearBar
             source=Marshal.GetComInterfaceForObject(this.source,typeof(IGraphicsEffectSource));
         }
         public void GetSourceCount(out uint count){count=1;}
-        // 系统背景已柔化，固定叠加 6 px 的差异很小。让模糊半径随任务栏高度变化并限制大屏开销。
-        internal static float Sigma(int height){return Math.Min(30f,height*.42f);}
+        // 2026/12/29 09:48:51  Xy9peng  实测原高斯与无色亚克力的扩散宽度接近，单独加宽无色高斯。
+        /// <summary>根据任务栏物理高度 height 返回高斯标准差。桌面和预览共享比例，高缩放时限制合成开销。</summary>
+        internal static float Sigma(int height)
+        {
+            return Math.Min(88f,height*1.2f);
+        }
         internal static CompositionEffectBrush Blur(Compositor owner,CompositionBackdropBrush scene,float sigma)
         {
             using(var factory=owner.CreateEffectFactory(new GlassEffect(sigma)))

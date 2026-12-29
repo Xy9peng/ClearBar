@@ -45,6 +45,43 @@ partial class Tests
         Assert(!Engine.SplitGlass && Engine.Editing.SplitIndex==0,"transparent split ignores stale material");
         Engine.Decode(new string[0]);
 
+        // 2026/12/29 10:37:26  Xy9peng  负坐标、混合缩放、反向屏序和超大桌面下都不能取到相邻画面。
+        var mainBar=new System.Drawing.Rectangle(-3072,1848,3072,72);
+        var sideBar=new System.Drawing.Rectangle(0,1589,1920,48);
+        var union=System.Drawing.Rectangle.Union(mainBar,sideBar);
+        Assert(EdgeWorker.CanShare(mainBar,sideBar) && EdgeWorker.CanShare(sideBar,mainBar) &&
+            union.Width==4992 && union.Height==331,"dual bar source accepts adjoining mixed DPI in either order");
+        Assert(!EdgeWorker.CanShare(mainBar,mainBar) &&
+            !EdgeWorker.CanShare(mainBar,new System.Drawing.Rectangle(4,1848,1920,48)) &&
+            !EdgeWorker.CanShare(mainBar,new System.Drawing.Rectangle(0,300,1920,48)) &&
+            !EdgeWorker.CanShare(mainBar,new System.Drawing.Rectangle(0,1848,6144,48)) &&
+            !EdgeWorker.CanShare(sideBar,new System.Drawing.Rectangle(1920,int.MaxValue,1000,48)) &&
+            !EdgeWorker.CanShare(mainBar,new System.Drawing.Rectangle(0,int.MinValue,1000,48)),
+            "cloned, gapped, tall, oversized or invalid rectangles keep separate sources");
+        foreach(var bar in new[]{mainBar,sideBar})
+        {
+            var ranges=new Segments.Layout{Width=bar.Width,Height=bar.Height,Start=200,End=620,SecondStart=990,SecondEnd=1270};
+            foreach(var layout in new[]{null,ranges})
+            {
+                var slices=Refraction.Bands(bar.Width,bar.Height,layout);
+                var original=slices.ToArray();
+                bool exact=slices.Count>0 && Refraction.Offset(slices,bar,union);
+                for(int i=0;i<slices.Count;i++)
+                {
+                    var band=slices[i];
+                    var source=new EdgeProjection.SourceRect(band);
+                    exact&=source.Left+union.Left==bar.Left+original[i].X+original[i].DX &&
+                        source.Top+union.Top==bar.Top+original[i].Y+original[i].DY &&
+                        source.Right+union.Left<=bar.Right && source.Bottom+union.Top<=bar.Bottom &&
+                        band.X==original[i].X && band.Y==original[i].Y;
+                }
+                Assert(exact,"shared bands confined to one physical bar "+bar.Height+" split="+(layout!=null));
+            }
+        }
+        var unsafeBands=Refraction.Bands(mainBar.Width,mainBar.Height,null);
+        unsafeBands.Add(new Refraction.Band(0,0,1,1,-1,0));
+        Assert(!Refraction.Offset(unsafeBands,mainBar,union),"deny sampling outside the bar before showing any pixels");
+
         foreach(int h in new[]{28,48,60,72,96,180})
         {
             int w=40*h;
@@ -84,8 +121,21 @@ partial class Tests
             split.SecondStart=split.End;
             Assert(Refraction.Bands(w,h,split).Count==0,"reject overlapping gaps at height "+h);
         }
-        Assert(GlassEffect.Sigma(48)>18 && GlassEffect.Sigma(72)>GlassEffect.Sigma(48) &&
-            GlassEffect.Sigma(180)==30,"gaussian uses a separate bounded scale");
+        // 2026/12/29 09:48:51  Xy9peng  测量灰阶阶跃的 10% 到 90% 扩散宽度，确保高斯明显宽于亚克力。
+        foreach(int height in new[]{48,72,96,180})
+        {
+            var gray=new int[640];
+            for(int x=320;x<gray.Length;x++)
+            {
+                gray[x]=0xffffff;
+            }
+            float sigma=GlassEffect.Sigma(height);
+            var diffuse=GlassPreview.Blur(gray,gray.Length,1,sigma);
+            int transition=Array.FindIndex(diffuse,pixel=>(pixel&255)>=230)-Array.FindIndex(diffuse,pixel=>(pixel&255)>=26);
+            Assert(transition>=Math.Min(216,2.8*height) && sigma<=88 &&
+                (diffuse[275]&255)==((diffuse[275]>>8)&255) && (diffuse[275]&255)==((diffuse[275]>>16)&255),
+                "wide color-neutral gaussian step response, bounded on high DPI @"+height);
+        }
         bool bounded=true;
         for(int h=28;h<=180;h++)
         {
@@ -99,6 +149,11 @@ partial class Tests
                 bounded&=source.Left>=0 && source.Right<=split.Width && source.Top>=0 && source.Bottom<=h &&
                     source.Left-band.DX==band.X && source.Right-band.DX==band.X+band.Width &&
                     source.Top-band.DY==band.Y && source.Bottom-band.DY==band.Y+band.Height;
+                // 2026/12/29 09:22:30  Xy9peng  边带不能采到自身，否则实机会出现整行近黑的横带。
+                if(band.DY!=0)
+                {
+                    bounded&=rows[(int)source.Top]==0 && rows[(int)source.Bottom-1]==0;
+                }
                 bounded&=band.Width>0 && band.Height>0 && band.Y+band.DY>=0 && band.Y+band.DY+band.Height<=h;
                 if(band.DX==0)continue;
                 bounded&=rows[band.Y]==0 && rows[band.Y+band.Height-1]==0 &&
@@ -106,7 +161,11 @@ partial class Tests
             }
         }
         Assert(bounded,"projection stays in bounds and separates side from row samples across all heights");
-        CheckSharedEdges();
+        // 覆盖双屏实际高度和侧边加宽的高缩放场景。
+        foreach(int height in new[]{48,72,96})
+        {
+            CheckSharedEdges(height);
+        }
 
         // 用实际任务栏宽高检查反光覆盖面积。超宽屏和每段自己的长边都应有透明区。
         foreach(int width in new[]{96,384,2560,5120})
@@ -148,12 +207,13 @@ partial class Tests
         }
     }
 
-    static void CheckSharedEdges()
+    /// <summary>用任务栏物理高度 h 检查四种投影遮罩和取样范围，断言失败时报告布局，使用后释放区域句柄。</summary>
+    static void CheckSharedEdges(int h)
     {
-        const int w=2560,h=48;
+        const int w=2560;
         Assert(Refraction.Overlaps(-w,-h,w,h,-400,-32,300,24) &&
             !Refraction.Overlaps(-w,-h,w,h,0,-32,300,24) &&
-            !Refraction.Overlaps(-w,-h,w,h,-400,-300,-2,-48) &&
+            !Refraction.Overlaps(-w,-h,w,h,-400,-300,-2,-h) &&
             !Refraction.Overlaps(0,0,w,h,150,12,150,16),
             "background movement observes physical overlap on negative-coordinate monitors");
         IntPtr moving=new IntPtr(3),last=IntPtr.Zero;
@@ -182,7 +242,7 @@ partial class Tests
                         {
                             int x=sx-band.DX,y=sy-band.DY;
                             if(!PtInRegion(region,x,y))continue;
-                            clear&=++counts[y*w+x]==1 && (clip==null || (!clip.ContainsGap(x) && !clip.ContainsGap(sx)));
+                            clear&=!PtInRegion(region,sx,sy) && ++counts[y*w+x]==1 && (clip==null || (!clip.ContainsGap(x) && !clip.ContainsGap(sx)));
                         }
                 }
                 var rows=Refraction.RowOffsets(h);
@@ -199,7 +259,7 @@ partial class Tests
                         for(int y=0;y<h;y++)clear&=!PtInRegion(region,x,y);
             }
             finally{if(region!=IntPtr.Zero)DeleteObject(region);}
-            Assert(clear,"shared projection covers every edge once and leaves center and gaps clear "+
+            Assert(clear,"edge samples avoid projected pixels, center and gaps remain clear @"+h+" "+
                 (clip==null?"whole":clip.SecondStart==0?"two":clip.Square?"square three":"round three"));
         }
     }
@@ -232,20 +292,28 @@ partial class Tests
         return false;
     }
 
-    static void CheckPanelGlass(Grid panel)
+    // 2026/12/29 14:17:08  Xy9peng  验证两种主题、底色、显示缩放及页面缓存，任务栏光学测试独立保留。
+    /// <summary>在内存中的 panel 两种主题间往返，检查图层、字体、输入和切页结果，最后恢复简洁。</summary>
+    static void CheckPanelThemes(Grid panel)
     {
-        Assert(PanelGlass.TransitionRate(0)==60 && PanelGlass.TransitionRate(60)==60 &&
-            PanelGlass.TransitionRate(144)==144 && PanelGlass.TransitionRate(200)==200 &&
-            PanelGlass.TransitionRate(240)==240,"navigation follows the active monitor above 120 Hz");
-        var scene=(Grid)panel.FindName("LiquidScene");
+        // 2026/12/29 10:37:38  Xy9peng  仅非编辑控件跳过输入法。保留反馈和颜色编辑框的正常输入上下文。
+        Assert(!System.Windows.Input.InputMethod.GetIsInputMethodEnabled(panel) &&
+            !System.Windows.Input.InputMethod.GetIsInputMethodEnabled((Button)panel.FindName("Navigate")) &&
+            System.Windows.Input.InputMethod.GetIsInputMethodEnabled((TextBox)panel.FindName("Subject")) &&
+            System.Windows.Input.InputMethod.GetIsInputMethodEnabled((TextBox)panel.FindName("Details")) &&
+            System.Windows.Input.InputMethod.GetIsInputMethodEnabled((TextBox)panel.FindName("Contact")) &&
+            System.Windows.Input.InputMethod.GetIsInputMethodEnabled((TextBox)panel.FindName("HexValue")),
+            "panel skips input service on navigation while preserving IME in editable fields");
+        Assert(PanelTheme.TransitionRate(0)==60 && PanelTheme.TransitionRate(60)==60 &&
+            PanelTheme.TransitionRate(144)==144 && PanelTheme.TransitionRate(200)==200 &&
+            PanelTheme.TransitionRate(240)==240,"navigation follows the active monitor above 120 Hz");
         var title=(TextBlock)panel.FindName("Brand");
         var home=(Grid)panel.FindName("HomePage");
         var before=System.Windows.Documents.TextElement.GetForeground(home);
         var status=(TextBlock)panel.FindName("Detail");
         status.Text="1 / 1 "+Locale.Text("NativeActive");
         title.Text="澄栏";
-        scene.Visibility=Visibility.Visible;
-        PanelGlass.Palette(panel,true);
+        PanelTheme.Apply(panel,true);
         panel.Measure(new Size(464,716));
         panel.Arrange(new Rect(0,0,464,716));
         panel.UpdateLayout();
@@ -264,51 +332,70 @@ partial class Tests
             RoundedLabel((RadioButton)panel.FindName("Style6"),Locale.Text("Liquid"),"medium") &&
             RoundedLabel((Button)panel.FindName("Navigate"),Locale.Text("Console"),"bold"),
             "rendered brand, mode and navigation glyphs use the bundled rounded faces");
-        var ink=(SolidColorBrush)System.Windows.Documents.TextElement.GetForeground(home);
-        Assert(ink.Color.R>220 && ink.Color.B>220,"glass ink is light on the dark panel");
-        var modeCard=(Border)panel.FindName("ModeCard");
-        Point settled=PanelGlass.RestingOffset(modeCard,scene);
-        var slide=new TranslateTransform();
-        home.RenderTransform=slide;
-        slide.BeginAnimation(TranslateTransform.XProperty,
-            new System.Windows.Media.Animation.DoubleAnimation(16,16,TimeSpan.FromSeconds(1)));
-        Assert(PanelGlass.RestingOffset(modeCard,scene)==settled,"lens sampling ignores in-flight page translation");
-        home.ClearValue(UIElement.RenderTransformProperty);
-        var tex=PanelGlass.Texture(scene,464,716);
-        var bounds=new Int32Rect(22,356,420,180);
-        var lens=(ImageBrush)PanelGlass.Refract(tex,464,716,bounds,20,true);
-        var pixels=ScenePixels((BitmapSource)lens.ImageSource);
-        Assert(lens.IsFrozen && pixels[210]!=pixels[90*420+210] &&
-            ((pixels[90*420+210]>>16)&255)<95 && pixels[210]!=pixels[419],
-            "rounded glass refracts the blue backdrop and keeps a dark reading area");
-        bounds.Y+=80;
-        var next=(ImageBrush)PanelGlass.Refract(tex,464,716,bounds,20,true);
-        Assert(ScenePixels((BitmapSource)next.ImageSource)[90*420+210]!=pixels[90*420+210],
-            "scrolling a panel samples the new backdrop position");
-        var tile=new Border{Name="ModeCard",Background=lens};
-        foreach(int percent in new[]{0,50,100})
-        {
-            PanelGlass.Transparency(panel,true,percent,new[]{tile});
-            var white=new DrawingVisual();
-            using(var dc=white.RenderOpen())dc.DrawRectangle(Brushes.White,null,new Rect(0,0,464,716));
-            draw.Render(white);
-            draw.Render(panel);
-            var buffer=ScenePixels(draw);
-            var background=(ImageBrush)tile.Background;
-            Assert(((buffer[4*464+5]>>16)&255)<18 && ((buffer[706*464+399]>>16)&255)<18 &&
-                background.ImageSource==lens.ImageSource && Math.Abs(background.Opacity-(1-.0024*percent))<.001 &&
-                title.Opacity==1 && tile.Opacity==1,"white desktop does not wash out the glass at "+percent+"%");
-        }
-        PanelGlass.Palette(panel,false);
-        scene.Visibility=Visibility.Collapsed;
-        PanelGlass.Transparency(panel,true,100,null);
+        var mode=(Border)panel.FindName("ModeCard");
+        var page=(Grid)panel.FindName("Interface");
+        var relief=mode.Child;
+        var choice=(ComboBox)panel.FindName("ThemeChoice");
+        var theme=(ResourceDictionary)panel.Resources["SoftPalette"];
         var tint=(Border)panel.FindName("Tint");
+        var detail=(TextBox)panel.FindName("Details");
+        detail.Text="test draft";
+        Assert(choice.Items.Count==2 && choice.Focusable && choice.SelectedIndex==0 &&
+            panel.FindName("LiquidScene")==null && panel.FindName("GlassMode")==null &&
+            page.Resources.MergedDictionaries.Contains(theme) && Engine.Modes.Length==8 &&
+            Engine.Modes[Engine.Liquid]=="Liquid","two panel themes remain independent of all eight taskbar modes");
+        double width=mode.ActualWidth,height=mode.ActualHeight;
+        int[] baseline=ScenePixels(draw);
+        foreach(bool soft in new[]{false,true,true,false})
+        {
+            PanelTheme.Apply(panel,soft);
+            panel.UpdateLayout();
+            Assert(mode.Child==relief && detail.Text=="test draft" && mode.ActualWidth==width && mode.ActualHeight==height &&
+                page.Resources.MergedDictionaries.Count== (soft?1:0) &&
+                ((SolidColorBrush)System.Windows.Documents.TextElement.GetForeground(home)).Color.R<64,
+                "theme preserves text, content, layout and one palette "+soft);
+            if(!soft)
+            {
+                var simple=new RenderTargetBitmap(464,716,96,96,PixelFormats.Pbgra32);
+                simple.Render(panel);
+                var plain=ScenePixels(simple);
+                int changed=0;
+                for(int i=0;i<plain.Length;i++){if(plain[i]!=baseline[i]){changed++;}}
+                Assert(changed>30000,"soft and simple panels draw distinct pixels");
+            }
+            foreach(int percent in new[]{0,50,100})
+            {
+                // 2026/12/29 14:53:04  Xy9peng  拟态无论层次多高均不透光，简洁按原公式调背景。
+                PanelTheme.Adjust(panel,soft,true,percent);
+                double expected=soft?1:1-.0088*percent;
+                Assert(Math.Abs(tint.Opacity-expected)<.001 && title.Opacity==1 && mode.Opacity==1 &&
+                    ((TextBlock)panel.FindName("PanelValue")).Text==percent+"%",
+                    "panel tint does not fade content "+soft+" "+percent);
+            }
+            PanelTheme.Adjust(panel,soft,false,100);
+            Assert(tint.Opacity==1,"unavailable backdrop keeps opaque panel "+soft);
+        }
+        detail.Text="";
+        // 快速折返只保留最后一次位移。完成时不保留动画缓存和非整数偏移。
+        var edge=new Border();
+        RunPanelTask(async delegate
+        {
+            PanelTheme.Slide(edge,18,0,75,true);
+            PanelTheme.Slide(edge,-18,0,165,true);
+            var cache=edge.CacheMode as BitmapCache;
+            Assert(cache!=null && !cache.SnapsToDevicePixels && edge.IsHitTestVisible,
+                "in-flight page can move by a fraction of a pixel");
+            while(edge.CacheMode!=null){await System.Threading.Tasks.Task.Delay(8);}
+            Assert(edge.Opacity==1 && ((TranslateTransform)edge.RenderTransform).X==0,
+                "latest page settles and releases its cache");
+        });
+        PanelTheme.Adjust(panel,false,true,100);
         Assert(Math.Abs(tint.Opacity-.12)<.001 && ((SolidColorBrush)tint.Background).Color.R==240,
             "plain panel restores its original light tint and opacity");
-        PanelGlass.Transparency(panel,false,0,null);
+        PanelTheme.Adjust(panel,false,false,0);
         title.Text="";
         panel.UpdateLayout();
-        Assert(System.Windows.Documents.TextElement.GetForeground(home)==before,"switching off glass restores the light palette");
+        Assert(System.Windows.Documents.TextElement.GetForeground(home)==before,"return to the simple palette");
     }
 
     static void AwaitPreview(Image strip)
@@ -337,7 +424,7 @@ partial class Tests
                             if(c>=0x3400 && c<=0x9fff && !actual.CharacterToGlyphMap.ContainsKey(c))embedded=false;
             Assert(embedded,"packaged rounded font covers four Chinese locales "+weight);
         }
-        CheckPanelGlass(panel);
+        CheckPanelThemes(panel);
         var strip=(Image)panel.FindName("OpticalPreview");
         var toggle=(Button)panel.FindName("SwitchScene");
         GlassPreview.Show(panel,Engine.Liquid,false);
@@ -363,6 +450,23 @@ partial class Tests
             AwaitPreview(strip);
             GlassPreview.Show(panel,Engine.Gaussian,false);
             Assert(strip.Source==cachedGaussian,"back navigation reuses the frozen gaussian frame");
+
+            // 2026/12/29 11:25:35  Xy9peng  收起时释放画面，快速重开复用同一帧。隐藏时切换材质不会带回旧图。
+            var preview=(GlassPreview.PreviewFrames)strip.Tag;
+            preview.Trim();
+            Assert(strip.Source==null,"hidden panel detaches the displayed preview");
+            preview.Warm();
+            Assert(strip.Source==cachedGaussian,"quick reopen reuses the available matching preview");
+            preview.Trim();
+            GlassPreview.Show(panel,Engine.Liquid,false);
+            preview.Warm();
+            Assert(strip.Source==null,"a hidden material change cannot reuse a stale preview");
+            AwaitPreview(strip);
+            Assert(strip.Source!=cachedGaussian && strip.Source.IsFrozen,"reopening builds the newly selected material");
+            preview.Trim();
+            GlassPreview.Show(panel,0,false);
+            preview.Warm();
+            Assert(strip.Source==null,"clear style leaves the large optical preview detached");
         }
         GlassPreview.Show(panel,1,false);
         Assert(strip.Source==null && strip.Visibility==Visibility.Collapsed && toggle.Visibility==Visibility.Collapsed &&

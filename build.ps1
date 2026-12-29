@@ -1,3 +1,4 @@
+# 2026/12/29 14:17:08  Xy9peng  两种面板主题共用 WPF 布局，移除面板折射助手。
 # 2026/12/28 12:52:10  Xy9peng  两个渠道共用显示器设置与渲染调度。
 # 2026/12/25 10:16:42  Xy9peng  单独配置统计端点。
 # 2026/12/25 09:43:43  Xy9peng  按模块编译桌面端与测试，图标和测试程序放在 obj。
@@ -63,7 +64,7 @@ try {
         'src\UI\Locale.cs','src\UI\Scenes.cs','src\UI\WindowSettings.cs','src\UI\MediaChooser.cs','src\UI\MediaCovers.cs','src\UI\HelpTips.cs','src\UI\NoticeReader.cs',
         'src\Taskbar\NativeTaskbar.cs','src\Taskbar\Probe.cs','src\Taskbar\Recovery.cs',
         'src\Taskbar\Segments.cs','src\Taskbar\GlassEffect.cs','src\Taskbar\Refraction.cs','src\Taskbar\EdgeProjection.cs','src\Taskbar\EdgeWorker.cs',
-        'src\UI\GlassPreview.cs','src\UI\PanelGlass.cs','src\Taskbar\GapMaterial.cs','src\Taskbar\TaskbarLayer.cs',
+        'src\UI\GlassPreview.cs','src\UI\PanelTheme.cs','src\Taskbar\GapMaterial.cs','src\Taskbar\TaskbarLayer.cs',
         'src\Taskbar\TaskbarGuard.cs','src\Taskbar\Motion.cs',
         'src\Updates\Upgrade.cs','src\Updates\NoticeHistory.cs','src\Updates\Updates.cs','src\Updates\NewsAlerts.cs',
         'src\Updates\Delivery.cs','src\Updates\SignedFeed.cs','src\Updates\DeliveryState.cs',

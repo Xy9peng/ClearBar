@@ -1,3 +1,5 @@
+// 2026/12/29 16:36:12  Xy9peng  验证新版只使用自身端点，旧通道保留给回退版本。
+// 2026/12/29 16:17:14  Xy9peng  在独立诊断窗口验证图标位、非法参数和布局受阻回执。
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -59,12 +61,17 @@ static class Fixture
                         Console.WriteLine("OK matching XAML receiver survives changed bridge title");
                         string name=bar.ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture)+"."+
                             bridge.ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture);
-                        if(Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v4",name)!=receiver ||
+                        if(Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v7",name)!=receiver ||
+                            Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v6",name)!=IntPtr.Zero ||
+                            Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v5",name)!=IntPtr.Zero ||
+                            Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v4",name)!=IntPtr.Zero ||
                             Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v3",name)!=IntPtr.Zero) return 20;
-                        Console.WriteLine("OK fixture advertises only the v4 brush channel");
+                        Console.WriteLine("OK fixture advertises only the v7 brush channel");
                         if(transport.StartSupport(bar)!=true) return 31;
-                        Console.WriteLine("OK read-only start capability on matched v4 endpoint");
-                        foreach(int invalid in new[]{0xff01,0x6502,0xfe02,0xff03,0x1ff04})
+                        Console.WriteLine("OK read-only start capability on matched v7 endpoint");
+                        if(transport.AppearanceStatus(bar,receiver)!=0x43490000){return 33;}
+                        Console.WriteLine("OK independent system icon capability, no owner or foreground side effects");
+                        foreach(int invalid in new[]{0xff01,0x6502,0xfe02,0xff03,0x1ff04,0x30001,0xc0001,0x100001,0x40000,0x40104})
                             if(transport.Send(bar,receiver,client.Handle,invalid)) return 21;
                         Console.WriteLine("OK untinted marker restricted to acrylic");
                         bool applied;
@@ -75,7 +82,7 @@ static class Fixture
                         start[4]=2;
                         if(transport.SendStart(bar,receiver,client.Handle,start,out applied)) return 23;
                         Console.WriteLine("OK transparent icon rejected at native boundary");
-                        foreach(int command in new[]{1,2|(25<<8),0xff02,2|(75<<8),3,0,0xff02})
+                        foreach(int command in new[]{1,0x40004,0x90001,0x60001,2|(25<<8),0xff02,2|(75<<8),3,0,0xff02})
                         {
                             uint timeout=transport.ReplyTimeout(command,transport.Shell);
                             if(timeout!=(command==(2|(25<<8))?350u:100u)) return 16;
@@ -99,11 +106,13 @@ static class Fixture
                         var blocked=child.StandardOutput.ReadLineAsync();
                         if(!blocked.Wait(2000) || blocked.Result!="clear" ||
                             !transport.SendStart(bar,receiver,client.Handle,packet,out applied) || applied) return 30;
+                        if((transport.AppearanceStatus(bar,receiver)&0x7f00)==0){return 34;}
                         if(!PostMessage(bar,0x8000+95,IntPtr.Zero,IntPtr.Zero))return 31;
                         var clear=child.StandardOutput.ReadLineAsync();
                         if(!clear.Wait(2000) || clear.Result!="clear")return 32;
                         Console.WriteLine("OK overlapping native battery window restores Start before returning");
                         if(!transport.SendStart(bar,receiver,client.Handle,packet,out applied) || !applied) return 26;
+                        if((transport.AppearanceStatus(bar,receiver)&0x7f00)!=0){return 35;}
                         if(!PostMessage(bar,0x8000+94,IntPtr.Zero,IntPtr.Zero)) return 27;
                         var moved=child.StandardOutput.ReadLineAsync();
                         if(!moved.Wait(2000) || moved.Result!="changed") return 28;

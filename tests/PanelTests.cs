@@ -1,3 +1,4 @@
+// 2026/12/29 16:17:14  Xy9peng  覆盖图标选色、旧组件协商、有限重试和十二种语言的三档选择。
 using System;
 using System.IO;
 using System.Text;
@@ -13,6 +14,7 @@ using ClearBar;
 
 partial class Tests
 {
+    // 2026/12/29 10:04:26  Xy9peng  按钮预览、旧接口保存、仅图标与布局失败后的单次回退。
     static void CheckStartSettings()
     {
         var map=new DisplayMap();
@@ -57,12 +59,27 @@ partial class Tests
             Assert(new StartOptions(true,true,4,path).Packet(1)==null,"missing import retains system button");
         }
         finally {File.Delete(path);File.Delete(ico);}
+        var unified=new DisplayMap();
+        unified.Shared.IconMode=2;
+        var encoded=unified.Append(new string[32]);
+        var restored=new DisplayMap();
+        restored.Read(encoded);
+        Assert(restored.Shared.IconMode==2 && restored.Shared.LetterMode==0,"icons alone persist in unified mode");
+        var broken=new string[36];
+        broken[32]="system-icons-v1|shared|3";
+        broken[33]="system-icons-v1|shared|1|2";
+        broken[34]="system-icons-v1|unverified|1";
+        broken[35]="system-icons-v1|shared|-1";
+        restored.Read(broken);
+        Assert(restored.Shared.IconMode==2 && !restored.Independent,"invalid icon records leave existing profile intact");
         if(SystemParameters.HighContrast)return;
         var api=new TestTransport{Displays=1,Receivers=1,Older=true};
         var native=new NativeTaskbar(api);
         var client=(IntPtr)7;
         Assert(native.Apply(client,1,35,null,profile)==NativeResult.Active && !native.StartApplied && api.Current[(IntPtr)1]==(2|(65<<8)),
             "older receiver keeps requested material without replacing Start");
+        Assert(native.LegacyStart && api.StartRequests==1 && native.Apply(client,1,35,null,profile)==NativeResult.Active &&
+            api.StartRequests==1 && native.LegacyStart,"older endpoint is pending without repeated probes");
         api.Older=false;
         native.Retry();
         Assert(native.Apply(client,1,35,null,profile)==NativeResult.Active && !native.StartApplied && api.Failures==0,
@@ -71,8 +88,69 @@ partial class Tests
         Assert(native.Apply(client,1,35,null,profile)==NativeResult.Active && !native.StartApplied,
             "failed start does not keep trying each heartbeat");
         native.Retry();
+        profile.Start=new StartOptions(true,true,3,"");
+        api.RefuseLayout=true;
+        int sent=api.StartRequests;
+        var original=profile.Start.Packet(0x6401);
+        Assert(native.Apply(client,0,0,null,profile)==NativeResult.Active && native.StartApplied && !native.StartMoved &&
+            !native.CanMoveStart(profile.Start) && !native.LegacyStart && api.StartRequests==sent+2 && api.StartFlags==2 &&
+            original[4]==3 && profile.Start.Left,"layout rejected once, original choice retained and icon applied");
+        var iconPacket=profile.Start.Packet(0x6401,false);
+        Assert(native.Apply(client,0,0,null,profile)==NativeResult.Active && native.StartApplied && !native.StartMoved &&
+            api.StartRequests==sent+3 && api.StartFlags==2 && iconPacket==profile.Start.Packet(0x6401,false),
+            "unchanged heartbeats keep icon without repeatedly moving the row");
+        api.RefuseLayout=false;
+        native.Retry();
+        Assert(native.Apply(client,0,0,null,profile)==NativeResult.Active && native.StartMoved && api.StartFlags==3,
+            "explicit retry restores full request");
         Assert(native.Apply(client,Engine.Split,0,null,map.Shared)==NativeResult.Active && native.StartMoved &&
             native.Restore(client) && !native.StartMoved && !native.StartApplied,"split request and restore track real button acknowledgement");
+        var colors=new DisplayProfile{LetterMode=1,IconMode=2};
+        IntPtr first=(IntPtr)1;
+        Assert(native.Apply(client,0,0,null,colors)==NativeResult.Active && api.Current[first]==0x16401 &&
+            native.LegacyIcons && !native.MissingIcons,"v4 receiver keeps original material and clock, marks icons pending");
+        int oldQueries=api.Queries;
+        colors.LetterMode=0;
+        Assert(native.Apply(client,Engine.Split,0,null,colors)==NativeResult.Active && !api.Current.ContainsKey(first) &&
+            api.Queries==oldQueries,"old endpoint restores split without attempting invalid empty command");
+        api.Explorer++;
+        api.Appearance=0x43490003;
+        Assert(native.Apply(client,Engine.Split,0,null,colors)==NativeResult.Active && api.Current[first]==0x80004 &&
+            !native.LegacyIcons && !native.MissingIcons,"shell change rechecks capability, icons alone in split");
+        colors.LetterMode=1;
+        colors.Start=new StartOptions(true,true,0,"");
+        Assert(native.Apply(client,1,35,null,colors)==NativeResult.Active && api.Current[first]==0x94102 &&
+            native.StartMoved && api.StartFlags==1,"separate icon and text bits coexist with acrylic and layout packet");
+        colors.IconMode=0;
+        Assert(native.Apply(client,1,35,null,colors)==NativeResult.Active && api.Current[first]==0x14102 &&
+            native.StartMoved,"restore icon selection independently from clock and Start");
+        colors.IconMode=1;
+        api.Appearance=0x43490002;
+        native.Apply(client,0,0,null,colors);
+        Assert(native.MissingIcons && !native.LegacyIcons,"unrecognized symbols are not treated as an old receiver");
+        api.Appearance=0x43490000;
+        native.Apply(client,0,0,null,colors);
+        Assert(!native.MissingIcons,"clock-only secondary display has no quick settings to color");
+        api.RefuseLayout=true;
+        api.Appearance=0x43490603;
+        sent=api.StartRequests;
+        native.Apply(client,0,0,null,colors);
+        api.Now=1400;
+        native.Apply(client,0,0,null,colors);
+        Assert(!native.StartMoved && api.StartRequests==sent+1,"transient layout retry waits for a settled row");
+        api.RefuseLayout=false;
+        api.Now=2000;
+        Assert(native.Apply(client,0,0,null,colors)==NativeResult.Active && native.StartMoved &&
+            api.StartRequests==sent+2,"recovered row applies without re-saving preferences");
+        api.RefuseLayout=true;
+        sent=api.StartRequests;
+        for(int i=0;i<8;i++)
+        {
+            api.Now+=16000;
+            native.Apply(client,0,0,null,colors);
+        }
+        Assert(!native.StartMoved && api.StartRequests==sent+4 && native.Restore(client),
+            "persistent conflict stops after three timed checks, restore still works");
     }
 
     static void CheckStartEditor(Grid panel)
@@ -99,16 +177,26 @@ partial class Tests
             Assert(enabled.IsChecked==false && presets.Children.Count==4 && glyph.Source!=null &&
                 (((Button)panel.FindName("StartSettings")).Visibility==Visibility.Visible)==NativeTransport.Included,
                 "start editor defaults and channel "+Locale.Codes[Locale.Index]);
-            left.IsChecked=true;
             ((RadioButton)presets.Children[2]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert(Canvas.GetLeft(glyph)==9 && !current.Start.Requested,"draft has no live effects");
+            Assert(enabled.IsChecked==true && !current.Start.Requested,"choosing a preset arms only the draft");
+            ((RadioButton)presets.Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(enabled.IsChecked==false && accept.IsEnabled,"reset can immediately restore the system icon");
+            left.IsChecked=true;
+            left.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert(Canvas.GetLeft(glyph)==9 && enabled.IsChecked==true && !current.Start.Requested,"layout draft has no live effects");
             editor.Close();
             supports=false;
             editor.Open();
-            enabled.IsChecked=true;
             ((RadioButton)presets.Children[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert(!accept.IsEnabled && ((TextBlock)panel.FindName("StartIssue")).Text==Locale.Text("StartLegacy") &&
-                !current.Start.Requested,"old endpoint blocks only applying experimental changes "+Locale.Codes[Locale.Index]);
+            if(!SystemParameters.HighContrast)
+            {
+                Assert(accept.IsEnabled && (string)accept.Content==Locale.Text("StartSave") &&
+                    ((TextBlock)panel.FindName("StartIssue")).Text==Locale.Text("StartLegacy") &&
+                    !current.Start.Requested,"older endpoint clearly offers save for later "+Locale.Codes[Locale.Index]);
+                accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert(current.Start.Requested && !current.Start.Left && !editor.IsOpen,"save choice for the next compatible session");
+                current.Start=StartOptions.Off;
+            }
             editor.Close();
             supports=true;
             editor.Open();
@@ -195,6 +283,131 @@ partial class Tests
         finally{Engine.Decode(saved);}
     }
 
+    // 2026/12/29 15:34:54  Xy9peng  同一张卡片连续切换检查状态，同时验证正文渐隐不会带走固定栏。
+    /// <summary>从内嵌界面 template 建立隔离面板，检查滚动端点、卡片实时高度和用色。只更改测试面板。</summary>
+    static void CheckPageSurfaces(string template)
+    {
+        var panel=(Grid)System.Windows.Markup.XamlReader.Parse(template);
+        Locale.Typography(panel);
+        PanelTheme.Apply(panel,true);
+        ((Grid)panel.FindName("HomePage")).Visibility=Visibility.Collapsed;
+        var console=(ScrollViewer)panel.FindName("ConsolePage");
+        var sheet=(Border)panel.FindName("ConsoleCard");
+        var footer=(Button)panel.FindName("Navigate");
+        console.ScrollChanged+=PanelTheme.ScrollEdges;
+        console.Visibility=Visibility.Visible;
+        // 不依赖当前机器是否开启过彩蛋，固定足够的滚动距离。
+        sheet.MinHeight=820;
+        panel.Measure(new Size(464,716));
+        panel.Arrange(new Rect(0,0,464,716));
+        panel.UpdateLayout();
+        var fixedAt=footer.TranslatePoint(new Point(),panel);
+        var viewport=(Border)console.Template.FindName("ScrollViewport",console);
+        var rail=(FrameworkElement)console.Template.FindName("PART_VerticalScrollBar",console);
+        var mask=viewport.OpacityMask as LinearGradientBrush;
+        Assert(console.ScrollableHeight>80 && mask!=null && mask.GradientStops[3].Offset==0 &&
+            mask.GradientStops[4].Offset<1 && rail.OpacityMask==null && console.OpacityMask==null,
+            "console top clear, lower edge fades, scroll rail unaffected");
+        foreach(double target in new[]{9,70,console.ScrollableHeight-9,console.ScrollableHeight,0})
+        {
+            console.ScrollToVerticalOffset(target);
+            panel.UpdateLayout();
+            double top=mask.GradientStops[3].Offset*console.ViewportHeight;
+            double bottom=(1-mask.GradientStops[4].Offset)*console.ViewportHeight;
+            Assert(Math.Abs(console.VerticalOffset-target)<1 && viewport.OpacityMask==mask &&
+                Math.Abs(top-Math.Min(target,30))<1 && Math.Abs(bottom-Math.Min(console.ScrollableHeight-target,30))<1 &&
+                footer.TranslatePoint(new Point(),panel)==fixedAt,"scroll fade tracks remaining distance "+target);
+        }
+        sheet.MinHeight=0;
+        sheet.MaxHeight=300;
+        panel.UpdateLayout();
+        Assert(console.ScrollableHeight==0 && viewport.OpacityMask==null,"fitting content clears both fades");
+        console.Visibility=Visibility.Collapsed;
+
+        // 更新结果复用已显示的面板。首帧的阴影必须包住本次内容，不能沿用前一次测量。
+        var news=(Border)panel.FindName("NewsPage");
+        news.Visibility=Visibility.Visible;
+        ((Border)panel.FindName("NewsBody")).Visibility=Visibility.Collapsed;
+        var official=(Button)panel.FindName("Official");
+        double last=0;
+        foreach(int state in new[]{0,1,2,1})
+        {
+            foreach(string name in new[]{"Install","Convert","ReleaseBody","InstallInfo"})
+            {
+                ((UIElement)panel.FindName(name)).Visibility=state==2?Visibility.Visible:Visibility.Collapsed;
+            }
+            official.Visibility=state>0?Visibility.Visible:Visibility.Collapsed;
+            ((TextBlock)panel.FindName("NewsHeading")).Text=Locale.Text(state==0?"Checking":"Update");
+            ((TextBlock)panel.FindName("ReleaseNotes")).Text=new string('x',6000);
+            panel.UpdateLayout();
+            Rect ink=VisualTreeHelper.GetContentBounds(news.Child);
+            Assert(!ink.IsEmpty && ink.Height>=news.ActualHeight-1 && ink.Height<=news.ActualHeight+18 &&
+                Math.Abs(last-news.ActualHeight)>20 && footer.TranslatePoint(new Point(),panel)==fixedAt,
+                "update card follows current layout on first draw "+state);
+            last=news.ActualHeight;
+        }
+        foreach(string name in new[]{"NewsPage","NoticesPage","FeedbackPage","AboutPage","LogPage","WarningSheet"})
+        {
+            var card=(Border)panel.FindName(name);
+            Assert(card.Child is PanelTheme.Relief && ((SolidColorBrush)card.Background).Color==Color.FromRgb(230,235,242),
+                "soft page uses theme sheet "+name);
+        }
+        PanelTheme.Apply(panel,false);
+        panel.UpdateLayout();
+        Assert(VisualTreeHelper.GetContentBounds(news.Child).IsEmpty &&
+            ((Border)panel.FindName("Veil")).Visibility==Visibility.Visible,"simple theme removes the raised surface");
+    }
+
+    // 2026/12/29 14:50:58  Xy9peng  在每种语言和外观下验证切页时左下角按键固定、开关与快速启动保留。
+    /// <summary>在已显示的 panel 控制台中测量 locale 的主题选项和标题。切换两种外观后恢复简洁，不写配置。</summary>
+    static void CheckThemeLayout(Grid panel,string locale)
+    {
+        var combo=(ComboBox)panel.FindName("ThemeChoice");
+        var title=(TextBlock)panel.FindName("ThemeLabel");
+        var navigation=(Button)panel.FindName("Navigate");
+        var quit=(Button)panel.FindName("Quit");
+        var native=(CheckBox)panel.FindName("Native");
+        var quick=(CheckBox)panel.FindName("QuickLogin");
+        var originalPosition=navigation.TranslatePoint(new Point(),panel);
+        var exitPosition=quit.TranslatePoint(new Point(),panel);
+        foreach(bool soft in new[]{true,false})
+        {
+            PanelTheme.Apply(panel,soft);
+            panel.UpdateLayout();
+            var text=new TextBlock{FontFamily=combo.FontFamily,FontSize=combo.FontSize,
+                FontWeight=combo.FontWeight,Text=Locale.Text(soft?"ThemeSoft":"ThemeSimple")};
+            text.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
+            Assert(text.DesiredSize.Width+34<=combo.ActualWidth && combo.ActualHeight>=28 &&
+                title.Text==Locale.Text("PanelTheme") &&
+                title.TranslatePoint(new Point(title.ActualWidth,0),panel).X+4<=combo.TranslatePoint(new Point(),panel).X,
+                "theme labels fit the rendered console "+locale+" "+soft);
+
+            var slider=(Slider)panel.FindName("PanelSlider");
+            Assert(AutomationProperties.GetName(slider)==Locale.Text(soft?"Depth":"Panel") &&
+                AutomationProperties.GetHelpText(slider)==Locale.Text(soft?"DepthHint":"PanelHint") &&
+                ((TextBlock)panel.FindName("PanelLabel")).Text==AutomationProperties.GetName(slider) &&
+                slider.Value==(soft?Engine.PanelDepth:Engine.PanelTransparency),
+                "per-theme slider label, help and value "+locale+" "+soft);
+
+            // 同产品切页入口一样只换内容，分别量两个标签和旁边的操作键。
+            foreach(string label in new[]{"CBHome","CBConsole"})
+            {
+                navigation.SetResourceReference(ContentControl.ContentProperty,label);
+                panel.UpdateLayout();
+                Assert(Math.Abs(navigation.ActualWidth-120)<.6 && Math.Abs(navigation.ActualHeight-42)<.6 &&
+                    navigation.TranslatePoint(new Point(),panel)==originalPosition &&
+                    quit.TranslatePoint(new Point(),panel)==exitPosition &&
+                    (string)navigation.Content==(string)panel.FindResource(label),
+                    "footer remains stationary "+locale+" "+label+" "+soft);
+            }
+            // 退回简洁后也要有实际模板，避免仍可聚焦但文字或拨钮已经消失。
+            Assert(native.ActualWidth>=48 && native.ActualHeight>=28 &&
+                (native.Template.FindName("Dial",native)!=null)==soft &&
+                quick.ActualWidth>16 && quick.ActualHeight>=12 && quick.FocusVisualStyle!=null,
+                "switch and quick startup stay usable "+locale+" "+soft);
+        }
+    }
+
     static void CheckHelp(Grid panel,string template)
     {
         string locale=Locale.Codes[Locale.Index];
@@ -211,6 +424,21 @@ partial class Tests
             count++;
         }
         Assert(count>=65,"500 ms localized hover and accessibility help for "+count+" controls "+locale);
+        // 2026/12/29 14:17:08  Xy9peng  两项主题使用本机语言名称、可访问提示和足够的键盘操作宽度。
+        var theme=(ComboBox)panel.FindName("ThemeChoice");
+        Assert(theme.Items.Count==2 && theme.Focusable && theme.MinHeight>=28 &&
+            (string)((ComboBoxItem)theme.Items[0]).Content==Locale.Text("ThemeSimple") &&
+            (string)((ComboBoxItem)theme.Items[1]).Content==Locale.Text("ThemeSoft") &&
+            AutomationProperties.GetName(theme)==Locale.Text("PanelTheme") &&
+            AutomationProperties.GetHelpText(theme)==Locale.Text("PanelThemeHint"),
+            "localized two-theme choice and help "+locale);
+        var iconChoice=(ComboBox)panel.FindName("SystemIcons");
+        Assert(iconChoice.Items.Count==3 && AutomationProperties.GetName(iconChoice)==Locale.Text("SystemIcons") &&
+            AutomationProperties.GetHelpText(iconChoice)==Locale.Text("SystemIconsHint") &&
+            (string)((ComboBoxItem)iconChoice.Items[0]).Content==Locale.Text("FollowSystem") &&
+            (string)((ComboBoxItem)iconChoice.Items[1]).Content==Locale.Text("White") &&
+            (string)((ComboBoxItem)iconChoice.Items[2]).Content==Locale.Text("Black"),
+            "localized system icon color control "+locale);
         // 只构造菜单项并检查本地化，不显示菜单、不创建托盘图标。
         using(var menu=new System.Windows.Forms.ContextMenuStrip())
         {
@@ -229,11 +457,26 @@ partial class Tests
         }
         bool focus=true;
         var style=(Style)panel.Resources["KeyboardFocus"];
-        foreach(string name in new[]{"Navigate","Style1","Native","Letters","SizeSlider","Hide","Refresh"})
+        foreach(string name in new[]{"Navigate","Style1","Native","Letters","SystemIcons","SizeSlider","Hide","Refresh"})
         {
             var control=(Control)panel.FindName(name);
             focus&=control.Focusable && control.FocusVisualStyle==style && control.IsTabStop;
         }
+        // 2026/12/29 11:48:29  Xy9peng  非编辑控件拿到焦点时不启用输入法，真正的文本框仍能接受输入。
+        bool input=true;
+        foreach(string name in new[]{"HomeScroll","ConsolePage","PanelSlider","SizeSlider","Letters","SystemIcons","Language"})
+        {
+            var control=(Control)panel.FindName(name);
+            input&=control.Focusable && !System.Windows.Input.InputMethod.GetIsInputMethodEnabled(control);
+        }
+        var option=new ComboBoxItem{Style=(Style)panel.Resources["Choice"]};
+        input&=!System.Windows.Input.InputMethod.GetIsInputMethodEnabled(option);
+        foreach(string name in new[]{"Subject","Details","Contact","HexValue"})
+        {
+            var field=(TextBox)panel.FindName(name);
+            input&=field.Focusable && !field.IsReadOnly && System.Windows.Input.InputMethod.GetIsInputMethodEnabled(field);
+        }
+        Assert(input,"scroll, selection and sliders keep focus without starting text input, editors keep IME "+locale);
         var templateSetter=(Setter)style.Setters[0];
         var outline=(Border)((ControlTemplate)templateSetter.Value).LoadContent();
         Assert(focus && outline.CornerRadius.TopLeft>0 && outline.BorderThickness.Left>0 && !outline.IsHitTestVisible,

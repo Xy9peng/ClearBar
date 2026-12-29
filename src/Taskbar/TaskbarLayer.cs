@@ -1,3 +1,4 @@
+// 2026/12/29 16:16:35  Xy9peng  兼容合成复用时钟的后台查询，严格按相邻快捷设置按钮的边界给中性图标着色。
 // 2026/12/28 12:52:10  Xy9peng  合成前景、文字和恢复操作仅针对本屏。
 // 2026/12/24 14:09:53  Xy9peng  按系统时钟控件的实际范围处理子像素边缘，保留彩色图标和文字的连续覆盖率。
 // 2026/12/23 18:13:23  Xy9peng  空闲时合并图标刷新，鼠标靠近后保持原交互帧率。
@@ -11,6 +12,7 @@ using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Windows.Threading;
+using UIA=System.Windows.Automation;
 
 namespace ClearBar
 {
@@ -271,8 +273,9 @@ namespace ClearBar
         readonly int width,height;
         readonly int[] captured,pixels;
         readonly int[] histogram=new int[256];
-        int clockLeft,clockRight,lastClock;
-        Task<Rectangle> clockLookup;
+        TrayBounds tray;
+        int lastTray;
+        Task<TrayBounds> trayLookup;
         IntPtr dc,bmp,bits,old;
         int[] extra;
         int lastExtra,lastFrame,failures;
@@ -490,9 +493,10 @@ namespace ClearBar
             return Math.Min(horizontal,vertical);
         }
 
-        /// <summary>从 data 分离预乘前景。w、h 为物理尺寸，hist 统计中性底色，split 仅在首次接手分段时给出。实时采样复用独立的输出缓冲区。</summary>
+        /// <summary>将 data 的 w×h 任务栏前景分离到 output，hist 统计中性底色，split 标明裁剪区。
+        /// clockStart 至 clockEnd 使用 letters，iconStart 至 iconEnd 使用 icons。两个范围独立，返回是否能可靠分离。</summary>
         internal static bool Separate(int[] data,int w,int h,int[] hist,Segments.Layout split=null,
-            int clockStart=0,int clockEnd=0,int letters=0,int[] output=null)
+            int clockStart=0,int clockEnd=0,int letters=0,int[] output=null,int iconStart=0,int iconEnd=0,int icons=0)
         {
             if(output==null){output=data;data=(int[])data.Clone();}
             if(split!=null)
@@ -535,6 +539,8 @@ namespace ClearBar
             int foreground=0;
             int skip=w*Math.Max(1,(h+24)/48);
             int rowEnd=w,start=clockStart,end=clockEnd;
+            bool tintIcons=(icons==1 || icons==2) && iconStart>=0 && iconStart<iconEnd &&
+                iconEnd<=w && iconEnd<=clockStart && clockStart<clockEnd && clockEnd<=w;
             // 副屏时钟可能整体半透明。只有指定颜色时，才按多处相同的笔画实心值校准覆盖率。
             int full=mid<128?255-mid:mid;
             int spanText=full;
@@ -566,6 +572,8 @@ namespace ClearBar
                 {
                     start+=w;
                     end+=w;
+                    iconStart+=w;
+                    iconEnd+=w;
                     rowEnd+=w;
                 }
                 int p=data[i],r=(p>>16)&255,g=(p>>8)&255,b=p&255;
@@ -618,6 +626,12 @@ namespace ClearBar
                          !(SaturatedEdge(data[i-w],mid) && SaturatedEdge(data[i+w],mid))))) alpha=255;
                     else if(noise){output[i]=0;continue;}
                 }
+                // 保持原有抗锯齿覆盖率。彩色状态层、通知图标和时钟均不走该分支。
+                if(tintIcons && i>=iconStart && i<iconEnd && high-low<=20)
+                {
+                    output[i]=(alpha<<24)|(icons==1?alpha*0x010101:0);
+                    continue;
+                }
                 basePart=(mid*(255-alpha)+127)/255;
                 output[i]=(alpha<<24)|(Math.Min(alpha,Math.Max(r-basePart,0))<<16)|
                     (Math.Min(alpha,Math.Max(g-basePart,0))<<8)|Math.Min(alpha,Math.Max(b-basePart,0));
@@ -625,32 +639,71 @@ namespace ClearBar
             return foreground>h && foreground<data.Length/2;
         }
 
-        /// <summary>仅按系统时钟控件的类名和物理边界定位，不读文本，布局不明确则返回空范围。</summary>
-        Rectangle LocateClock()
+        // 兼容合成只处理 Windows 明确分组的快捷设置。单独的时钟或散落的应用图标不会构成该组。
+        internal struct TrayBounds
+        {
+            internal int ClockLeft,ClockRight,IconLeft,IconRight;
+            Rectangle left,middle,right;
+
+            /// <summary>只记录已筛选的系统按钮 kind 与本屏水平边界 x、end。width、height 用于排除异常尺寸。</summary>
+            internal void Add(string kind,int x,int end,int width,int height)
+            {
+                if(x<0 || end<=x || end>width || width-end>height*7){return;}
+                int size=end-x;
+                if(kind=="SystemTray.OmniButton")
+                {
+                    if(size>=height*.85 && size<=height*3 && width-end<=height*1.5 && end>ClockRight)
+                    {
+                        ClockLeft=x;
+                        ClockRight=end;
+                    }
+                    return;
+                }
+                if(size<height*.24 || size>height*1.5){return;}
+                var box=new Rectangle(x,0,size,height);
+                if(kind=="SystemTray.OmniButtonRight"){right=box;}
+                else if(kind=="SystemTray.OmniButtonCenter"){middle=box;}
+                else if(kind=="SystemTray.OmniButtonLeft" || kind=="SystemTray.AccentButton"){left=box;}
+            }
+
+            /// <summary>只接受紧邻时钟的连续二至三枚原生按钮，有间断时不推断位置。</summary>
+            internal void Resolve()
+            {
+                IconLeft=IconRight=0;
+                if(ClockRight==0 || left.IsEmpty || right.IsEmpty || right.Right>ClockLeft ||
+                    ClockLeft-right.Right>right.Height/3){return;}
+                if((middle.IsEmpty && Math.Abs(left.Right-right.Left)>2) ||
+                    (!middle.IsEmpty && (Math.Abs(left.Right-middle.Left)>2 || Math.Abs(middle.Right-right.Left)>2))){return;}
+                IconLeft=left.Left;
+                IconRight=right.Right;
+            }
+        }
+
+        /// <summary>在独立查询线程按类名读取时钟与快捷设置组的物理边界，不读取名称、网络或电池数据，异常时返回空范围。</summary>
+        TrayBounds LocateTray()
         {
             IntPtr previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
-            if(previous==IntPtr.Zero){return Rectangle.Empty;}
+            if(previous==IntPtr.Zero){return new TrayBounds();}
             try
             {
-                if(probe.Owner(bar)!=owner){return Rectangle.Empty;}
-                var root=System.Windows.Automation.AutomationElement.FromHandle(bar);
-                var query=new System.Windows.Automation.PropertyCondition(
-                    System.Windows.Automation.AutomationElement.ClassNameProperty,"SystemTray.OmniButton");
-                int best=0,left=0;
-                foreach(System.Windows.Automation.AutomationElement item in root.FindAll(System.Windows.Automation.TreeScope.Descendants,query))
+                if(probe.Owner(bar)!=owner || probe.Owner(child)!=owner){return new TrayBounds();}
+                IntPtr site=Probe.FindWindowEx(child,IntPtr.Zero,"Windows.UI.Input.InputSite.WindowClass",null);
+                var root=UIA.AutomationElement.FromHandle(site==IntPtr.Zero?bar:site);
+                string[] names={"SystemTray.OmniButton","SystemTray.OmniButtonLeft","SystemTray.OmniButtonCenter",
+                    "SystemTray.OmniButtonRight","SystemTray.AccentButton"};
+                var query=new UIA.OrCondition(Array.ConvertAll(names,
+                    name=>(UIA.Condition)new UIA.PropertyCondition(UIA.AutomationElement.ClassNameProperty,name)));
+                var bounds=new TrayBounds();
+                foreach(UIA.AutomationElement item in root.FindAll(UIA.TreeScope.Descendants,query))
                 {
                     var box=item.Current.BoundingRectangle;
-                    if(box.IsEmpty || box.Width<height*.85 || box.Width>height*3 || box.Left<area.l ||
-                        box.Right>area.r || box.Top<area.t || box.Bottom>area.b || area.r-box.Right>height*1.5){continue;}
-                    if(box.Right-area.l>best)
-                    {
-                        best=(int)(box.Right-area.l);
-                        left=(int)(box.Left-area.l);
-                    }
+                    if(box.IsEmpty || box.Top<area.t || box.Bottom>area.b || box.Height<height*.5){continue;}
+                    bounds.Add(item.Current.ClassName,(int)Math.Round(box.Left-area.l),(int)Math.Round(box.Right-area.l),width,height);
                 }
-                return new Rectangle(left,0,best-left,height);
+                bounds.Resolve();
+                return bounds;
             }
-            catch(Exception){return Rectangle.Empty;}
+            catch(Exception){return new TrayBounds();}
             finally{SetThreadDpiAwarenessContext(previous);}
         }
 
@@ -669,22 +722,22 @@ namespace ClearBar
             }
             GdiFlush();
             Marshal.Copy(bits,captured,0,captured.Length);
-            // 独立查询，不让 UI 自动化卡住取帧。两次查询最少间隔十秒，单屏限一个在途请求。
+            // 沿用每屏单个后台查询，图标和时钟共用结果，避免逐帧请求辅助功能接口。
             int now=Environment.TickCount;
-            if(clockLookup!=null && clockLookup.IsCompleted)
+            if(trayLookup!=null && trayLookup.IsCompleted)
             {
-                Rectangle position=clockLookup.Result;
-                clockLeft=position.Left;
-                clockRight=position.Right;
-                clockLookup=null;
+                tray=trayLookup.Result;
+                trayLookup=null;
             }
-            if(clockLookup==null && (lastClock==0 || unchecked(now-lastClock)>=10000))
+            bool contrast=SystemInformation.HighContrast;
+            int icons=contrast?0:profile.IconMode;
+            if(trayLookup==null && (lastTray==0 || unchecked(now-lastTray)>=(icons==0?10000:3000)))
             {
-                lastClock=now;
-                clockLookup=Task.Run((Func<Rectangle>)LocateClock);
+                lastTray=now;
+                trayLookup=Task.Run((Func<TrayBounds>)LocateTray);
             }
-            if(!Separate(captured,width,height,histogram,split,clockLeft,clockRight,
-                profile.LetterMode==0 || SystemInformation.HighContrast?0:profile.LetterMode,pixels))
+            if(!Separate(captured,width,height,histogram,split,tray.ClockLeft,tray.ClockRight,
+                contrast?0:profile.LetterMode,pixels,tray.IconLeft,tray.IconRight,icons))
             {
                 return false;
             }

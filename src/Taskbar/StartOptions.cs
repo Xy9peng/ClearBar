@@ -1,3 +1,4 @@
+// 2026/12/29 10:03:07  Xy9peng  同一材质心跳复用只读位图包，允许只请求图标。
 // 2026/12/28 19:36:00  Xy9peng  开始按钮按显示器保存选择，导入文件仅在澄栏解码。
 using System;
 using System.IO;
@@ -16,7 +17,7 @@ namespace ClearBar
         internal readonly string FileName;
         internal bool Requested {get{return Enabled && (Left || Style!=0);}}
         BitmapSource bitmap;
-        byte[] pixels;
+        byte[] pixels,packet;
         bool loaded;
 
         internal StartOptions(bool enabled,bool left,int style,string fileName)
@@ -134,13 +135,18 @@ namespace ClearBar
             return bitmap;
         }
 
-        internal byte[] Packet(int command)
+        /// <summary>把材质 command 和已解码的图标组成只读请求。layout 为假时不移动按钮。无有效变化返回空，相同请求复用上一包。</summary>
+        internal byte[] Packet(int command,bool layout=true)
         {
-            if(!Requested || (Style!=0 && Preview()==null))return null;
+            bool move=Left && layout;
+            if(!Enabled || (Style==0?!move:Preview()==null))return null;
+            byte flags=(byte)((move?1:0)|(Style!=0?2:0));
+            if(packet!=null && packet[4]==flags && BitConverter.ToInt32(packet,0)==command)return packet;
             byte[] data=new byte[8+Size*Size*4];
             BitConverter.GetBytes(command).CopyTo(data,0);
-            data[4]=(byte)((Left?1:0)|(Style!=0?2:0));
+            data[4]=flags;
             if(Style!=0)pixels.CopyTo(data,8);
+            packet=data;
             return data;
         }
     }

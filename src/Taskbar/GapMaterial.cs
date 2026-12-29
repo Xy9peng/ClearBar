@@ -1,3 +1,4 @@
+// 2026/12/29 15:33:10  Xy9peng  短时切换复用材质，连续闲置后归还该屏的隐藏窗口与合成器。
 // 2026/12/28 12:52:10  Xy9peng  按屏管理合成目标和媒体租用，切换屏幕编辑目标不重新打开文件。
 // 2026/12/24 14:09:53  Xy9peng  按系统图标、透明媒体、可选磨砂的顺序排列自有图层。
 // 2026/12/24 10:08:00  Xy9peng  保留自绘窗口的两端磨砂、中央透明，原生透明模式下复用相同材质。
@@ -70,6 +71,7 @@ namespace ClearBar
             ShapeVisual rim;
             readonly List<CompositionObject> optics=new List<CompositionObject>();
             EdgeWorker edges;
+            Timer backdropTimer;
             bool degraded;
             int mode,glassHeight,glassWidth;
             internal bool Degraded {get{return degraded;}}
@@ -188,12 +190,13 @@ namespace ClearBar
                 return true;
             }
 
-            /// <summary>在本进程创建不激活的材质窗口。owner 提供共享画刷和合成器，w 和 h 是物理像素尺寸。无返回值。</summary>
-            internal void Create(GapMaterial owner,int w,int h)
+            // 2026/12/29 11:08:50  Xy9peng  首帧建立桌面合成目标前即定位到本屏，避免先在主屏建立副屏材质。
+            /// <summary>使用 owner 的合成器，在物理坐标 x、y 创建宽 w、高 h 的隐藏材质窗，无返回值。</summary>
+            internal void Create(GapMaterial owner,int x,int y,int w,int h)
             {
                 // 不创建重定向位图，不抢焦点，不加入任务栏。材质窗口只放在系统任务栏之后。
                 CreateHandle(new CreateParams{Caption="ClearBar.Material",Style=unchecked((int)0x80000000),
-                    ExStyle=0x082000A0,Width=w,Height=h});
+                    ExStyle=0x082000A0,X=x,Y=y,Width=w,Height=h});
                 IntPtr ptr;
                 ((DesktopInterop)(object)owner.compositor).CreateDesktopWindowTarget(Handle,false,out ptr);
                 try
@@ -219,6 +222,7 @@ namespace ClearBar
                 if(style==mode && glassHeight==height && Engine.Optical(style) &&
                     (style==Engine.Gaussian || (glassWidth==width && SameClip(clip))))return;
                 ClearOptics();
+                if(backdropTimer!=null && style!=1 && style!=Engine.Gaussian){backdropTimer.Stop();}
                 mode=style;
                 if((style==1 || style==Engine.Gaussian) && blur==null)
                 {
@@ -258,9 +262,46 @@ namespace ClearBar
                 }
             }
 
-            /// <summary>将本窗口放在 bar 后方，x、y 为物理坐标，w、h 为物理宽高。回读位置与尺寸，返回是否符合预期。</summary>
-            internal bool Place(IntPtr bar,int x,int y,int w,int h)
+            // 2026/12/29 12:00:05  Xy9peng  副屏静止后系统有时不再更新背景画刷。只更新本进程的磨砂窗，不移动系统任务栏。
+            /// <summary>由计时器 sender 在 Tick 事件 e 中更新副屏背景。位置立即复原，失败则隐藏材质等待重新定位，无返回值。</summary>
+            void RefreshBackdrop(object sender,EventArgs e)
             {
+                if(Handle==IntPtr.Zero || !IsWindowVisible(Handle))
+                {
+                    backdropTimer.Stop();
+                    return;
+                }
+                IntPtr previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
+                if(previous==IntPtr.Zero){return;}
+                try
+                {
+                    Bounds box;
+                    if(!GetWindowRect(Handle,out box) || box.Right<=box.Left){return;}
+                    // 仅改变系统合成的取样原点，两次调用都禁止重绘、激活、改变大小、排列顺序及发送位置预告。
+                    const uint flags=0x061D;
+                    if(!SetWindowPos(Handle,IntPtr.Zero,box.Left+1,box.Top,0,0,flags)){return;}
+                    Bounds actual;
+                    if(!SetWindowPos(Handle,IntPtr.Zero,box.Left,box.Top,0,0,flags) ||
+                        !GetWindowRect(Handle,out actual) || actual.Left!=box.Left || actual.Top!=box.Top)
+                    {
+                        backdropTimer.Stop();
+                        ShowWindow(Handle,0);
+                    }
+                }
+                finally{SetThreadDpiAwarenessContext(previous);}
+            }
+
+            /// <summary>将本窗口放在 bar 后方，x、y 为物理坐标，w、h 为物理宽高。仅 secondary 副屏按需刷新磨砂，返回位置是否正确。</summary>
+            internal bool Place(IntPtr bar,int x,int y,int w,int h,bool secondary)
+            {
+                bool refresh=secondary && (mode==1 || mode==Engine.Gaussian);
+                if(refresh && backdropTimer==null)
+                {
+                    // 合并迟到的时钟消息，不在 UI 忙碌时追帧。液态玻璃使用独立折射源。
+                    backdropTimer=new Timer{Interval=88};
+                    backdropTimer.Tick+=RefreshBackdrop;
+                }
+                if(backdropTimer!=null){backdropTimer.Enabled=refresh;}
                 Bounds box;
                 if(IsWindowVisible(Handle) && GetWindow(Handle,3)==bar && GetWindowRect(Handle,out box) &&
                     box.Left==x && box.Top==y && box.Right==x+w && box.Bottom==y+h)
@@ -276,6 +317,7 @@ namespace ClearBar
             /// <summary>释放本屏合成对象并销毁自有窗口，保留其他屏幕共用的画刷。无参数和返回值。</summary>
             public void Dispose()
             {
+                if(backdropTimer!=null){backdropTimer.Dispose();backdropTimer=null;}
                 ClearOptics();
                 if(target!=null)
                 {
@@ -342,6 +384,7 @@ namespace ClearBar
         }
 
         int current=-1;
+        int hiddenAt;
         internal bool Initialized { get { return compositor!=null; } }
 
         /// <summary>在当前界面线程首次准备 Windows 合成器。线程队列与应用同寿命，无参数和返回值。</summary>
@@ -399,10 +442,15 @@ namespace ClearBar
             HideSurfaces();
         }
 
+        /// <summary>停止本屏媒体并隐藏材质。复用已有外观检查，在连续闲置十秒后释放隐藏目标，不另设定时器。</summary>
         internal void Hide()
         {
             StopMedia();
             HideSurfaces();
+            if(current==0 && compositor!=null && unchecked((uint)(Environment.TickCount-hiddenAt))>=10000u)
+            {
+                ReleaseSurfaces();
+            }
         }
 
         void HideSurfaces()
@@ -414,6 +462,8 @@ namespace ClearBar
                 {
                     surface.SetMode(compositor,0);
                 }
+                // 只记实际隐藏的时刻。后续的原生外观检查不能不断把回收时间推后。
+                hiddenAt=Environment.TickCount;
                 current=0;
             }
         }
@@ -472,6 +522,16 @@ namespace ClearBar
             finally {SetThreadDpiAwarenessContext(previous);}
         }
 
+        // 高对比度或关闭系统透明时，已有原生路径不额外启用多屏磨砂层。
+        internal static bool BlurAvailable
+        {
+            get
+            {
+                return !SystemParameters.HighContrast &&
+                    !object.Equals(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","EnableTransparency",1),0);
+            }
+        }
+
         /// <summary>按 layouts 和 style 更新材质，返回是否成功。预备参数 warm 只允许创建隐藏目标，失败清除自有材质。</summary>
         internal bool Update(IReadOnlyDictionary<IntPtr,Segments.Layout> layouts,int style,bool warm=false)
         {
@@ -479,7 +539,8 @@ namespace ClearBar
             SplitTotal=split?layouts.Count:0;
             SplitApplied=0;
             bool picture=style==Engine.Picture;
-            bool hasMedia=Engine.IsMedia(style);
+            // 2026/12/29 11:09:42  Xy9peng  空路径只保留用户选择的基底，不分配播放器和透明媒体窗口。
+            bool hasMedia=Engine.IsMedia(style) && !string.IsNullOrEmpty(profile.MediaFile(style));
             Pending=Degraded=false;
             style=profile.Material(style);
             if(!warm && style==0 && !hasMedia)
@@ -487,8 +548,7 @@ namespace ClearBar
                 Hide();
                 return true;
             }
-            if((style==1 || Engine.Optical(style)) && (SystemParameters.HighContrast ||
-                object.Equals(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","EnableTransparency",1),0)))
+            if((style==1 || Engine.Optical(style)) && !BlurAvailable)
             {
                 Dispose();
                 return false;
@@ -523,6 +583,8 @@ namespace ClearBar
                         DropSurface(bar);
                     }
                 }
+                var display=probe as DisplayProbe;
+                bool secondary=display!=null && !display.Target.Primary;
                 foreach(var item in layouts)
                 {
                     IntPtr bar=item.Key;
@@ -564,11 +626,11 @@ namespace ClearBar
                         {
                             surface=new Surface();
                             surfaces.Add(bar,surface);
-                            surface.Create(this,w,h);
+                            surface.Create(this,x,y,w,h);
                         }
                         if(added || current!=style || (Engine.Optical(style) && !surface.Degraded))
                             surface.SetMode(compositor,style,h,w,clip);
-                        if(!surface.Clip(clip) || (!warm && !surface.Place(front,x,y,w,h)))
+                        if(!surface.Clip(clip) || (!warm && !surface.Place(front,x,y,w,h,secondary)))
                         {
                             if(split){DropSurface(bar);continue;}
                             return false;

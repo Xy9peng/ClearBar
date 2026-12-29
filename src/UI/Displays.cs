@@ -1,3 +1,4 @@
+// 2026/12/29 16:10:09  Xy9peng  选择屏幕时同时读回系统图标颜色，不回写其它屏幕。
 // 2026/12/28 15:06:28  Xy9peng  按当前桌面源数量收起分屏入口，保留已断开屏幕的独立设置。
 // 2026/12/28 13:50:42  Xy9peng  用实际桌面位置呈现可展开的图形选屏，切换配置按方向平移。
 // 2026/12/28 12:52:10  Xy9peng  集中处理屏幕选择、托盘入口、热插拔和多屏状态。切换编辑目标不向任务栏发令。
@@ -299,6 +300,7 @@ namespace ClearBar
                 ((Slider)panel.FindName("BarSlider")).Value=Engine.BarTransparency;
                 ((ComboBox)panel.FindName("SplitBase")).SelectedIndex=Engine.Editing.SplitIndex;
                 ((ComboBox)panel.FindName("Letters")).SelectedIndex=Engine.LetterMode;
+                ((ComboBox)panel.FindName("SystemIcons")).SelectedIndex=Engine.IconMode;
                 ((CheckBox)panel.FindName("Untinted")).IsChecked=Engine.AutoAcrylic;
                 windowSettings.SelectMode(normalStyle);
                 Highlight();
@@ -378,6 +380,13 @@ namespace ClearBar
             {
                 details=Locale.Text("NativeFallback");
             }
+            // 2026/12/29 10:03:07  Xy9peng  多屏的材质已就绪时，也要显示开始按钮有哪项保持了系统设置。
+            var warning=editing.AppearanceWarning!=""?editing:screens.Find(view=>view.AppearanceWarning!="");
+            if(complete && warning!=null)
+            {
+                details=(screens.Count>1?DisplayName(warning)+" · ":"")+warning.AppearanceWarning;
+                title=Locale.Text("Partial");
+            }
             Set(title,details,complete);
             if(screens.Count>1)
             {
@@ -385,7 +394,7 @@ namespace ClearBar
                 foreach(var view in screens)
                 {
                     rows.Add(DisplayName(view)+"\n"+view.title+" · "+view.renderer+
-                        (view.ok && !view.Fallback && !(view.profile.Start.Requested && !view.native.StartApplied)?"":" · "+view.detail));
+                        (view.ok && !view.Fallback && view.AppearanceWarning==""?"":" · "+view.detail));
                 }
                 string text=string.Join("\n",rows);
                 HelpTips.Show(detail,text);
@@ -446,10 +455,11 @@ namespace ClearBar
             pointerTimer.IsEnabled=segments.Applied.Count>0 && guard.Alive;
         }
 
-        /// <summary>只重试正在发现原生端点的屏幕或等待登录的桌面。</summary>
+        // 2026/12/29 10:46:34  Xy9peng  复用临时启动计时器，正常屏幕不跟着重新提交材质。
+        /// <summary>只重试等待原生端点、折射首帧或登录桌面的屏幕。</summary>
         void RetryPending()
         {
-            foreach(var view in screens){if(view.Pending){view.Dirty=true;}}
+            foreach(var view in screens){if(view.Pending || view.gaps.Pending){view.Dirty=true;}}
             ApplyDisplays();
         }
 

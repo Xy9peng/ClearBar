@@ -23,9 +23,10 @@ namespace ClearBar
         Process monitor;
         readonly Dictionary<IntPtr,string> registered=new Dictionary<IntPtr,string>();
 
-        /// <summary>零等待查询自己启动的恢复进程。handle 为子进程安全句柄，milliseconds 为等待上限。返回等待状态。</summary>
+        // 2026/12/29 11:05:50  Xy9peng  保护进程和两个折射助手共用零等待的存活检查。
+        /// <summary>查询澄栏进程的安全句柄 handle，milliseconds 为等待上限。零等待时返回 258 表示仍在运行。</summary>
         [DllImport("kernel32.dll")]
-        static extern uint WaitForSingleObject(Microsoft.Win32.SafeHandles.SafeProcessHandle handle,uint milliseconds);
+        internal static extern uint WaitForSingleObject(Microsoft.Win32.SafeHandles.SafeProcessHandle handle,uint milliseconds);
 
         [DllImport("user32.dll")]
         static extern int GetWindowLong(IntPtr window,int index);
@@ -263,7 +264,11 @@ namespace ClearBar
                     bool ending=GetSystemMetrics(0x2000)!=0;
                     try{Engine.ReadStyle();}
                     catch(Exception){Engine.Logging=false;Engine.RestartOnCrash=false;}
-                    if(code!=0 && !closing){Diagnostics.Fault("unexpected exit",code);}
+                    // 2026/12/29 12:17:18  Xy9peng  无关闭通知时零退出码也可能伴随托盘失联。只记固定分类与数值，不据此推测原因或重启。
+                    if(!closing && (code!=0 || !ending))
+                    {
+                        Diagnostics.Fault("unexpected exit",code);
+                    }
                     if(Reportable(code,closing,restarted,uptime,ending))
                     {
                         int error=code;
@@ -278,7 +283,8 @@ namespace ClearBar
                         }
                         FailureReport.Launch(early?FailureStage.Startup:FailureStage.Runtime,error);
                     }
-                    Log("parent="+parentId+" exit=0x"+code.ToString("X8")+" restored="+recovered+" uptime="+(long)uptime.TotalSeconds);
+                    Log("parent="+parentId+" exit=0x"+code.ToString("X8")+" restored="+recovered+
+                        " uptime="+(long)uptime.TotalSeconds+" closing="+closing+" sessionEnding="+ending);
                     if(!recovered || closing || !ShouldRestart(code,restarted,uptime,GetSystemMetrics(0x2000)!=0))
                     {
                         Log("restart skipped");

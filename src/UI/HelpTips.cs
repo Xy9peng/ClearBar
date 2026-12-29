@@ -1,3 +1,5 @@
+// 2026/12/29 16:10:09  Xy9peng  为系统图标提供独立的行提示与辅助说明。
+// 2026/12/29 14:17:08  Xy9peng  为主题行和下拉框提供同一说明。
 // 2026/12/28 12:52:10  Xy9peng  为显示器选择和独立开关提供键盘说明与悬停提示。
 using System;
 using System.Windows;
@@ -59,7 +61,9 @@ namespace ClearBar
             foreach(string name in names) Set((FrameworkElement)panel.FindName(name),key);
         }
 
-        static void Row(Grid panel,string key,string name)
+        // 2026/12/29 14:53:04  Xy9peng  同一滑块在切换主题时一起更新行提示和控件提示。
+        /// <summary>按 panel 中的 name 查找控件，并用 key 同步控件和父行的提示与辅助功能帮助。</summary>
+        internal static void Row(Grid panel,string key,string name)
         {
             var control=(FrameworkElement)panel.FindName(name);
             Set(control,key);
@@ -98,10 +102,11 @@ namespace ClearBar
             For(panel,"TintHint","PickTint","ColorLabel");
             For(panel,"BarHint","BarSlider","BarLine");
             Row(panel,"InkHint","Letters");
+            Row(panel,"SystemIconsHint","SystemIcons");
             For(panel,ReapplyKey,"Refresh");
             For(panel,"CountInfo","SkipCount","JoinCount");
-            Row(panel,"PanelHint","PanelSlider");
-            Row(panel,"GlassHint","GlassMode");
+            Row(panel,Engine.SoftTheme?"DepthHint":"PanelHint","PanelSlider");
+            Row(panel,"PanelThemeHint","ThemeChoice");
             Row(panel,"NativeHint","Native");
             For(panel,"StartHint","StartSettings","StartEnable","StartAccept");
             For(panel,"StartLeft","StartLeft");

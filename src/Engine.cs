@@ -1,3 +1,5 @@
+// 2026/12/29 16:10:09  Xy9peng  系统图标与任务栏文字分别使用当前屏幕的三档颜色。
+// 2026/12/29 14:17:08  Xy9peng  保留面板偏好的旧位置。开启的旧样式迁移为拟态，其余使用简洁。
 // 2026/12/28 13:48:05  Xy9peng  停用日期触发主题，保留旧配置槽位和用户解锁的选择。
 // 2026/12/28 12:52:10  Xy9peng  统一设置沿用旧格式，逐屏配置附加到历史之后，发送更新时不涉及任何设备路径。
 // 2026/12/24 14:09:53  Xy9peng  保存深色、独立媒体底色、文字、玻璃界面和诊断偏好，保留旧配置索引。
@@ -21,7 +23,10 @@ namespace ClearBar
         static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ClearBar");
         static readonly string Preferences=Path.Combine(Root,"appearance.txt");
         internal static readonly string Regions=Path.Combine(Root,"segments.txt");
+        // 2026/12/29 14:53:04  Xy9peng  简洁和拟态的滑块各记一项，保留旧版透明度所在行。
         public static int PanelTransparency=55;
+        internal static int PanelDepth=50;
+        const string DepthPrefix="panel-depth-v1|";
         internal static bool RestartOnCrash=true;
         internal const int Split=3,Motion=4,Picture=5,Liquid=6,Gaussian=7;
         internal static bool Optical(int style){return style==Liquid || style==Gaussian;}
@@ -34,6 +39,7 @@ namespace ClearBar
         internal static int PicturePosition {get{return Editing.PicturePosition;} set{Editing.PicturePosition=value;}}
         internal static int PictureScale {get{return Editing.PictureScale;} set{Editing.PictureScale=value;}}
         internal static int LetterMode {get{return Editing.LetterMode;} set{Editing.LetterMode=value;}}
+        internal static int IconMode {get{return Editing.IconMode;} set{Editing.IconMode=value;}}
         internal static uint Tint {get{return Editing.Tint;} set{Editing.Tint=value;}}
         internal static uint DarkTint {get{return Editing.DarkTint;} set{Editing.DarkTint=value;}}
         internal static bool AutoAcrylic {get{return Editing.AutoAcrylic;} set{Editing.AutoAcrylic=value;}}
@@ -91,7 +97,7 @@ namespace ClearBar
         }
         internal static bool Notifications;
         internal const uint DefaultDark=0x18283D;
-        internal static bool NativePreferred=true,ClearGlass;
+        internal static bool NativePreferred=true,SoftTheme;
         internal static volatile bool Logging=true;
         internal static readonly int[] Retention={1,7,30};
         internal static int KeepDays=7;
@@ -155,7 +161,21 @@ namespace ClearBar
             PictureGlass=lines.Length>22 && lines[22]=="1";
             LetterMode=Percent(lines,23,0,0);
             if(LetterMode>2){LetterMode=0;}
-            ClearGlass=lines.Length>24 && lines[24]=="1";
+            SoftTheme=lines.Length>24 && lines[24]=="1";
+            PanelDepth=50;
+            // 从扩展区读取，忽略未知或损坏的值，媒体和屏幕记录仍在原位置。
+            for(int n=32;n<lines.Length;n++)
+            {
+                if(lines[n].StartsWith(DepthPrefix,StringComparison.Ordinal))
+                {
+                    int value;
+                    if(int.TryParse(lines[n].Substring(DepthPrefix.Length),out value) && value>=0 && value<=100)
+                    {
+                        PanelDepth=value;
+                    }
+                    break;
+                }
+            }
             Logging=lines.Length<26 || lines[25]=="1";
             int days=Percent(lines,26,1,7);
             KeepDays=Array.IndexOf(Retention,days)<0?7:days;
@@ -230,11 +250,17 @@ namespace ClearBar
                 NativePreferred?"1":"0",profile.PicturePath,profile.PicturePosition.ToString(),profile.PictureScale.ToString(),profile.Tint.ToString("X6"),
                 profile.SplitGlass?"1":"0",Notices?"1":"0",Unlocked.ToString(),Theme.ToString(),ReleaseMinutes.ToString(),"0",
                 profile.DarkTint.ToString("X6"),profile.MotionGlass?"1":"0",profile.PictureGlass?"1":"0",profile.LetterMode.ToString(),
-                ClearGlass?"1":"0",Logging?"1":"0",KeepDays.ToString(),profile.AutoAcrylic?"1":"0",
+                SoftTheme?"1":"0",Logging?"1":"0",KeepDays.ToString(),profile.AutoAcrylic?"1":"0",
                 // 旧候选版仍可读回最后一次常规模式对应的选择。
                 ((int)Fullscreen).ToString(),profile.Targets[i].ToString(),string.Join(",",profile.Targets)};
             string[] lines=RecentMedia.Append(fields,profile.MediaPath,profile.PicturePath);
             lines=Displays.Append(lines);
+            // 只追加非默认值，并让来源选择始终是最后一行，兼容旧版本读取。
+            if(PanelDepth!=50)
+            {
+                Array.Resize(ref lines,lines.Length+1);
+                lines[lines.Length-1]=DepthPrefix+PanelDepth.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
             if(Source!=DeliveryMode.Auto)
             {
                 Array.Resize(ref lines,lines.Length+1);

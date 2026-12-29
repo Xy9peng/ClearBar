@@ -1,3 +1,4 @@
+// 2026/12/29 14:11:25  Xy9peng  用 .17 版本验证十二种语言的故障反馈。
 using System;
 using System.IO;
 using System.Threading;
@@ -33,7 +34,7 @@ partial class Tests
                 bool valid=true;
                 foreach(FailureStage phase in Enum.GetValues(typeof(FailureStage)))
                 {
-                    var item=new FailureReport(phase,0,"1.0.20261228.16",26200,new string[0]);
+                    var item=new FailureReport(phase,0,"1.0.20261229.17",26200,new string[0]);
                     string encoded=item.Payload(false);
                     valid&=encoded.StartsWith("kind=0&") && !encoded.Contains("&diag=") &&
                         item.Preview(false).Contains("Stage="+phase) && !string.IsNullOrEmpty(Locale.Text("FaultConsent"));
@@ -41,7 +42,7 @@ partial class Tests
                 Assert(valid,"failure feedback text protocol "+Locale.Codes[i]);
             }
             Locale.Index=0;
-            var sample=new FailureReport(FailureStage.Runtime,unchecked((int)0xC0000005),"1.0.20261228.16",26200,
+            var sample=new FailureReport(FailureStage.Runtime,unchecked((int)0xC0000005),"1.0.20261229.17",26200,
                 new[]{"20261228110000 ! crash 0xC0000005"});
             string payload=sample.Payload(true);
             string data=payload.Substring(payload.IndexOf("&diag=",StringComparison.Ordinal)+6).Replace('-','+').Replace('_','/');
