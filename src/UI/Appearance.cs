@@ -224,6 +224,36 @@ namespace ClearBar
             };
         }
 
+        readonly PanelComposition composition=new PanelComposition();
+
+        // WPF 窗口钩子中只作标记，在消息返回后再撤销面板材质，避免重入。
+        void LoseFrame(DesktopEvent reason)
+        {
+            if(!composition.Lost())return;
+            glass=false;
+            Diagnostics.Mark(reason);
+            Dispatcher.BeginInvoke(new Action(delegate
+            {
+                if(quitting || !composition.Pending)return;
+                ReleasePanelGlass();
+                PanelTheme.Adjust((Grid)Content,Engine.Look,false,Engine.PanelLevel(Engine.Look));
+            }));
+        }
+
+        void RetryFrame()
+        {
+            if(quitting || !composition.Due())return;
+            var hwnd=Controller;
+            var source=System.Windows.Interop.HwndSource.FromHwnd(hwnd);
+            if(source==null || source.IsDisposed || source.CompositionTarget==null)return;
+            if(!composition.Recovered(PanelComposition.Extend(hwnd)))return;
+            source.CompositionTarget.BackgroundColor=Colors.Transparent;
+            SetBackdrop(hwnd);
+            if(composition.Pending)return;
+            Diagnostics.Mark(DesktopEvent.FrameBack);
+            PanelTheme.Adjust((Grid)Content,Engine.Look,glass,Engine.PanelLevel(Engine.Look));
+        }
+
         // 2026/12/29 14:17:08  Xy9peng  两个面板主题共用系统底色，无需单独取景、定位或等待窗口移动。
         // 2026/12/29 14:53:04  Xy9peng  拟态使用实色底板，切换时也关闭系统的桌面亚克力。
         /// <summary>根据当前主题和系统透明选项设置 hwnd 的系统底板，更新本窗口可用的透明能力。</summary>
@@ -232,7 +262,9 @@ namespace ClearBar
             bool liquid=Engine.Look==PanelLook.Liquid;
             int type=SystemParameters.HighContrast || Engine.SoftTheme || liquid?1:3;
             glass=false;
-            if(hwnd==IntPtr.Zero || DwmSetWindowAttribute(hwnd,38,ref type,4)!=0 ||
+            int hr=hwnd==IntPtr.Zero || composition.Pending?-1:DwmSetWindowAttribute(hwnd,38,ref type,4);
+            if(hr==PanelComposition.Disabled)LoseFrame(DesktopEvent.AttributeLost);
+            if(hr!=0 ||
                 SystemParameters.HighContrast || Engine.SoftTheme || (liquid && !Engine.HardwareAcceleration))
             {
                 ReleasePanelGlass();
@@ -319,6 +351,7 @@ namespace ClearBar
             acceleration.IsChecked=Engine.HardwareAcceleration;
             acceleration.Click+=delegate
             {
+                Diagnostics.Mark(DesktopEvent.Acceleration);
                 PanelTheme.SetAcceleration(acceleration.IsChecked==true,this);
                 if(Engine.Look==PanelLook.Liquid)
                 {
@@ -334,6 +367,7 @@ namespace ClearBar
             {
                 // 语言刷新期间可能暂时没有选中项，不能把它当成用户切回简洁。
                 if(theme.SelectedIndex<0 || (int)Engine.Look==theme.SelectedIndex){return;}
+                Diagnostics.Mark(DesktopEvent.PanelTheme);
                 Engine.Look=(PanelLook)theme.SelectedIndex;
                 SetBackdrop(Controller);
                 PanelTheme.Apply(panel,Engine.Look,glass);

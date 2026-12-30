@@ -2124,14 +2124,14 @@ partial class Tests
         Assert(rejected,"oversized bulletin rejected");
         for(int index=0;index<4;index++)
         {
-            var form=Feedback.Encode(index,"A&B","测试\n• +","","1.0.20261224.07","snapshot");
-            Assert(form.Contains("snapshot") && Feedback.Encode(index,"title","abc","","1.0.20261224.07","")==null,
-                "mandatory diagnostic for category "+index);
+            var form=Feedback.Encode(index,"A&B","测试\n• +","","1.0.20261224.07");
+            Assert(Uri.UnescapeDataString(form).Contains("&body=测试\n• +&contact=") && !form.Contains("&diag="),
+                "no hidden diagnosis in feedback body for category "+index);
             Assert(form.StartsWith("kind="+index+"&title=A%26B") && form.Contains("%0A") &&
                 !form.Contains("Users") && !form.Contains("Gmail"),"private feedback category "+index);
         }
-        Assert(Feedback.Encode(4,"title","body","","1","snapshot")==null && Feedback.Encode(0,"a\nb","x","","1","snapshot")==null &&
-            Feedback.Encode(0,"title","x","bad","1","snapshot")==null && Feedback.Encode(0," ","x","","1","snapshot")==null,
+        Assert(Feedback.Encode(4,"title","body","","1")==null && Feedback.Encode(0,"a\nb","x","","1")==null &&
+            Feedback.Encode(0,"title","x","bad","1")==null && Feedback.Encode(0," ","x","","1")==null,
             "reject invalid categories, headers, contacts and empty title");
         foreach(double second in new[]{0.0,1.5,4.2,7.7,9.3})
         {
@@ -2267,7 +2267,7 @@ partial class Tests
                 timeout.IsCancellationRequested,"feedback deadline ignores late completion");
         }
         string log="Windows 11 synthetic";
-        string form=Feedback.Encode(0,"Bug","details","","1.0.20261225.11",log);
+        string form=Feedback.Encode(0,"Bug","details","","1.0.20261225.11");
         Assert(Feedback.IncludeFiles(form,new FeedbackFile[0],log).Contains("&contact=&version=1.0.20261225.11&count=0&diag="),"empty email plus previewed diagnostic attachment");
     }
 
@@ -2442,13 +2442,17 @@ partial class Tests
         Assert(previousStable.Tag==target && Upgrade.SelectPrevious(previousStable,current).Name=="ClearBar-"+target+"-win-x64-Setup.exe" &&
             !Updates.Decode(System.Text.Encoding.UTF8.GetBytes(entry(current)),current).NewVersion,
             ".21 rolls back to .18 and does not prompt again");
+        const string nextStable="1.0.20261230.22";
+        var rollback22=Updates.Previous(nextStable,(url,limit)=>list(entry(nextStable)+","+entry(current)+","+entry(target)));
+        Assert(Updates.Decode(System.Text.Encoding.UTF8.GetBytes(entry(nextStable)),current).NewVersion &&
+            rollback22.Tag==current && Upgrade.SelectPrevious(rollback22,nextStable)!=null,".21 upgrades to .22 and remains the rollback target");
     }
 
     /// <summary>用候选程序 path 的本地样本校验附件选择、完整性与版本约束。无网络访问，不执行或修改安装包。</summary>
     static void CheckUpgrade(string path)
     {
         CheckRollback();
-        const string next="1.0.20261230.21",before="1.0.20261229.18";
+        const string next="1.0.20261230.22",before="1.0.20261230.21";
         string name="ClearBar-"+next+"-win-x64-Setup.exe";
         string url="https://github.com/Xy9peng/ClearBar/releases/download/"+next+"/"+name;
         var file=new ReleaseFile{Name=name,State="uploaded",Url=url,Size=new FileInfo(path).Length};
@@ -2602,10 +2606,9 @@ partial class Tests
         lines[24]="1";
         Engine.Decode(lines);
         var text=Diagnostics.Snapshot(2,1,0);
-        Assert(!text.Contains("UTC /") && text.Contains("XAML=1") && text.Length<=Diagnostics.MaxReport,
-            "disabled history only supplies previewed snapshot");
-        Assert(Feedback.Encode(0,"t",new string('测',2000),"","1",new string('x',960))!=null &&
-            Feedback.Encode(0,"t","z","","1",new string('x',961))==null,"feedback transport limit");
+        Assert(text=="","disabled logging omits the current snapshot and all events");
+        Assert(Feedback.Encode(0,"t",new string('测',3000),"","1")!=null &&
+            Feedback.Encode(0,"t",new string('x',3001),"","1")==null,"feedback transport limit");
         string path=Path.GetTempFileName();
         try
         {
@@ -2693,7 +2696,7 @@ partial class Tests
             var pair=new[]{image,log};
             Assert(!FeedbackFile.Fits(pair,pair) && FeedbackFile.Fits(pair,new[]{image}) &&
                 !FeedbackFile.Fits(pair,new[]{new FeedbackFile{Bytes=new byte[FeedbackFile.MaxBytes]}}),"attachment limits");
-            string encoded=Feedback.Encode(0,"test","body","","1.0.20261224.09","snapshot");
+            string encoded=Feedback.Encode(0,"test","body","","1.0.20261224.09");
             string sent=Feedback.IncludeFiles(encoded,pair);
             Assert(sent.StartsWith("kind=files0&") && sent.Contains("&count=2&type0=png&file0=") &&
                 sent.EndsWith("&type1=txt&file1=dGVzdCBsb2c") && !sent.Contains(log.Name) &&
@@ -2768,12 +2771,10 @@ partial class Tests
             for(int n=0;n<25;n++) records.Add(stamp+Diagnostics.Event(Step.Notice,n,304,null));
             File.WriteAllLines(path,records.ToArray());
             var recent=Diagnostics.Recent(path,7,now);
-            var preview=new System.Text.StringBuilder(new string('X',600));
-            Diagnostics.AppendRecent(preview,recent);
-            string sample=preview.ToString();
+            string sample=Diagnostics.LogText("Windows 26200",recent);
             Assert(recent.Length==28 && !sample.Contains(path) && sample.Contains("Release 8001 000 Timeout") &&
                 sample.Contains("Version 3 000 Format") && sample.Contains("Upload 12 403 HTTP") &&
-                sample.Length<=Diagnostics.MaxReport,"stage, timing, HTTP, privacy and failure priority");
+                sample.Length<=Diagnostics.MaxDetail,"single log preserves stage, timing, HTTP and failures");
         }
         finally{Engine.Logging=logging;if(File.Exists(path)) File.Delete(path);}
     }
@@ -2806,23 +2807,21 @@ partial class Tests
             data.Add("sensitive text");
             data.Add(line(now.AddDays(-32)));
             File.WriteAllLines(events,data);
-            string detail;
-            string summary=Diagnostics.Snapshot(1,1,0,true,out detail,events);
-            Assert(summary.Length<=Diagnostics.MaxReport && detail.Length>summary.Length &&
+            string detail=Diagnostics.Snapshot(1,1,0,events);
+            Assert(detail.Length<=Diagnostics.MaxDetail && detail.Contains("XAML=") &&
                 detail.Contains(data[0]) && detail.Contains(data[499]) && !detail.Contains(data[501]) &&
                 !detail.Contains("sensitive") && detail.StartsWith("Windows "),"diagnostic attachment contains only retained structured events");
-            var form=Feedback.Encode(0,"test","test","","1.0.20261224.09",summary);
+            var form=Feedback.Encode(0,"test","test","","1.0.20261224.09");
             var packet=Feedback.IncludeFiles(form,new FeedbackFile[0],detail);
             string encoded=packet.Substring(packet.IndexOf("&diag=",StringComparison.Ordinal)+6).Replace('-','+').Replace('_','/');
             encoded=encoded.PadRight((encoded.Length+3)/4*4,'=');
             Assert(packet.StartsWith("kind=files0&") && packet.Contains("&count=0&diag=") &&
                 System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(encoded))==detail,
                 "diagnostic-only upload identical to preview");
-            Diagnostics.Snapshot(1,1,0,false,out detail,events);
-            Assert(detail=="","no log attachment without opt-in");
+            Assert(Feedback.IncludeFiles(form,new FeedbackFile[0],"")==form && !form.Contains("Windows"),
+                "removing the log sends only the form");
             Engine.Logging=false;
-            summary=Diagnostics.Snapshot(1,1,0,true,out detail,events);
-            Assert(detail=="" && !summary.Contains("UTC /"),"disabled logging excludes attachment");
+            Assert(Diagnostics.Snapshot(1,1,0,events)=="","disabled logging excludes attachment");
             Diagnostics.Retain(folder.FullName,7,true,now);
             Assert(!File.Exists(events) && !File.Exists(legacy) &&
                 File.ReadAllText(personal)=="leave this file alone","purge spares selected files");
@@ -3421,8 +3420,8 @@ partial class Tests
 #endif
         CheckUpgrade(path);
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.0.21.0","candidate version");
-        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261230.21","candidate product version");
+        Assert(app.GetName().Version.ToString()=="1.0.22.0","candidate version");
+        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261230.22","candidate product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||

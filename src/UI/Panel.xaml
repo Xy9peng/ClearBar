@@ -1439,10 +1439,10 @@
                     </ComboBox>
                     <Button x:Name="ClearLog" Grid.Column="2" Content="{DynamicResource CBPurge}" Padding="8,6" Foreground="#0362BD" FontSize="14"/>
                 </Grid>
-                <CheckBox x:Name="IncludeLog" IsEnabled="{Binding IsChecked, ElementName=Logging}" Margin="2,10,0,2" Cursor="Hand">
+                <CheckBox x:Name="IncludeLog" IsChecked="True" IsEnabled="{Binding IsChecked, ElementName=Logging}" Margin="2,10,0,2" Cursor="Hand">
                     <TextBlock Text="{DynamicResource CBIncludeLog}" TextWrapping="Wrap" FontSize="15" Foreground="#24496D"/>
                 </CheckBox>
-                <Button Style="{StaticResource Keycap}" x:Name="ReviewLog" Content="{DynamicResource CBReview}" Margin="0,8,0,0" FontSize="15" Background="#17007AFF" Foreground="{DynamicResource PanelAccent}"/>
+                <Button Style="{StaticResource Keycap}" x:Name="ReviewLog" IsEnabled="{Binding IsChecked, ElementName=IncludeLog}" Content="{DynamicResource CBReview}" Margin="0,8,0,0" FontSize="15" Background="#17007AFF" Foreground="{DynamicResource PanelAccent}"/>
                 <TextBlock Text="{DynamicResource CBFeedbackPrivacy}" TextWrapping="Wrap" Foreground="#324C65" FontSize="14" Margin="0,12,0,12"/>
                 <Border BorderThickness="0,1,0,0" BorderBrush="#29617D97" Margin="0,20,0,0" Padding="0,14,0,0">
                     <Button x:Name="Uninstall" Content="{DynamicResource CBUninstall}" FontSize="15" Padding="12,9"

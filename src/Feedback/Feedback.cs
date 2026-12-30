@@ -13,22 +13,18 @@ namespace ClearBar
 {
     internal static class Feedback
     {
-        /// <summary>验证类别 type、标题 title、详情 body、可选回复地址 contact 、版本 version 及确认的诊断 snapshot。返回表单或空值，不读取设备标识。</summary>
-        internal static string Encode(int type,string title,string body,string contact,string version,string snapshot)
+        /// <summary>只编码表单与版本。诊断日志由 IncludeFiles 作为一个可取消的附件添加。</summary>
+        internal static string Encode(int type,string title,string body,string contact,string version)
         {
             title=title.Trim();
             body=body.Trim();
             contact=contact.Trim();
-            if(string.IsNullOrWhiteSpace(snapshot) || snapshot.Length>Diagnostics.MaxReport){return null;}
             if(type<0 || type>3 || title.Length<1 || title.Length>80 || body.Length<1 || body.Length>3000 ||
                 contact.Length>150 || title.IndexOfAny(new[]{'\r','\n'})>=0 ||
                 (contact.Length>0 && !System.Text.RegularExpressions.Regex.IsMatch(contact,@"\A[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+\z")))
             {
                 return null;
             }
-            // 纯文字反馈保留原协议，四种类别都必须含诊断。
-            body+="\n\n── ClearBar Diagnostics ──\n"+snapshot;
-            if(body.Length>3000){return null;}
             return "kind="+type+"&title="+Uri.EscapeDataString(title)+"&body="+Uri.EscapeDataString(body)+
                 "&contact="+Uri.EscapeDataString(contact)+"&version="+Uri.EscapeDataString(version);
         }

@@ -164,6 +164,7 @@ namespace ClearBar
                 if(error!=null)
                 {
                     // 不记录可能夹带用户数据的异常消息或文件路径。
+                    if(eventName=="main failure" || eventName=="unhandled")Diagnostics.CaptureCrash(error);
                     Diagnostics.Fault(eventName,error.HResult);
                     var frames=new StackTrace(error,false);
                     eventName+=" "+error.GetType().FullName+" 0x"+error.HResult.ToString("X8");
@@ -220,6 +221,9 @@ namespace ClearBar
         /// <summary>监护同路径同会话的 parentId，restarted 表示其是否由恢复进程启动。先还原任务栏，再按崩溃类型决定是否重启至托盘，无返回值。</summary>
         internal static void Watch(int parentId,bool restarted)
         {
+            FailureStage? report=null;
+            int reportCode=0;
+            bool attempting=false;
             try
             {
                 using(var parent=Process.GetProcessById(parentId))
@@ -281,12 +285,15 @@ namespace ClearBar
                             early=message[0]=='s';
                             error=parsed;
                         }
-                        FailureReport.Launch(early?FailureStage.Startup:FailureStage.Runtime,error);
+                        report=early?FailureStage.Startup:FailureStage.Runtime;
+                        reportCode=error;
+                        Diagnostics.Milestone(recovered?RunState.Restored:RunState.RestoreFailed);
                     }
                     Log("parent="+parentId+" exit=0x"+code.ToString("X8")+" restored="+recovered+
                         " uptime="+(long)uptime.TotalSeconds+" closing="+closing+" sessionEnding="+ending);
                     if(!recovered || closing || !ShouldRestart(code,restarted,uptime,GetSystemMetrics(0x2000)!=0))
                     {
+                        if(report.HasValue)Diagnostics.Milestone(RunState.RestartSkipped);
                         Log("restart skipped");
                         return;
                     }
@@ -294,6 +301,7 @@ namespace ClearBar
                     // 主进程可能在保护启动后调整开关。还原完成后才读取最终偏好，关闭时仅停止重启。
                     if(!Engine.RestartOnCrash)
                     {
+                        Diagnostics.Milestone(RunState.RestartOff);
                         Log("restart disabled");
                         return;
                     }
@@ -304,21 +312,32 @@ namespace ClearBar
                     if(System.Threading.EventWaitHandle.TryOpenExisting(SignalName,out existing))
                     {
                         existing.Dispose();
+                        Diagnostics.Milestone(RunState.RestartSkipped);
                         Log("restart skipped: instance active");
                         return;
                     }
                     if(GetSystemMetrics(0x2000)==0)
                     {
+                        attempting=true;
+                        Diagnostics.Milestone(RunState.Restarting);
                         using(var next=Process.Start(new ProcessStartInfo(Application.ExecutablePath,"--recover"){UseShellExecute=false}))
                         {
+                            Diagnostics.Milestone(RunState.Launched);
+                            attempting=false;
                             Log("restart pid="+next.Id);
                         }
                     }
+                    else Diagnostics.Milestone(RunState.RestartSkipped);
                 }
             }
             catch(Exception error)
             {
+                if(attempting)Diagnostics.Milestone(RunState.RestartFailed);
                 Log("recovery failed",error);
+            }
+            finally
+            {
+                if(report.HasValue)FailureReport.Launch(report.Value,reportCode);
             }
         }
 

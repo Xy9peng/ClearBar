@@ -71,6 +71,7 @@ namespace ClearBar
             }
             screens.Clear();
             screens.AddRange(next);
+            CaptureDisplayState();
             topologyDirty=reconnect=false;
             trayTarget=null;
             var selected=map.Independent?screens.Find(view=>view.target.Key!="" && view.target.Key==map.Selected):null;
@@ -83,6 +84,17 @@ namespace ClearBar
                 EditScreen(editing);
             }
             return true;
+        }
+
+        void CaptureDisplayState()
+        {
+            if(!Engine.Logging)return;
+            Diagnostics.Topology(screens.Count);
+            for(int i=0;i<screens.Count;i++)
+            {
+                var view=screens[i];
+                Diagnostics.ScreenState(i,view.target,view.style,view.route,view.native.LastError);
+            }
         }
 
         /// <summary>判断 view 是否可安全编辑。无法辨认的设备不允许覆盖已保存的独立外观。</summary>
@@ -337,6 +349,7 @@ namespace ClearBar
                 if(mode<0){Reapply(null,EventArgs.Empty);}else{Choose(mode);}
                 return;
             }
+            Diagnostics.Mark(mode<0?DesktopEvent.Reapply:DesktopEvent.ModeChange);
             if(mode>=0)
             {
                 trayTarget.profile.Normal=mode;

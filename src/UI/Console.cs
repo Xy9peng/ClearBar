@@ -253,16 +253,16 @@ namespace ClearBar
         bool syncMedia,sending;
         System.Threading.CancellationTokenSource cancelFeedback;
         int diagnosticRoute;
-        string report="",diagnosticFile="";
+        string diagnosticFile="";
         CheckBox includeLog;
 
         void ExpireReport()
         {
-            if(report.Length==0) return;
+            if(diagnosticFile.Length==0) return;
             if(page==3 || page==5) RefreshReport();
             else
             {
-                report=diagnosticFile="";
+                diagnosticFile="";
                 ((TextBox)((Grid)Content).FindName("Report")).Clear();
             }
         }
@@ -271,9 +271,9 @@ namespace ClearBar
         void RefreshReport()
         {
             if(!Engine.Logging) includeLog.IsChecked=false;
-            report=Diagnostics.Snapshot(style,diagnosticRoute,native.LastError,includeLog.IsChecked==true,out diagnosticFile);
+            diagnosticFile=includeLog.IsChecked==true?Diagnostics.Snapshot(style,diagnosticRoute,native.LastError):"";
             var preview=(TextBox)((Grid)Content).FindName("Report");
-            preview.Text=diagnosticFile.Length==0?report:report+"\n\n── ClearBar-Diagnostics.txt ──\n"+diagnosticFile;
+            preview.Text=diagnosticFile;
             preview.ScrollToHome();
         }
 
@@ -284,6 +284,7 @@ namespace ClearBar
             var keep=(ComboBox)panel.FindName("Retention");
             var state=(TextBlock)panel.FindName("SendState");
             includeLog=(CheckBox)panel.FindName("IncludeLog");
+            includeLog.IsChecked=Engine.Logging;
             includeLog.Click+=delegate{RefreshReport();};
             enabled.IsChecked=Engine.Logging;
             keep.SelectedIndex=Array.IndexOf(Engine.Retention,Engine.KeepDays);
@@ -297,6 +298,13 @@ namespace ClearBar
                 {
                     SaveChanges();
                     state.Text=Diagnostics.Clean(false)?"":Locale.Text("Error");
+                    TrackSession(Controller,Engine.Logging);
+                    if(!old && Engine.Logging)
+                    {
+                        Diagnostics.Milestone(RunState.Run);
+                        CaptureDisplayState();
+                        includeLog.IsChecked=true;
+                    }
                 }
                 catch(Exception)
                 {
@@ -316,6 +324,7 @@ namespace ClearBar
             ((Button)panel.FindName("ClearLog")).Click+=delegate
             {
                 state.Text=Locale.Text(Diagnostics.Clean(true)?"Cleared":"Error");
+                CaptureDisplayState();
                 includeLog.IsChecked=false;
                 RefreshReport();
             };
@@ -626,7 +635,7 @@ namespace ClearBar
             var body=(TextBox)panel.FindName("Details");
             var contact=(TextBox)panel.FindName("Contact");
             var state=(TextBlock)panel.FindName("SendState");
-            string payload=Feedback.Encode(type,title.Text,body.Text,contact.Text,Forms.Application.ProductVersion,report);
+            string payload=Feedback.Encode(type,title.Text,body.Text,contact.Text,Forms.Application.ProductVersion);
             if(payload==null)
             {
                 state.SetResourceReference(TextBlock.TextProperty,"CBIncomplete");
@@ -639,7 +648,7 @@ namespace ClearBar
                 return;
             }
             var files=feedbackFiles.ToArray();
-            string detail=diagnosticFile;
+            string detail=includeLog.IsChecked==true && Engine.Logging?diagnosticFile:"";
             if(includeLog.IsChecked==true && detail.Length==0)
             {
                 state.SetResourceReference(TextBlock.TextProperty,"CBFileNotSent");
@@ -685,7 +694,7 @@ namespace ClearBar
                 contact.Clear();
                 feedbackFiles.Clear();
                 ShowAttachments(panel);
-                includeLog.IsChecked=false;
+                includeLog.IsChecked=Engine.Logging;
                 RefreshReport();
             }
             state.SetResourceReference(TextBlock.TextProperty,ok?"CBSent":attached?"CBFileNotSent":"CBNotSent");

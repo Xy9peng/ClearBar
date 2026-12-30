@@ -17,13 +17,13 @@ namespace ClearBar
         MirrorRelease, MirrorNotice, MirrorIndex, MirrorArchive, MirrorPackage, MirrorState }
     internal static class Diagnostics
     {
-        internal const int MaxReport=960;
         internal const int GaussianFallback=9;
         const int MaxFile=32768;
         internal const int MaxDetail=36*1024;
         static readonly string Folder=Path.GetDirectoryName(Engine.Regions);
         static readonly string FileName=Path.Combine(Folder,"diagnostics.log");
         static readonly object Gate=new object();
+        static readonly RuntimeTrace runtime=new RuntimeTrace();
         static int lastMode=-1,lastState=-1,lastError,lastPreference=-1;
         static long cleanup,lastFaultTime;
         static string lastFault,lastNotice,lastBulletin,lastMirror;
@@ -32,9 +32,6 @@ namespace ClearBar
         /// <summary>查询窗口线程的 DPI 上下文。context 为物理像素模式或先前上下文，返回旧值。</summary>
         [DllImport("user32.dll")]
         static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
-        /// <summary>根据 point 的物理坐标和 flags 取得显示器，失败返回空句柄。</summary>
-        [DllImport("user32.dll")]
-        static extern IntPtr MonitorFromPoint(System.Drawing.Point point,uint flags);
         /// <summary>读取 monitor 对应 type 的 DPI 到 x、y，返回系统结果码。</summary>
         [DllImport("shcore.dll")]
         static extern int GetDpiForMonitor(IntPtr monitor,int type,out uint x,out uint y);
@@ -51,7 +48,7 @@ namespace ClearBar
             foreach(string line in File.ReadAllLines(path))
             {
                 // 只接受时间、已知状态和固定宽度错误码，拒绝文件路径、自由文本和旧日志。
-                if(line.Length>72 || !Allowed.IsMatch(line)){continue;}
+                if(!ValidLine(line)){continue;}
                 DateTime time;
                 if(DateTime.TryParseExact(line.Substring(0,14),"yyyyMMddHHmmss",CultureInfo.InvariantCulture,
                     DateTimeStyles.AssumeUniversal|DateTimeStyles.AdjustToUniversal,out time) &&
@@ -63,6 +60,85 @@ namespace ClearBar
         internal static string[] ReportEvents()
         {
             lock(Gate)return Engine.Logging?Recent(FileName,Engine.KeepDays,DateTime.UtcNow):new string[0];
+        }
+
+        internal static bool ValidLine(string line)
+        {
+            return line!=null && line.Length<=72 && (Allowed.IsMatch(line) ||
+                (line.Length>17 && line[14]==' ' && line[15]=='~' && Timestamp.IsMatch(line) &&
+                 RuntimeTrace.Valid(line.Substring(15))));
+        }
+        static readonly Regex Timestamp=new Regex(@"\A[0-9]{14} ");
+
+        internal static void Milestone(RunState state)
+        {
+            if(Engine.Logging)Append(DateTime.UtcNow,"~ "+state);
+        }
+
+        internal static void Mark(DesktopEvent kind)
+        {
+            if(!Engine.Logging)return;
+            lock(runtime)if(Engine.Logging)runtime.Mark(kind);
+        }
+
+        internal static void DesktopMessage(int msg,long reason,uint shell)
+        {
+            if(msg==0x031E)Mark(DesktopEvent.Composition);
+            else if(msg==0x031A)Mark(DesktopEvent.Theme);
+            else if(msg==0x007E)Mark(DesktopEvent.Display);
+            else if(msg==0x0218)
+            {
+                if(reason==4)Mark(DesktopEvent.Suspend);
+                if(reason==6 || reason==7 || reason==18)Mark(DesktopEvent.Resume);
+            }
+            else if(msg==0x02B1)
+            {
+                if(reason==7)Mark(DesktopEvent.Lock);
+                if(reason==8)Mark(DesktopEvent.Unlock);
+                if(reason==1 || reason==3)Mark(DesktopEvent.Connect);
+                if(reason==2 || reason==4)Mark(DesktopEvent.Disconnect);
+            }
+            else if(shell!=0 && msg==shell)Mark(DesktopEvent.Shell);
+        }
+
+        internal static void Topology(int screens)
+        {
+            lock(runtime)runtime.Topology(Engine.Logging?screens:0);
+        }
+
+        internal static void ScreenState(int slot,DisplayTarget target,int mode,int route,int error)
+        {
+            if(!Engine.Logging)return;
+            uint x=0,y;
+            IntPtr previous=IntPtr.Zero;
+            try
+            {
+                previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
+                if(target.Monitor!=IntPtr.Zero && GetDpiForMonitor(target.Monitor,0,out x,out y)!=0)x=0;
+            }
+            catch(Exception){x=0;}
+            finally{if(previous!=IntPtr.Zero)SetThreadDpiAwarenessContext(previous);}
+            lock(runtime)if(Engine.Logging)runtime.Screen(slot,target.Width,target.Height,(int)((x*100+48)/96),
+                target.Primary,mode,route,error);
+        }
+
+        internal static void RenderState(int slot,int mode,int route,int error)
+        {
+            if(!Engine.Logging)return;
+            lock(runtime)if(Engine.Logging)runtime.Render(slot,mode,route,error);
+        }
+
+        // 正常运行不落盘。未处理的托管异常在退出前一次性保存固定字段，原始恢复日志从不作为附件。
+        internal static void CaptureCrash(Exception error)
+        {
+            if(!Engine.Logging || error==null)return;
+            try
+            {
+                string[] lines;
+                lock(runtime)lines=runtime.Capture(error).ToArray();
+                lock(Gate)if(Engine.Logging)WriteEvents(FileName,DateTime.UtcNow,lines);
+            }
+            catch(Exception){/* 诊断不能阻止保护进程还原。 */}
         }
 
         static readonly Regex Allowed=new Regex(
@@ -128,21 +204,6 @@ namespace ClearBar
             catch(Exception error){Trace(step,watch.ElapsedMilliseconds,0,error);throw;}
         }
 
-        // 先为最近三次不同阶段的失败留位置，再按从新到旧补齐，避免心跳淹没有用记录。
-        internal static void AppendRecent(StringBuilder result,string[] lines)
-        {
-            var priority=new System.Collections.Generic.HashSet<string>();
-            var taken=new System.Collections.Generic.HashSet<int>();
-            for(int i=lines.Length-1;i>=0 && priority.Count<3;i--)
-            {
-                string line=lines[i];
-                if(line.Length<16 || line[15]!='#' || line.Contains(" OK ") || !priority.Add(line.Split(' ')[2])) continue;
-                if(result.Length+1+line.Length<=MaxReport){result.Append('\n').Append(line);taken.Add(i);}
-            }
-            for(int i=lines.Length-1;i>=0;i--)
-                if(!taken.Contains(i) && result.Length+1+lines[i].Length<=MaxReport) result.Append('\n').Append(lines[i]);
-        }
-
         /// <summary>按本地时间 cutoff 清理旧版恢复日志 path。保留新记录，不将该文件用于反馈。无返回值。</summary>
         internal static void TrimRecovery(string path,DateTime cutoff)
         {
@@ -195,6 +256,11 @@ namespace ClearBar
                 try
                 {
                     purge|=!Engine.Logging;
+                    lock(runtime)
+                    {
+                        if(purge)runtime.Reset();
+                        else runtime.Expire(Engine.KeepDays);
+                    }
                     Retain(Folder,Engine.KeepDays,purge,now);
                     if(purge)
                     {
@@ -284,16 +350,35 @@ namespace ClearBar
                 }
                 try
                 {
-                    Directory.CreateDirectory(Folder);
-                    var file=new FileInfo(FileName);
-                    if(file.Exists && (file.Attributes&FileAttributes.ReparsePoint)!=0){return;}
-                    using(var writer=new StreamWriter(FileName,!file.Exists || file.Length<MaxFile-76))
-                    {
-                        writer.WriteLine(now.ToString("yyyyMMddHHmmss",CultureInfo.InvariantCulture)+" "+item);
-                    }
+                    WriteEvents(FileName,now,new[]{item});
                 }
                 catch(Exception){/* 诊断失败不能干扰任务栏。 */}
             }
+        }
+
+        // 轮换时保留最近半份日志，避免崩溃后追加的退出码挤掉现场。仅内部使用的 ASCII 定型记录。
+        internal static void WriteEvents(string path,DateTime now,string[] items)
+        {
+            var file=new FileInfo(path);
+            if(file.Exists && (file.Attributes&FileAttributes.ReparsePoint)!=0)return;
+            string stamp=now.ToString("yyyyMMddHHmmss ",CultureInfo.InvariantCulture);
+            var block=new StringBuilder();
+            foreach(string item in items)
+            {
+                string line=stamp+item;
+                if(ValidLine(line) && block.Length+line.Length+2<=MaxFile/2)block.AppendLine(line);
+            }
+            if(block.Length==0)return;
+            Directory.CreateDirectory(file.DirectoryName);
+            if(file.Exists && file.Length+block.Length>MaxFile)
+            {
+                var tail=Recent(path,Engine.KeepDays,now);
+                int first=tail.Length,bytes=0;
+                while(first>0 && (bytes+=tail[first-1].Length+2)<=MaxFile/2)first--;
+                if(first<tail.Length)block.Insert(0,string.Join(Environment.NewLine,tail,first,tail.Length-first)+Environment.NewLine);
+                File.WriteAllText(path,block.ToString());
+            }
+            else File.AppendAllText(path,block.ToString());
         }
 
         static bool RepeatedPoll(string item,DateTime now,ref string previous,ref long time)
@@ -305,57 +390,45 @@ namespace ClearBar
             return false;
         }
 
-        internal static string Snapshot(int mode,int route,int error)
+        // 两种反馈共用同一份可预览日志。正文不再携带第二份诊断。
+        internal static string LogText(string header,string[] lines)
         {
-            string ignored;
-            return Snapshot(mode,route,error,false,out ignored);
-        }
-
-        // 正文和可选附件取自同一份经过白名单过滤的记录。只有正文保留最新错误摘要。
-        internal static string Snapshot(int mode,int route,int error,bool attach,out string detail)
-        {
-            return Snapshot(mode,route,error,attach,out detail,FileName);
-        }
-
-        internal static string Snapshot(int mode,int route,int error,bool attach,out string detail,string path)
-        {
-            detail="";
-            var result=new StringBuilder();
-            result.AppendFormat(CultureInfo.InvariantCulture,"Windows {0} | {1} | XAML={2} | path={3} | hr=0x{4:X8}\n",
-                Environment.OSVersion.Version.Build,Engine.Modes[mode],Engine.NativePreferred?1:0,route,error);
-            result.AppendFormat("letters={0} | base={1} | transparency={2}% | contrast={3}\n",
-                Engine.LetterMode,Engine.Material(mode),Engine.BarTransparency,SystemInformation.HighContrast?1:0);
-            IntPtr before=SetThreadDpiAwarenessContext(new IntPtr(-4));
-            try
-            {
-                foreach(var screen in Screen.AllScreens)
-                {
-                    var box=screen.Bounds;
-                    uint x,y;
-                    if(GetDpiForMonitor(MonitorFromPoint(box.Location,2),0,out x,out y)!=0){x=0;}
-                    result.AppendFormat("{0}x{1} @{2}%  ",box.Width,box.Height,(x*100+48)/96);
-                    if(result.Length>=300){break;}
-                }
-            }
-            catch(Exception){result.Append("DPI unavailable");}
-            finally{if(before!=IntPtr.Zero){SetThreadDpiAwarenessContext(before);}}
+            var result=new StringBuilder(header);
             result.Append("\nmode 0=clear 1=acrylic 2=dark 3=split 4=motion 5=picture 6=liquid 7=gaussian");
             result.Append("\npath 0=starting 1=XAML 2=composite 3=split 4=pending 5=error 6=legacy 7=paused 8=stopped 9=gaussian-fallback");
-            if(Engine.Logging)
-            {
-                try
-                {
-                    string[] lines;
-                    lock(Gate) lines=Recent(path,Engine.KeepDays,DateTime.UtcNow);
-                    result.Append("\nUTC / mode / path / HRESULT / XAML+ink   (! fault)\n@ XAML stage / ms / ready:total / HRESULT");
-                    result.Append("\n# stage / ms / HTTP (000=none) / result / HRESULT");
-                    if(attach)
-                        detail=result.ToString()+"\n"+string.Join("\n",lines);
-                    AppendRecent(result,lines);
-                }
-                catch(Exception){/* 无历史时仍提供当前快照。 */}
-            }
+            result.Append("\nUTC / mode / path / HRESULT / XAML+ink   (! fault)\n@ XAML stage / ms / ready:total / HRESULT");
+            result.Append("\n# stage / ms / HTTP (000=none) / result / HRESULT");
+            result.Append("\n~ Ago = seconds before snapshot | screen = slot primary/secondary pixels@scale% mode/path HRESULT");
+            // 事件经白名单验证后均为 ASCII。保留最近的完整行，不截断多字节文本。
+            int first=lines.Length,bytes=Encoding.UTF8.GetByteCount(result.ToString());
+            while(first>0 && (bytes+=lines[first-1].Length+1)<=MaxDetail)first--;
+            for(int i=first;i<lines.Length;i++)result.Append('\n').Append(lines[i]);
             return result.ToString();
+        }
+
+        internal static string Snapshot(int mode,int route,int error,string path=null)
+        {
+            if(!Engine.Logging)return "";
+            try
+            {
+                string[] lines;
+                lock(Gate)lines=Recent(path??FileName,Engine.KeepDays,DateTime.UtcNow);
+                var result=new StringBuilder();
+                result.AppendFormat(CultureInfo.InvariantCulture,"Windows {0} | {1} | XAML={2} | path={3} | hr=0x{4:X8}\n",
+                    Environment.OSVersion.Version.Build,Engine.Modes[mode],Engine.NativePreferred?1:0,route,error);
+                result.AppendFormat(CultureInfo.InvariantCulture,"letters={0} | base={1} | transparency={2}% | contrast={3}",
+                    Engine.LetterMode,Engine.Material(mode),Engine.BarTransparency,SystemInformation.HighContrast?1:0);
+                if(path==null)
+                {
+                    lock(runtime)
+                    {
+                        if(!Engine.Logging)return "";
+                        foreach(string line in runtime.Capture(null))result.Append('\n').Append(line);
+                    }
+                }
+                return Engine.Logging?LogText(result.ToString(),lines):"";
+            }
+            catch(Exception){return "";}
         }
     }
 }

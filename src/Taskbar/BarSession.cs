@@ -29,6 +29,7 @@ namespace ClearBar
             internal bool Suspended {get{return fullscreenAction!=FullscreenAction.Keep;}}
             internal string renderer="",title="",detail="";
             string reportedRenderer;
+            int reportedMode=-1,reportedError;
             // 2026/12/29 10:03:07  Xy9peng  把仅图标成功、待登录和未应用区分开，分段重新测量不重复移动。
             StartOptions reportedStart;
             internal string AppearanceWarning="";
@@ -151,7 +152,13 @@ namespace ClearBar
                 detail=more;
                 ok=passed;
                 route=next;
-                if(changed){Diagnostics.Record(style,route,native.LastError);}
+                if((changed || reportedMode!=style || reportedError!=native.LastError) && Engine.Logging)
+                {
+                    reportedMode=style;
+                    reportedError=native.LastError;
+                    Diagnostics.RenderState(app.screens.IndexOf(this),style,route,native.LastError);
+                    Diagnostics.Record(style,route,native.LastError);
+                }
                 app.pointerTimer.IsEnabled=segments.Applied.Count>0 && guard.Alive;
                 if(changed || app.status.Text==Locale.Text("Loading") || app.status.Text==Locale.Text("Error"))
                 {

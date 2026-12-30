@@ -47,8 +47,8 @@ using Forms=System.Windows.Forms;
 
 [assembly: AssemblyTitle("澄栏 ClearBar")]
 [assembly: AssemblyProduct("ClearBar")]
-[assembly: AssemblyVersion("1.0.21.0")]
-[assembly: AssemblyInformationalVersion("1.0.20261230.21")]
+[assembly: AssemblyVersion("1.0.22.0")]
+[assembly: AssemblyInformationalVersion("1.0.20261230.22")]
 [assembly: AssemblyCompany("Xy9peng")]
 
 namespace ClearBar {
@@ -163,6 +163,7 @@ namespace ClearBar {
             };
             IsVisibleChanged+=delegate
             {
+                Diagnostics.Mark(IsVisible?DesktopEvent.PanelShow:DesktopEvent.PanelHide);
                 if(Engine.Look==PanelLook.Liquid){SyncPanelGlass(Controller);}
                 if(!IsVisible && mediaChooser!=null) mediaChooser.Close();
                 if(!IsVisible && startEditor!=null) startEditor.Close();
@@ -309,6 +310,7 @@ namespace ClearBar {
                 // DWMWA_SYSTEMBACKDROP_TYPE=38，3 为桌面亚克力。不可用时保留浅色可读背景。
                 var hwnd=new WindowInteropHelper(this).Handle;
                 HwndSource.FromHwnd(hwnd).AddHook(OnDesktopMessage);
+                TrackSession(hwnd,Engine.Logging);
                 // 无边框窗口也需提供 WM_SETICON 大小图标，供任务栏及窗口切换器读取。
                 SendMessage(hwnd,0x80,IntPtr.Zero,icon.Handle);
                 SendMessage(hwnd,0x80,new IntPtr(1),icon.Handle);
@@ -383,6 +385,7 @@ namespace ClearBar {
                     return;
                 }
                 if(signal.WaitOne(0))Reveal();
+                if(composition.Pending)RetryFrame();
                 if(Diagnostics.Maintain() && !sending) ExpireReport();
                 if(!downloading)
                 {
@@ -1393,9 +1396,34 @@ namespace ClearBar {
             SetupNews(panel);
         }
 
+        [DllImport("wtsapi32.dll")]
+        static extern bool WTSRegisterSessionNotification(IntPtr hwnd,int flags);
+        [DllImport("wtsapi32.dll")]
+        static extern bool WTSUnRegisterSessionNotification(IntPtr hwnd);
+        bool sessionEvents;
+
+        // 仅当前会话，忽略会话号。通知不可用不影响应用启动。
+        void TrackSession(IntPtr hwnd,bool enabled)
+        {
+            if(hwnd==IntPtr.Zero || enabled==sessionEvents)return;
+            try
+            {
+                if(enabled)sessionEvents=WTSRegisterSessionNotification(hwnd,0);
+                else if(WTSUnRegisterSessionNotification(hwnd))sessionEvents=false;
+            }
+            catch(DllNotFoundException){}
+            catch(EntryPointNotFoundException){}
+        }
+
         /// <summary>监听本窗口 hwnd 的消息 msg，w 和 l 为系统附加信息。合并桌面变更后重检，保持 handled 不变并返回零。</summary>
         IntPtr OnDesktopMessage(IntPtr hwnd,int msg,IntPtr w,IntPtr l,ref bool handled)
         {
+            if(!quitting && (msg==0x031E || msg==0x007E || msg==0x0218 || msg==0x02B1 ||
+                msg==0x031A || (taskbarCreated!=0 && msg==taskbarCreated)))
+            {
+                if(msg==0x031E || msg==0x0218 || msg==0x02B1)composition.Wake();
+                if(Engine.Logging)Diagnostics.DesktopMessage(msg,w.ToInt64(),taskbarCreated);
+            }
             // WM_WINDOWPOSCHANGED 在移动、显隐、层级或大小变更时同步，无需常驻轮询。
             if(msg==0x0047 && Engine.Look==PanelLook.Liquid && !exitStarted){SyncPanelGlass(hwnd);}
             // 跨屏点击有时只发 WM_ACTIVATE，不发 SC_RESTORE。让系统先处理激活，再补回仍最小化的可见面板。
@@ -1541,6 +1569,12 @@ namespace ClearBar {
             if(ok && !Suspended && !readyLogged)
             {
                 readyLogged=true;
+                if(guard.Restarted)
+                {
+                    bool partial=screens.Exists(view=>view.Suspended || view.Fallback || view.route==Diagnostics.GaussianFallback ||
+                        view.AppearanceWarning!="");
+                    Diagnostics.Milestone(partial?RunState.ReadyFallback:RunState.Ready);
+                }
                 TaskbarGuard.Log("ready "+text+" "+more+" tray="+tray.Visible+" guard="+guard.Alive+
                     " elapsedMs="+launch.ElapsedMilliseconds+(atLogin?LoginShellAge():""));
             }
@@ -1566,6 +1600,7 @@ namespace ClearBar {
         /// <summary>响应 sender 的手动重试事件 e。重试当前选择下的原生连接与媒体。</summary>
         void Reapply(object sender,EventArgs e)
         {
+            Diagnostics.Mark(DesktopEvent.Reapply);
             Try(delegate
             {
                 foreach(var view in screens)
@@ -1579,6 +1614,7 @@ namespace ClearBar {
         /// <summary>切换外观索引 i，更新面板并尝试设置当前系统窗口。无返回值。</summary>
         void Choose(int i)
         {
+            Diagnostics.Mark(DesktopEvent.ModeChange);
             if(startEditor!=null) startEditor.Close();
             if(mediaChooser!=null) mediaChooser.Close();
             if(palette!=null && palette.Visibility==Visibility.Visible){OpenPalette(false);}
@@ -1737,6 +1773,7 @@ namespace ClearBar {
                 return;
             }
             exitStarted=true;
+            if(sessionEvents)TrackSession(Controller,false);
             ReleasePanelGlass();
             if(startEditor!=null) startEditor.Close();
             if(mediaChooser!=null) mediaChooser.Close();
@@ -1858,6 +1895,7 @@ namespace ClearBar {
                 {
                     int initialStyle=Engine.ReadStyle();
                     Diagnostics.Maintain();
+                    Diagnostics.Milestone(restarting?RunState.Recover:RunState.Run);
                     TaskbarGuard.Log(restarting?"recovered startup":atLogin?"startup login":"startup");
                     Diagnostics.Record(initialStyle,0,0);
                     if(!TaskbarGuard.Recover(0))
@@ -1873,6 +1911,12 @@ namespace ClearBar {
                     PanelTheme.SetAcceleration(Engine.HardwareAcceleration);
                     var application=new Application();
                     app=new App(show,initialStyle,atLogin,clock,monitor);
+                    application.DispatcherUnhandledException+=delegate(object sender,DispatcherUnhandledExceptionEventArgs e)
+                    {
+                        if(!started || app.quitting || app.exitStarted || !PanelComposition.IsFrameLoss(e.Exception))return;
+                        app.LoseFrame(DesktopEvent.FrameLost);
+                        e.Handled=true;
+                    };
                     try { app.exitCommand=new ExitCommand(ExitCommand.Name); }
                     catch(UnauthorizedAccessException ex){TaskbarGuard.Log("exit event",ex);}
                     catch(WaitHandleCannotBeOpenedException ex){TaskbarGuard.Log("exit event",ex);}

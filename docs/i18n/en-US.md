@@ -32,9 +32,9 @@
 
 <br>
 
-<img src="en-US/panel-1.0.20261230.21.png" width="31%" alt="Home with a clear primary taskbar"> <img src="en-US/displays-1.0.20261230.21.png" width="31%" alt="Display map with Clear and Acrylic on different screens"> <img src="en-US/menus-1.0.20261230.21.png" width="31%" alt="Taskbar and menus · Match taskbar material · Experimental">
+<img src="en-US/panel-1.0.20261230.22.png" width="31%" alt="Home with a clear primary taskbar"> <img src="en-US/displays-1.0.20261230.21.png" width="31%" alt="Display map with Clear and Acrylic on different screens"> <img src="en-US/menus-1.0.20261230.21.png" width="31%" alt="Taskbar and menus · Match taskbar material · Experimental">
 
-[**Interface preview · 1.0.20261230.21**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261230.21)<br>
+[**Interface preview · 1.0.20261230.22**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261230.22)<br>
 Use Clear on the main display and Acrylic on the other. Select a screen on the map to edit it. ★ marks the main display.
 
 </div>
@@ -57,7 +57,7 @@ Use Clear on the main display and Acrylic on the other. Select a screen on the m
 - **12 interface languages** · Choose your language in **Console → Language**. You can also adjust panel transparency, launch at sign-in, and restart after a crash.
 - **Updates and announcements** · Turn each notification on or off independently. Install new versions in the app or download them from GitHub. Scroll down on Home to see announcements and check for updates. Updates reopen only ClearBar. Your PC stays on. Announcements open on the latest post. Expand the list to read earlier ones.
 - **Previous stable release** · On the update screen, select **Roll back one version** and confirm the change. The older release may lack recent fixes and may discard settings introduced in the newer version.
-- **Feedback** · Preview the diagnostics attached to each report under **Console → Feedback**. With logging off, only the current snapshot is attached.
+- **Feedback** · When logging is on, the diagnostic log is selected by default. Preview it or clear the checkbox under **Console → Feedback**. No log is attached when logging is off.
 
 - **Privacy and removal** · Installation counting is opt-in. Only a random ID is sent. Uninstall from the bottom of the feedback page. Two confirmations are required. Your media files are kept.
 
@@ -75,7 +75,7 @@ Closing the panel leaves ClearBar running in the system tray. Before a manual up
 
 ### Two effects on the same background
 
-[Built-in preview · 1.0.20261230.21](../../src/UI/GlassPreview.cs) · Apply Liquid Glass or Gaussian blur to the whole taskbar or to individual segments.
+[Built-in preview · 1.0.20261230.22](../../src/UI/GlassPreview.cs) · Apply Liquid Glass or Gaussian blur to the whole taskbar or to individual segments.
 
 | Liquid Glass · Edge refraction | Gaussian blur · Even softening |
 | :---: | :---: |

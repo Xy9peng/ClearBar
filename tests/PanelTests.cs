@@ -20,6 +20,37 @@ using ClearBar;
 
 partial class Tests
 {
+    sealed class ChromeTestFrame : System.Diagnostics.StackFrame
+    {
+        readonly System.Reflection.MethodBase target;
+        internal ChromeTestFrame(System.Reflection.MethodBase target){this.target=target;}
+        public override System.Reflection.MethodBase GetMethod(){return target;}
+    }
+
+    static void CheckCompositionLoss()
+    {
+        var worker=typeof(System.Windows.Shell.WindowChrome).Assembly.GetType("System.Windows.Shell.WindowChromeWorker",true);
+        var extend=worker.GetMethod("_ExtendGlassFrame",System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic);
+        var other=typeof(Tests).GetMethod("CheckCompositionLoss",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic);
+        var error=new System.Runtime.InteropServices.COMException("test",PanelComposition.Disabled);
+        var sample=new System.Diagnostics.StackTrace(new ChromeTestFrame(extend));
+        bool sameCode=false;
+        try{throw error;}
+        catch(Exception exception){sameCode=PanelComposition.IsFrameLoss(exception);}
+        Assert(PanelComposition.IsFrameLoss(error,sample) && !PanelComposition.ChromeFrame(other) && !sameCode &&
+            !PanelComposition.IsFrameLoss(new InvalidOperationException(),sample) &&
+            !PanelComposition.IsFrameLoss(new System.Runtime.InteropServices.COMException("other",unchecked((int)0x80004005)),sample),
+            "FrameLoss requires the WPF window frame, not an arbitrary exception or HRESULT");
+        var state=new PanelComposition();
+        bool idle=!state.Pending && !state.Due() && !state.Recovered(0);
+        bool first=state.Lost() && !state.Lost() && state.Due() && !state.Recovered(PanelComposition.Disabled);
+        int calls=0;
+        for(int i=0;i<120;i++)if(state.Due())calls++;
+        state.Wake();
+        Assert(idle && first && calls==7 && state.Pending && state.Due() && state.Recovered(0) && !state.Pending &&
+            !state.Due() && !state.Recovered(0),"composition retry backs off, wakes on change and stops on success");
+    }
+
     static void CheckFlyoutSettings()
     {
         var map=new DisplayMap();
@@ -432,11 +463,10 @@ partial class Tests
             Assert(lines.Length==35 && lines[31]=="media-v1" && lines[5]==@"Z:\media\b.mp4" &&
                 lines[10]==recent[0] && Engine.RecentMedia.Snapshot(true)[2]==legacy[10] &&
                 Engine.RecentMedia.Snapshot(false)[1]==legacy[5],"recent paths round trip with .12 slots intact");
-            string detail;
-            string summary=Diagnostics.Snapshot(Engine.Picture,2,0,true,out detail,
-                Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".log"));
-            string report=(summary+detail).ToLowerInvariant();
-            Assert(!report.Contains(@"z:\") && !report.Contains("same.jpg") && !report.Contains("a.png") &&
+            Engine.Logging=true;
+            string report=Diagnostics.Snapshot(Engine.Picture,2,0,
+                Path.Combine(Path.GetTempPath(),Guid.NewGuid().ToString("N")+".log")).ToLowerInvariant();
+            Assert(report.Contains("picture") && !report.Contains(@"z:\") && !report.Contains("same.jpg") && !report.Contains("a.png") &&
                 !report.Contains("b.mp4") && !report.Contains("a.gif"),"diagnostic text excludes active and recent media paths");
             Assert(!Engine.ForgetMedia(Engine.Picture,recent[1]) && Engine.PicturePath==recent[0] &&
                 Engine.ForgetMedia(Engine.Picture,recent[0]) && Engine.PicturePath=="" && Engine.MediaPath==lines[5],
@@ -478,6 +508,16 @@ partial class Tests
     {
         var panel=(Grid)System.Windows.Markup.XamlReader.Parse(template);
         Locale.Typography(panel);
+        if(!SystemParameters.HighContrast)
+        {
+            var backdrop=(Border)panel.FindName("Tint");
+            PanelTheme.Apply(panel,PanelLook.Liquid,true);
+            PanelTheme.Adjust(panel,PanelLook.Liquid,false,80);
+            Assert(((SolidColorBrush)backdrop.Background).Color==Color.FromRgb(16,24,35) && backdrop.Opacity==1,
+                "liquid frame fallback uses the panel's opaque #101823 background");
+            PanelTheme.Adjust(panel,PanelLook.Liquid,true,80);
+            Assert(backdrop.Opacity<1,"panel restores glass opacity after frame recovery");
+        }
         PanelTheme.Apply(panel,PanelLook.Soft);
         ((Grid)panel.FindName("HomePage")).Visibility=Visibility.Collapsed;
         var console=(ScrollViewer)panel.FindName("ConsolePage");
@@ -634,6 +674,8 @@ partial class Tests
         var quit=(Button)panel.FindName("Quit");
         var native=(CheckBox)panel.FindName("Native");
         var quick=(CheckBox)panel.FindName("QuickLogin");
+        Assert(((CheckBox)panel.FindName("IncludeLog")).IsChecked==true,
+            "one diagnostic log selected by default in the feedback panel");
         var originalPosition=navigation.TranslatePoint(new Point(),panel);
         var exitPosition=quit.TranslatePoint(new Point(),panel);
         foreach(var look in new[]{PanelLook.Soft,PanelLook.Liquid,PanelLook.Simple})

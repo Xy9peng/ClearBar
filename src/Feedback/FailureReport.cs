@@ -13,27 +13,81 @@ namespace ClearBar
     internal sealed class FailureReport
     {
         readonly FailureStage stage;
-        readonly string title,version,summary;
+        readonly int code,build;
+        readonly string title,version,problem;
         internal readonly string Detail;
 
         internal FailureReport(FailureStage phase,int code,string product,int build,string[] recent)
         {
             stage=phase;
+            this.code=code;
+            this.build=build;
             version=product;
             title=Locale.Text(phase==FailureStage.Startup?"StartupFault":phase==FailureStage.Runtime?"RuntimeFault":"SetupFault");
-            summary=string.Format(CultureInfo.InvariantCulture,"ClearBar {0}\nWindows {1}\nStage={2}\n{3}",
-                version,build,phase,code==0?"":("Code=0x"+code.ToString("X8",CultureInfo.InvariantCulture))).TrimEnd();
-            // 只附上已经过 Diagnostics.Recent 时间和格式白名单过滤的定型事件。
-            int count=Math.Min(80,recent.Length);
-            Detail=count==0?"":"Windows "+build+"\n"+string.Join("\n",recent,recent.Length-count,count);
+            problem="Stage="+phase+(code==0?"":"\nCode=0x"+code.ToString("X8",CultureInfo.InvariantCulture));
+            Detail=Incident(phase,build,recent);
+        }
+
+        // 按本次故障分界，恢复进程的就绪状态可以补入，其他运行的普通历史不混入附件。
+        internal static string Incident(FailureStage phase,int build,string[] recent)
+        {
+            var lines=Array.FindAll(recent,Diagnostics.ValidLine);
+            bool crash=phase==FailureStage.Startup || phase==FailureStage.Runtime;
+            int fault=crash?Array.FindLastIndex(lines,line=>line.Contains(" ! crash ") || line.Contains(" ! exit ")):-1;
+            int start=fault>=0?fault:lines.Length-1;
+            while(start>=0 && !lines[start].EndsWith(" ~ Run",StringComparison.Ordinal) &&
+                !lines[start].EndsWith(" ~ Recover",StringComparison.Ordinal))start--;
+            // 轮换或清空后缺少启动标记时，只取最后一次启动或故障快照之后的记录。
+            if(start<0)
+            {
+                start=0;
+                for(int i=fault>=0?fault:lines.Length-1;i>=0;i--)
+                {
+                    string line=lines[i];
+                    if(line.Contains(" ~ Error ") || (line.Length>18 && line[16]==' ' && line[17]=='0'))
+                    {
+                        start=i;
+                        break;
+                    }
+                }
+            }
+            var selected=new System.Collections.Generic.List<string>();
+            int regular=0,detail=0;
+            for(int i=lines.Length-1;i>=start;i--)
+            {
+                string line=lines[i];
+                if(fault>=0 && i>fault)
+                {
+                    if(line.EndsWith(" ~ Run",StringComparison.Ordinal))return "";
+                    if(line[15]!='~')continue;
+                }
+                if(line[15]=='~' ? ++detail>80 : ++regular>80)continue;
+                selected.Add(line);
+            }
+            if(selected.Count==0)return "";
+            selected.Reverse();
+            return Diagnostics.LogText("Windows "+build,selected.ToArray());
+        }
+
+        // 清空、关闭、保留期缩短或出现另一次故障后，不能继续发送窗口中已失效的附件。
+        // 允许末尾新增恢复结果，但绝不在提交时偷偷追加尚未预览的内容。
+        internal FailureReport Refresh(Func<string[]> read)
+        {
+            if(Detail.Length==0)return null;
+            try
+            {
+                var current=new FailureReport(stage,code,version,build,read());
+                return current.Detail==Detail || current.Detail.StartsWith(Detail+"\n",StringComparison.Ordinal)?current:null;
+            }
+            catch(Exception){return null;}
         }
         internal string Preview(bool include)
         {
-            return title+"\n"+summary+(include && Detail.Length>0?"\n\n"+Detail:"");
+            return title+"\nClearBar "+version+"\n"+problem+(include && Detail.Length>0?"\n\n"+Detail:"");
         }
         internal string Payload(bool include)
         {
-            string form=Feedback.Encode(0,title,"ClearBar / "+stage,"",version,summary);
+            string form=Feedback.Encode(0,title,problem,"",version);
             if(form==null)throw new InvalidDataException();
             return Feedback.IncludeFiles(form,new FeedbackFile[0],include?Detail:"");
         }
@@ -82,7 +136,12 @@ namespace ClearBar
                     var report=new FailureReport(stage,code,Application.ProductVersion,Environment.OSVersion.Version.Build,recent);
                     string endpoint=Feedback.Endpoint();
                     using(var form=report.Dialog(endpoint==null?null:new Func<string,bool,CancellationToken,bool>(
-                        (body,files,token)=>Feedback.Post(endpoint,body,files,false,token))))
+                        (body,files,token)=>Feedback.Post(endpoint,body,files,false,token)),delegate
+                        {
+                            // 只在勾选时重新取样，此后固定预览。恢复实例可能已就绪，也可能已清空日志。
+                            Engine.ReadReportPreferences();
+                            return Diagnostics.ReportEvents();
+                        }))
                         form.ShowDialog();
                 }
             }
@@ -90,7 +149,7 @@ namespace ClearBar
         }
 
         // 只在用户按下发送后编码并提交当前预览。无自动发送、无自动重试、无本地待发队列。
-        internal Form Dialog(Func<string,bool,CancellationToken,bool> send)
+        internal Form Dialog(Func<string,bool,CancellationToken,bool> send,Func<string[]> refresh=null)
         {
             var form=new Form{Text=title,StartPosition=FormStartPosition.CenterScreen,
                 AutoScaleMode=AutoScaleMode.Dpi,BackColor=SystemColors.Window,ForeColor=SystemColors.WindowText,
@@ -99,9 +158,10 @@ namespace ClearBar
             var heading=new Label{Text=title,Font=new Font(form.Font.FontFamily,13f,FontStyle.Bold),Dock=DockStyle.Fill,
                 TextAlign=ContentAlignment.MiddleLeft,AutoEllipsis=true};
             var hint=new Label{Text=Locale.Text("FaultConsent"),Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft};
+            var include=new CheckBox{Name="Include",Text=Locale.Text("IncludeLog"),Dock=DockStyle.Fill,
+                Enabled=Detail.Length>0,Checked=Detail.Length>0};
             var preview=new TextBox{Name="Preview",Multiline=true,ReadOnly=true,WordWrap=false,ScrollBars=ScrollBars.Both,
-                Dock=DockStyle.Fill,BackColor=SystemColors.Window,Text=Preview(false).Replace("\n","\r\n"),AccessibleName=Locale.Text("Review")};
-            var include=new CheckBox{Name="Include",Text=Locale.Text("IncludeLog"),Dock=DockStyle.Fill,Enabled=Detail.Length>0};
+                Dock=DockStyle.Fill,BackColor=SystemColors.Window,Text=Preview(include.Checked).Replace("\n","\r\n"),AccessibleName=Locale.Text("Review")};
             var status=new Label{Name="Status",Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleLeft,
                 Text=send==null?Locale.Text("NoService"):""};
             var submit=new Button{Name="Submit",AutoSize=true,MinimumSize=new Size(100,34),Enabled=send!=null,Text=Locale.Text("Submit")};
@@ -127,9 +187,23 @@ namespace ClearBar
             form.AcceptButton=null;
             var tips=new ToolTip{InitialDelay=500};
             tips.SetToolTip(submit,Locale.Text("FaultConsent"));
-            tips.SetToolTip(include,Locale.Text("Review"));
+            tips.SetToolTip(include,Locale.Text("IncludeLogHint"));
             tips.SetToolTip(close,Locale.Text("Close"));
-            include.CheckedChanged+=delegate{preview.Text=Preview(include.Checked).Replace("\n","\r\n");};
+            FailureReport shown=this;
+            include.CheckedChanged+=delegate
+            {
+                if(include.Checked && refresh!=null)
+                {
+                    var updated=Refresh(refresh);
+                    if(updated==null)
+                    {
+                        include.Checked=include.Enabled=false;
+                        return;
+                    }
+                    shown=updated;
+                }
+                preview.Text=shown.Preview(include.Checked).Replace("\n","\r\n");
+            };
             CancellationTokenSource current=null;
             form.FormClosing+=delegate{if(current!=null)current.Cancel();};
             form.Disposed+=delegate{tips.Dispose();heading.Font.Dispose();form.Font.Dispose();};
@@ -138,6 +212,12 @@ namespace ClearBar
             {
                 if(current!=null || send==null || !submit.Enabled)return;
                 bool attached=include.Checked;
+                if(attached && refresh!=null && shown.Refresh(refresh)==null)
+                {
+                    include.Checked=include.Enabled=false;
+                    status.Text=Locale.Text("NotSent");
+                    return;
+                }
                 submit.Enabled=include.Enabled=false;
                 status.Text=Locale.Text("Sending");
                 bool ok=false;
@@ -146,7 +226,7 @@ namespace ClearBar
                     current=wait;
                     try
                     {
-                        string body=Payload(attached);
+                        string body=shown.Payload(attached);
                         ok=await Feedback.SendOnce(token=>send(body,attached,token),wait,attached?45000:28000);
                     }
                     catch(Exception){ok=false;}
