@@ -22,9 +22,12 @@ inline bool localStartHost() noexcept {
 // 应用关闭、失联、目标消失或控制器切换时停止动画，系统继续接管绑定与主题。
 class FlyoutHost {
     // 旧组件仍可驻留到注销，材质实现改变时隔离接收端，避免仍调用旧的背景画刷。
-    static constexpr wchar_t channel[]=L"ClearBar.Flyout.v6";
+    static constexpr wchar_t channel[]=L"ClearBar.Flyout.v16";
     static constexpr UINT request=WM_APP+0x380;
     static constexpr UINT readiness=WM_APP+0x381;
+    static constexpr UINT park=WM_APP+0x382;
+    // 仅在所有屏幕都跟随同一材质时允许收起后继续挂载，普通请求仍限可见窗口。
+    static constexpr UINT shared=WM_APP+0x383,stage=WM_APP+0x384;
     static constexpr LRESULT accepted=0x4346;
     static constexpr LRESULT preparing=0x4347;
     static constexpr UINT_PTR watchdog=0x4346;
@@ -34,8 +37,9 @@ class FlyoutHost {
     winrt::weak_ref<Source> island;
     winrt::weak_ref<xaml::FrameworkElement> menu;
     FlyoutBrush effect;
+    FlyoutCache cache;
     ULONGLONG refreshed{};
-    bool updating{};
+    bool updating{},keepHidden{};
 
     static bool local(HWND window,FlyoutKind which) noexcept {
         wchar_t cls[80]{};
@@ -56,9 +60,12 @@ class FlyoutHost {
         return controller && GetWindowThreadProcessId(controller,&pid) && pid==owner &&
             GetTickCount64()-refreshed<5000;
     }
-    bool release(HWND receiver) noexcept {
-        if (!effect.restore())return false;
+    bool release(HWND receiver,bool reuse=false) noexcept {
+        if (!effect.restore(reuse?&cache:nullptr))return false;
         KillTimer(receiver,watchdog);
+        // 收起时撤销全部外观，短时间复用离屏图层。到期、失联和主动停用均清空。
+        if (!reuse || !cache.lens || !SetTimer(receiver,watchdog,5000,nullptr))cache={};
+        keepHidden=false;
         controller=nullptr;
         owner=0;
         return true;
@@ -67,7 +74,7 @@ class FlyoutHost {
         if (bridge) {
             if (auto source=island.get())return source.Content();
         } else if (auto item=menu.get()) {
-            if (item.Name()==L"MainMenu")return item;
+            if (item.Name()==L"MainMenu" || FlyoutTargets::docked(item))return item;
         }
         return nullptr;
     }
@@ -87,11 +94,11 @@ class FlyoutHost {
             return match.inspect(rootElement(),kind);
         } catch (...) { return FlyoutReadiness::Error; }
     }
-    LRESULT apply(HWND receiver,HWND sender,UINT_PTR value) {
+    LRESULT apply(HWND receiver,HWND sender,UINT_PTR value,UINT message) {
         if (controller && controller!=sender && alive())return 0;
-        if (!value)return release(receiver)?accepted:0;
+        if (!value)return release(receiver,message==park && controller==sender && alive())?accepted:0;
         DWORD pid{};
-        if (value>0xffffffffffULL || !FlyoutStyle(value).valid() || !valid() || !IsWindowVisible(host) ||
+        if (value>0xffffffffffULL || !FlyoutStyle(value).valid() || !valid() || (message!=stage && !IsWindowVisible(host)) ||
             !GetWindowThreadProcessId(sender,&pid) || pid==GetCurrentProcessId())return 0;
         if (!contrastAllowed()) { release(receiver); return static_cast<LRESULT>(FlyoutReadiness::Contrast); }
         const auto root=rootElement();
@@ -101,8 +108,10 @@ class FlyoutHost {
         }
         controller=sender;
         owner=pid;
+        keepHidden=message==shared || message==stage;
         refreshed=GetTickCount64();
-        if (effect.apply(root,kind,value))return effect.pending()?preparing:accepted;
+        auto saved=std::move(cache);
+        if (effect.apply(root,kind,value,&saved,message==stage))return effect.pending()?preparing:accepted;
         auto reason=effect.reason();
         release(receiver);
         return static_cast<LRESULT>(reason);
@@ -113,17 +122,19 @@ class FlyoutHost {
             SetWindowLongPtrW(receiver,GWLP_USERDATA,0);
             delete self;
             --winrt::get_module_lock();
-        } else if (self && (msg==request || msg==readiness || (msg==WM_TIMER && wp==watchdog) || msg==WM_CLOSE)) {
+        } else if (self && (msg==request || msg==park || msg==shared || msg==stage || msg==readiness || (msg==WM_TIMER && wp==watchdog) || msg==WM_CLOSE)) {
             if (self->updating)return 0;
             if (msg==WM_CLOSE)return DefWindowProcW(receiver,msg,wp,lp);
             struct Scope {bool& flag; ~Scope(){flag=false;}} scope{self->updating};
             self->updating=true;
             if (msg==readiness)return (wp || lp)?0:static_cast<LRESULT>(self->inspect());
             if (msg==WM_TIMER) {
-                if (!self->valid() || !self->alive() || !IsWindowVisible(self->host))self->release(receiver);
+                if (!self->valid() || !self->alive() || (!self->keepHidden && !IsWindowVisible(self->host)))
+                    self->release(receiver);
                 return 0;
             }
-            try { return self->apply(receiver,reinterpret_cast<HWND>(wp),static_cast<UINT_PTR>(lp)); }
+            if ((msg==park && lp) || ((msg==shared || msg==stage) && !lp))return 0;
+            try { return self->apply(receiver,reinterpret_cast<HWND>(wp),static_cast<UINT_PTR>(lp),msg); }
             catch (...) { self->release(receiver); return 0; }
         }
         return DefWindowProcW(receiver,msg,wp,lp);
@@ -174,8 +185,13 @@ public:
 #endif
         return offer(host,FlyoutKind::Overflow,content,source,nullptr);
     }
-    static HWND offerMenu(xaml::FrameworkElement const& root) {
-        if (!root || root.Name()!=L"MainMenu" || !localStartHost())return nullptr;
+    static HWND offerMenu(xaml::FrameworkElement const& item) {
+        if (!item || !localStartHost())return nullptr;
+        auto root=item;
+        if (item.Name()==L"AcrylicBorder" && item.try_as<Border>()) {
+            root=media::VisualTreeHelper::GetParent(item).try_as<xaml::FrameworkElement>();
+            if (!FlyoutTargets::docked(root) || item.XamlRoot()!=root.XamlRoot())return nullptr;
+        } else if (item.Name()!=L"MainMenu")return nullptr;
         auto core=winrt::Windows::UI::Core::CoreWindow::GetForCurrentThread();
         if (!core)return nullptr;
         HWND host{};

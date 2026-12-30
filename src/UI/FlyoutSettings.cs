@@ -54,6 +54,20 @@ namespace ClearBar
             return FlyoutMaterial.Resolve(view.profile,view.style,menu,view.ok,view.gaps.Degraded);
         }
 
+        // 收起时窗口位置可能仍指向上一次的屏幕。各屏必须都允许跟随、
+        // 都已就绪且实际材质相同，否则等展开后按所属屏幕处理。
+        long SharedFlyout(bool menu)
+        {
+            long common=0;
+            foreach(var view in screens)
+            {
+                long value=CurrentFlyout(view.target.Monitor,menu);
+                if(value==0 || (common!=0 && value!=common))return 0;
+                common=value;
+            }
+            return common;
+        }
+
         void ShowFlyoutStatus(TextBlock label,bool menu,bool wanted,bool available)
         {
             label.Visibility=wanted?Visibility.Visible:Visibility.Collapsed;
@@ -84,7 +98,7 @@ namespace ClearBar
                 foreach(var s in screens)
                     if(!s.Retired && !s.Suspended && CanEdit(s))flags|=s.profile.FlyoutFlags;
             if(flags!=0 && (!GapMaterial.BlurAvailable || Controller==IntPtr.Zero))flags=0;
-            if(flags!=0 && flyouts==null)flyouts=new FlyoutService(Controller,CurrentFlyout,RefreshFlyoutSettings);
+            if(flags!=0 && flyouts==null)flyouts=new FlyoutService(Controller,CurrentFlyout,SharedFlyout,RefreshFlyoutSettings);
             if(flyouts!=null)flyouts.Update(flags);
             RefreshFlyoutSettings();
         }

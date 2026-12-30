@@ -430,12 +430,24 @@ partial class Tests
     /// <summary>用同一场景的两次离屏绘制核对星光、飘雪和预览确实在变化，停帧后再次绘制不漂移。</summary>
     static void CheckAnimatedScenes()
     {
+        foreach(int hz in new[]{75,120,144,240})
+        {
+            long last=-1;
+            int updates=0;
+            for(int i=0;i<hz;i++)
+            {
+                var time=TimeSpan.FromTicks(TimeSpan.TicksPerSecond*i/hz);
+                if(NightArt.NextFrame(ref last,time,true,24)){updates++;}
+                if(NightArt.NextFrame(ref last,time,true,24)){updates++;}
+            }
+            Assert(updates==hz,"one scene update per distinct composition frame "+hz);
+        }
         foreach(int theme in new[]{1,2})
         foreach(bool small in new[]{false,true})
         {
-            if(small && theme==2){continue;}
+            bool desktop=small && theme==2;
             int width=small?420:464,height=small?103:716;
-            var scene=new NightArt(theme,false,small);
+            var scene=new NightArt(theme,desktop,small && !desktop);
             var rect=new Rect(0,0,width,height);
             scene.Measure(rect.Size);
             scene.Arrange(rect);
@@ -449,11 +461,11 @@ partial class Tests
                 return data;
             };
             int[] first=sample();
-            scene.Animate(.83);
+            scene.Animate(desktop?4.2:.83);
             int[] next=sample();
             int changed=0;
             for(int i=0;i<first.Length;i++){if(first[i]!=next[i]){changed++;}}
-            Assert(changed>40 && changed<first.Length/8 && scene.IsMeasureValid && scene.IsArrangeValid &&
+            Assert(changed>40 && (desktop || changed<first.Length/8) && scene.IsMeasureValid && scene.IsArrangeValid &&
                 !scene.IsHitTestVisible && System.Linq.Enumerable.SequenceEqual(next,sample()),
                 "localized scene animation, stable paused frame "+theme+" preview="+small);
         }

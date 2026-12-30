@@ -249,15 +249,38 @@ namespace ClearBar
 #if TASKBAR_XAML
         // 开始菜单的 CoreWindow 不在 Explorer 里。只允许本会话中 Windows 自带的
         // 开始菜单包，不能从偏好、窗口标题、参数或其他宿主指定目标程序。
+        static readonly string StartHostPath=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+            "SystemApps","Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy","StartMenuExperienceHost.exe");
+
+        [DllImport("kernel32.dll")] static extern Microsoft.Win32.SafeHandles.SafeProcessHandle OpenProcess(uint access,bool inherit,uint pid);
+        [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] static extern bool QueryFullProcessImageName(
+            Microsoft.Win32.SafeHandles.SafeProcessHandle process,uint flags,System.Text.StringBuilder path,ref int size);
+        [DllImport("kernel32.dll")] static extern bool ProcessIdToSessionId(uint pid,out uint session);
+        [DllImport("kernel32.dll")] static extern uint GetCurrentProcessId();
+
+        // 发现窗口时只查候选进程的映像和会话。避免在 UI 线程逐个读取 ProcessName 时反复枚举全机进程。
+        internal static bool IsStartWindowOwner(uint pid)
+        {
+            uint session,current;
+            if(pid==0 || !ProcessIdToSessionId(pid,out session) ||
+                !ProcessIdToSessionId(GetCurrentProcessId(),out current) || session!=current)return false;
+            using(var handle=OpenProcess(0x1000,false,pid)) // PROCESS_QUERY_LIMITED_INFORMATION
+            {
+                if(handle.IsInvalid)return false;
+                var path=new System.Text.StringBuilder(StartHostPath.Length+1);
+                int size=path.Capacity;
+                return QueryFullProcessImageName(handle,0,path,ref size) &&
+                    string.Equals(path.ToString(),StartHostPath,StringComparison.OrdinalIgnoreCase);
+            }
+        }
+
+        // 真正连接前仍用已打开的进程再次核实，避免沿用旧宿主。
         internal static bool IsStartHost(Process host)
         {
             using(var me=Process.GetCurrentProcess())
             {
                 return host.SessionId==me.SessionId && !host.HasExited &&
-                    string.Equals(host.MainModule.FileName,Path.Combine(
-                        Environment.GetFolderPath(Environment.SpecialFolder.Windows),"SystemApps",
-                        "Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy","StartMenuExperienceHost.exe"),
-                        StringComparison.OrdinalIgnoreCase);
+                    string.Equals(host.MainModule.FileName,StartHostPath,StringComparison.OrdinalIgnoreCase);
             }
         }
 

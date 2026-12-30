@@ -97,16 +97,19 @@ struct FlyoutGlass {
     }
     // 紧凑面板至少留出短边的六成给内容，防止弯折伸到图标下方。
     float band() const { return std::min(menu?30.f:22.f,.20f*std::min(width,height)); }
-    // 位移跟随 XAML 缩放。各圈共用四边的矩阵，高 DPI 下仍至多编译 16 个变换。
-    float depth() const { return std::min(16.f,.56f*band())*scale; }
-    int level(int row) const {
-        float p=std::max(0.f,1-(row+.5f)/(band()*scale));
-        return int(std::round(std::min(16.f,depth())*std::pow(p,1.46f)));
+    // 法向取景始终向面板内前进。切向朝外取样，使线条在边缘向中心弯，而非向外散开。
+    float reach() const { return std::round(band()*scale); }
+    // 内外两段共用中点，窄托盘的表面更平缓。每向内一像素，
+    // 背景坐标前进 1/4 到 3/4 像素，避免多次读回同一片文字。
+    float normal(float d) const {
+        float change=menu?.5f:.25f;
+        return (1-change)*.5f*(reach()-d)+change*std::max(0.f,std::round(reach()*.5f)-d);
     }
-    float bend(int row) const { return level(row)*std::max(1.f,depth()/16); }
+    float depth() const { return normal(0); }
+    float bend(float d) const { return .165f*reach()*std::pow(std::max(0.f,1-d/reach()),1.28f); }
     Color tint() const {
-        if (light)return Color{BYTE(menu?124:84),241,246,251};
-        return Color{BYTE(menu?114:74),16,24,35};
+        if (light)return Color{BYTE(menu?90:60),241,246,251};
+        return Color{BYTE(menu?80:56),16,24,35};
     }
 };
 
@@ -121,14 +124,21 @@ struct FlyoutGraph {
         factories.push_back(c.CreateEffectFactory(graph));
         return factories.back().CreateBrush();
     }
-    bool ready() {
+    // 隐藏的 CoreWindow 有时暂停自动提交。等待期间保留同一棵离屏树，
+    // 可见后才开始计算编译超时。控制器失联时仍由宿主的看门狗统一撤销。
+    bool expired(bool hidden,ULONGLONG now) {
+        if (hidden)started=0;
+        else if (!started)started=now;
+        return !hidden && now-started>=2400;
+    }
+    bool ready(bool hidden=false) {
         bool pending=false;
         for (auto const& factory:factories) {
             auto status=factory.LoadStatus();
             if (status==Status::Pending)pending=true;
             else if (status!=Status::Success)throw winrt::hresult_error(E_FAIL);
         }
-        if (pending && GetTickCount64()-started>=2400)throw winrt::hresult_error(HRESULT_FROM_WIN32(ERROR_TIMEOUT));
+        if (pending && expired(hidden,GetTickCount64()))throw winrt::hresult_error(HRESULT_FROM_WIN32(ERROR_TIMEOUT));
         if (!pending)factories.clear();
         return !pending;
     }
@@ -138,42 +148,42 @@ struct FlyoutGraph {
     static constexpr GUID affine{0x6aa97485,0x6354,0x4cfc,{0x90,0x8c,0xe4,0xa7,0x4f,0x62,0xc9,0x6c}};
     static constexpr GUID composite{0x48fc9f51,0xf6ac,0x48f1,{0x8b,0x58,0x3b,0x28,0xac,0x46,0xf7,0x6d}};
     static constexpr GUID blur{0x1feb6d69,0x2fe6,0x4ac9,{0x8c,0x58,0x1d,0x7f,0x93,0xe7,0xa6,0xa5}};
-    static constexpr GUID matrix{0x921f03d6,0x641c,0x47df,{0x85,0x2d,0xb4,0xbb,0x61,0x53,0xae,0x11}};
     static fx::IGraphicsEffect effect(GUID type,FlyoutEffect::Inputs inputs,FlyoutEffect::Values values={}) {
         return winrt::make<FlyoutEffect>(type,std::move(inputs),std::move(values));
     }
     static fx::IGraphicsEffect diffuse(Source const& source,float sigma) {
         return effect(blur,{source},{Property::CreateSingle(sigma),Property::CreateUInt32(1),Property::CreateUInt32(1)});
     }
-    // 在原坐标读取同帧背景，再变换 LayerVisual 的子内容。一个矩阵供四条边共用，
-    // 使角落两侧的取色位置一致。各区只绘制被使用的背景和线性插值需要的相邻像素。
-    static void strip(comp::Compositor const& c,comp::LayerVisual const& panel,
-                      comp::CompositionBrush const& scene,comp::CompositionEffectBrush const& warp,
-                      float left,float top,float right,float bottom,float inset) {
+    // 以裁剪块的左上角为原点定义逆向取样，换算为局部图层的正向变换。
+    // 给滤波留三像素余量，源和目标始终限制在弹窗内。
+    void strip(comp::Compositor const& c,comp::ContainerVisual const& panel,comp::CompositionBrush const& scene,
+               float left,float top,float width,float height,float sx,float sy,float dx,float dy) {
         auto size=panel.Size();
+        float ox=std::max(0.f,std::min(left,std::floor(left+dx)-3));
+        float oy=std::max(0.f,std::min(top,std::floor(top+dy)-3));
+        float r=std::min(size.x,std::max(left+width,std::ceil(left+dx+width*sx)+3));
+        float b=std::min(size.y,std::max(top+height,std::ceil(top+dy+height*sy)+3));
+        float transform[]={1/sx,0,0,1/sy,((sx-1)*(left-ox)-dx)/sx,((sy-1)*(top-oy)-dy)/sy};
+        auto warp=build(c,effect(affine,{Parameter(L"Backdrop")},{Property::CreateUInt32(1),
+            Property::CreateUInt32(1),Property::CreateSingleArray(transform),Property::CreateSingle(0)}));
         auto cut=c.CreateContainerVisual();
-        cut.Size(size);
-        cut.Clip(c.CreateInsetClip(left,top,size.x-right,size.y-bottom));
+        cut.Offset({left,top,0});
+        cut.Size({width,height});
+        cut.Clip(c.CreateInsetClip());
         auto part=c.CreateLayerVisual();
-        part.Size(size);
+        part.Offset({ox-left,oy-top,0});
+        part.Size({r-ox,b-oy});
         part.Effect(warp);
-        float sx=1-2*inset/size.x,sy=1-2*inset/size.y;
-        // 插值多留一个相邻像素，输出仍按原环带裁剪。避免高缩放时采到透明边界。
-        float x=std::max(0.f,std::floor(left*sx+inset)-1);
-        float y=std::max(0.f,std::floor(top*sy+inset)-1);
         auto source=c.CreateSpriteVisual();
-        source.Offset({x,y,0});
-        source.Size({std::min(size.x,std::ceil(right*sx+inset)+1)-x,
-                     std::min(size.y,std::ceil(bottom*sy+inset)+1)-y});
+        source.Size(part.Size());
         source.Brush(scene);
         part.Children().InsertAtTop(source);
         cut.Children().InsertAtTop(part);
         panel.Children().InsertAtTop(cut);
     }
-    // 弧面区域散射更少，内部稍柔，避免菜单后面的小字与前景重叠。
     // 光斑在边线内侧达到峰值，四边的明暗不同，不给直边附加白色描边。
     static comp::CompositionLinearGradientBrush profile(comp::Compositor const& c,FlyoutGlass const& size,
-                                                        bool across,bool focus) {
+                                                        bool across) {
         auto brush=c.CreateLinearGradientBrush();
         brush.StartPoint({0,0});
         brush.EndPoint({across?1.f:0.f,across?0.f:1.f});
@@ -181,58 +191,43 @@ struct FlyoutGraph {
         auto stops=brush.ColorStops();
         float band=size.band()/(across?size.width:size.height);
         auto put=[&](float at,Color color){stops.Append(c.CreateColorGradientStop(at,color));};
-        if (focus) {
-            put(0,Color{});
-            put(.18f*band,Color{32,255,255,255});
-            put(.76f*band,Color{255,255,255,255});
-            put(1-.76f*band,Color{255,255,255,255});
-            put(1-.18f*band,Color{32,255,255,255});
-            put(1,Color{});
-        } else {
-            put(0,Color{3,224,241,255});
-            put(.10f*band,Color{BYTE(across?7:10),226,243,255});
-            put(.29f*band,Color{2,208,233,255});
-            put(.56f*band,Color{5,12,25,44});
-            put(.84f*band,Color{});
-            put(1-.84f*band,Color{});
-            put(1-.45f*band,Color{BYTE(across?6:8),9,21,38});
-            put(1-.18f*band,Color{});
-            put(1-.08f*band,Color{BYTE(across?5:7),220,235,252});
-            put(1,Color{2,217,238,255});
-        }
+        put(0,Color{3,224,241,255});
+        put(.10f*band,Color{BYTE(across?7:10),226,243,255});
+        put(.29f*band,Color{2,208,233,255});
+        put(.56f*band,Color{5,12,25,44});
+        put(.84f*band,Color{});
+        put(1-.84f*band,Color{});
+        put(1-.45f*band,Color{BYTE(across?6:8),9,21,38});
+        put(1-.18f*band,Color{});
+        put(1-.08f*band,Color{BYTE(across?5:7),220,235,252});
+        put(1,Color{2,217,238,255});
         return brush;
     }
     comp::CompositionEffectBrush finish(comp::Compositor const& c,FlyoutGlass const& size) {
-        // 单个合成效果可用的输入数有限，先把两个方向的光泽及景深权重各自合成。
+        // 合并边光和底色，直接叠在曲面上。取消覆盖整个弹窗的模糊和清晰度蒙版。
         auto over=effect(composite,{Parameter(L"Tint"),Parameter(L"Edges")},{Property::CreateUInt32(0)});
         auto veil=build(c,effect(composite,{over.as<Source>(),Parameter(L"Ends")},{Property::CreateUInt32(0)}));
         veil.SetSourceParameter(L"Tint",c.CreateColorBrush(size.tint()));
-        veil.SetSourceParameter(L"Edges",profile(c,size,true,false));
-        veil.SetSourceParameter(L"Ends",profile(c,size,false,false));
-        constexpr GUID mask{0xc80ecff0,0x3fd5,0x4f05,{0x83,0x28,0xc5,0xd1,0x72,0x4b,0x4f,0x0a}};
-        auto center=build(c,effect(mask,{Parameter(L"X"),Parameter(L"Y")}));
-        center.SetSourceParameter(L"X",profile(c,size,true,true));
-        center.SetSourceParameter(L"Y",profile(c,size,false,true));
-        // 两个独立的参数节点指向同一个已折射的图层。SourceAtop 保留原始透明度，
-        // 全屏切换期间的空背景不会被处理成实色遮罩。
-        auto clear=diffuse(Parameter(L"Backdrop"),.90f*size.scale);
-        // 紧凑面板限制散射宽度，避免中心细节被边带拖偏，同时限制高缩放下的采样半径。
-        float sigma=std::min(size.menu?5.6f:3.8f,.05f*std::min(size.width,size.height));
-        auto soft=diffuse(Parameter(L"Backdrop"),std::min(16.f,sigma*size.scale));
-        auto body=effect(mask,{soft.as<Source>(),Parameter(L"Focus")});
-        auto glass=effect(composite,{clear.as<Source>(),body.as<Source>()},{Property::CreateUInt32(6)});
-        auto result=build(c,effect(composite,{glass.as<Source>(),Parameter(L"Veil")},{Property::CreateUInt32(6)}));
-        result.SetSourceParameter(L"Focus",center);
+        veil.SetSourceParameter(L"Edges",profile(c,size,true));
+        veil.SetSourceParameter(L"Ends",profile(c,size,false));
+        auto result=build(c,effect(composite,{Parameter(L"Backdrop"),Parameter(L"Veil")},{Property::CreateUInt32(6)}));
         result.SetSourceParameter(L"Veil",veil);
         return result;
     }
-    comp::LayerVisual liquid(comp::Compositor const& c,FlyoutGlass const& size) {
+    comp::ContainerVisual liquid(comp::Compositor const& c,FlyoutGlass const& size) {
         if (!size.valid())throw winrt::hresult_invalid_argument();
         float w=std::round(size.width*size.scale),h=std::round(size.height*size.scale);
-        auto panel=c.CreateLayerVisual();
+        // 开始菜单的中央面积大。直接在实时取色时混入底色，省去整张菜单的中间纹理和渐变合成。
+        // 托盘沿用已有的图层与边光。
+        comp::ContainerVisual panel{nullptr};
+        if (size.menu)panel=c.CreateContainerVisual();
+        else {
+            auto tray=c.CreateLayerVisual();
+            tray.Effect(finish(c,size));
+            panel=tray;
+        }
         panel.Size({w,h});
         panel.Scale({1/size.scale,1/size.scale,1});
-        panel.Effect(finish(c,size));
         auto radius=[&](double n) {
             float r=std::min(float(n)*size.scale,.5f*std::min(w,h));
             return winrt::Windows::Foundation::Numerics::float2{r,r};
@@ -240,36 +235,46 @@ struct FlyoutGraph {
         auto const& corners=size.corners;
         panel.Clip(c.CreateRectangleClip(0,0,w,h,radius(corners.TopLeft),radius(corners.TopRight),
                                          radius(corners.BottomRight),radius(corners.BottomLeft)));
-        // 用 1.2 倍色度补偿主题底色对鲜艳背景的影响。中性灰与 alpha 不变。
-        constexpr float color[]={1.1575f,-.0425f,-.0425f,0, -.143f,1.057f,-.143f,0,
-                                 -.0145f,-.0145f,1.1855f,0, 0,0,0,1, 0,0,0,0};
+        // 以源透明度为底色权重，缺少背景时保持透明。托盘使用单位矩阵。
+        constexpr GUID matrix{0x921f03d6,0x641c,0x47df,{0x85,0x2d,0xb4,0xbb,0x61,0x53,0xae,0x11}};
+        const auto tint=size.tint();
+        float alpha=size.menu?tint.A/255.f:0.f,keep=1-alpha;
+        float color[]={keep,0,0,0, 0,keep,0,0, 0,0,keep,0,
+                       alpha*tint.R/255,alpha*tint.G/255,alpha*tint.B/255,1, 0,0,0,0};
         auto scene=build(c,effect(matrix,{Parameter(L"Scene")},{Property::CreateSingleArray(color),
                                Property::CreateUInt32(1),Property::CreateBoolean(true)}));
         scene.SetSourceParameter(L"Scene",c.CreateBackdropBrush());
-        // 按位移合并相邻像素。先画外沿，内部取色不会读到已经折过的外沿。
-        for (int row=0;;) {
-            int level=size.level(row);
-            float a=float(row);
-            if (!level) {
-                auto center=c.CreateSpriteVisual();
-                center.Size({w-2*a,h-2*a});
-                center.Offset({a,a,0});
-                center.Brush(scene);
-                panel.Children().InsertAtTop(center);
-                break;
-            }
-            float d=size.bend(row);
-            do { ++row; } while (size.level(row)==level);
-            float b=float(row);
-            // 逆矩阵以面板中心为原点，四边向内取色，中心保留原比例。
-            float x=w/(w-2*d),y=h/(h-2*d);
-            float transform[]={x,0,0,y,-d*x,-d*y};
-            auto warp=build(c,effect(affine,{Parameter(L"Backdrop")},{Property::CreateUInt32(1),
-                            Property::CreateUInt32(1),Property::CreateSingleArray(transform),Property::CreateSingle(0)}));
-            strip(c,panel,scene,warp,a,a,w-a,b,d);
-            strip(c,panel,scene,warp,a,h-b,w-a,h-a,d);
-            strip(c,panel,scene,warp,a,b,b,h-b,d);
-            strip(c,panel,scene,warp,w-b,b,w-a,h-b,d);
+        float band=size.reach();
+        // 法向曲线仅在带宽中点改变斜率，每侧两段即可精确表示。切向取样稍偏向
+        // 远离接缝的一侧，保留外缘的弯折和内缘的直通。
+        for(int i=0;i<2;i++) {
+            float a=std::round(i*band/2),b=std::round((i+1)*band/2);
+            if (a==b)continue;
+            float d=size.bend((i?.78f:.22f)*band);
+            float outer=size.normal(a),inner=size.normal(b);
+            float rate=1+(inner-outer)/(b-a);
+            float sx=1+2*d/(w-2*band),sy=1+2*d/(h-2*band);
+            strip(c,panel,scene,band,a,w-2*band,b-a,sx,rate,-d,outer);
+            strip(c,panel,scene,band,h-b,w-2*band,b-a,sx,rate,-d,-inner);
+            strip(c,panel,scene,a,band,b-a,h-2*band,rate,sy,outer,-d);
+            strip(c,panel,scene,w-b,band,b-a,h-2*band,rate,sy,-inner,-d);
+        }
+        // 四角各自只取一次背景，两轴同步转向。
+        for(bool right:{false,true})for(bool bottom:{false,true}) {
+            float q=size.bend(.4f*band),k=1-(size.depth()+q)/band;
+            strip(c,panel,scene,right?w-band:0,bottom?h-band:0,band,band,
+                k,k,right?q:size.depth(),bottom?q:size.depth());
+        }
+        // 菜单中央最后绘制，避免四边重复采到已着色的中央。托盘保留原有整块直通底板。
+        auto base=c.CreateSpriteVisual();
+        base.Brush(scene);
+        if (size.menu) {
+            base.Offset({band,band,0});
+            base.Size({w-2*band,h-2*band});
+            panel.Children().InsertAtTop(base);
+        } else {
+            base.Size({w,h});
+            panel.Children().InsertAtBottom(base);
         }
         return panel;
     }
@@ -298,8 +303,22 @@ enum class FlyoutReadiness : LRESULT {
 struct FlyoutTargets {
     Border background{nullptr},overlay{nullptr};
     unsigned budget{256};
-    bool scope{};
+    bool scope{},launcher{},mainContent{};
     FlyoutReadiness result{FlyoutReadiness::Ready};
+    // 另一种系统开始菜单把背景直接放在 LauncherFrame 的 RootGrid / RootContent 中。
+    // 仅识别这条完整路径，搜索页、伴随卡片或普通同名网格都不能单独成为目标。
+    static bool docked(xaml::FrameworkElement const& content) {
+        if (!content || content.Name()!=L"RootContent" || !content.XamlRoot() ||
+            !content.try_as<xaml::Controls::Grid>())return false;
+        auto grid=media::VisualTreeHelper::GetParent(content).try_as<xaml::Controls::Grid>();
+        if (!grid || grid.Name()!=L"RootGrid" || grid.XamlRoot()!=content.XamlRoot())return false;
+        auto frame=media::VisualTreeHelper::GetParent(grid).try_as<xaml::FrameworkElement>();
+        if (!frame || frame.XamlRoot()!=content.XamlRoot())return false;
+#ifdef CLEARBAR_TEST
+        if (frame.Name()==L"ClearBar.TestLauncherFrame")return true;
+#endif
+        return winrt::get_class_name(frame)==L"StartDocked.LauncherFrame";
+    }
     void visit(xaml::DependencyObject const& node, FlyoutKind kind, bool inside=false, unsigned depth=0) {
         if (!node || result!=FlyoutReadiness::Ready) return;
         if (!budget || depth>16) { result=FlyoutReadiness::Limit; return; }
@@ -308,6 +327,15 @@ struct FlyoutTargets {
         if (!item) return;
         auto name=item.Name();
         bool menu=kind==FlyoutKind::Start;
+        // LauncherFrame 只查两层：背景是直接子项，遮罩在 MainContent 下。
+        // 不沿应用列表、搜索面板或推荐项继续向下遍历。
+        if (launcher && depth!=0) {
+            if (depth==1 && name==L"MainContent") {
+                if (mainContent) { result=FlyoutReadiness::Ambiguous; return; }
+                if (!item.try_as<xaml::Controls::Grid>()) { result=FlyoutReadiness::WrongType; return; }
+                mainContent=true;
+            } else if (name!=(depth==1?L"AcrylicBorder":L"AcrylicOverlay"))return;
+        }
         if (name==L"CompanionRoot" || name==L"StartFrame" || name==L"OverflowItemsControl" ||
             item.try_as<xaml::Controls::ItemsControl>()) return;
         if (name==(menu?L"MainMenu":L"OverflowRootGrid")) {
@@ -321,6 +349,7 @@ struct FlyoutTargets {
             if (target) { result=FlyoutReadiness::Ambiguous; return; }
             if (!border) { result=FlyoutReadiness::WrongType; return; }
             target=border;
+            if (launcher)return;
         }
         int count=media::VisualTreeHelper::GetChildrenCount(node);
         for (int i=0;i<count && result==FlyoutReadiness::Ready;++i)
@@ -344,10 +373,13 @@ struct FlyoutTargets {
     FlyoutReadiness inspect(xaml::UIElement const& root,FlyoutKind kind,bool stroke=false) {
         if (!root || !root.XamlRoot())return FlyoutReadiness::NoRoot;
         if (kind==FlyoutKind::None)return FlyoutReadiness::InvalidHost;
-        visit(root,kind);
+        launcher=kind==FlyoutKind::Start && docked(root.try_as<xaml::FrameworkElement>());
+        scope=launcher;
+        visit(root,kind,launcher);
         if (result!=FlyoutReadiness::Ready)return result;
         if (!scope)return FlyoutReadiness::NoScope;
         if (!background)return FlyoutReadiness::Missing;
+        if (launcher && media::VisualTreeHelper::GetParent(background)!=root)return FlyoutReadiness::OtherTree;
         if (background.XamlRoot()!=root.XamlRoot() || (overlay && overlay.XamlRoot()!=root.XamlRoot()))
             return FlyoutReadiness::OtherTree;
         if (!background.Background())return FlyoutReadiness::Empty;
@@ -358,11 +390,17 @@ struct FlyoutTargets {
     }
 };
 
+// 每个弹窗只暂存一个已从 XAML 摘下的合成树。没有原控件、系统画刷或截图。
+struct FlyoutCache {
+    comp::ContainerVisual lens{nullptr};
+    FlyoutGlass size{};
+};
+
 class FlyoutBrush {
     using Grid=xaml::Controls::Grid;
     using Canvas=xaml::Controls::Canvas;
     using Preview=xaml::Hosting::ElementCompositionPreview;
-    comp::LayerVisual lens{nullptr};
+    comp::ContainerVisual lens{nullptr};
     anim::Storyboard group{nullptr};
     Border target{nullptr},layer{nullptr};
     Border surface{nullptr};
@@ -485,7 +523,7 @@ class FlyoutBrush {
         if (fadedOverlay)return !layer.Child() && layer.Opacity()==0;
         return layer.Background()==clear && (!rim || layer.BorderBrush()==clear);
     }
-    bool prepare(FlyoutStyle const& style,FlyoutKind kind) {
+    bool prepare(FlyoutStyle const& style,FlyoutKind kind,FlyoutCache* cache) {
         clear=media::SolidColorBrush(Color{});
         fill=clear;
         if (style.kind==2) {
@@ -502,7 +540,10 @@ class FlyoutBrush {
             if (!glass.valid()) { failure=FlyoutReadiness::NoSize; return false; }
             failure=FlyoutReadiness::Graph;
             rim=highlight();
-            lens=graph.liquid(Preview::GetElementVisual(target).Compositor(),glass);
+            auto compositor=Preview::GetElementVisual(target).Compositor();
+            if (cache && cache->lens && cache->size==glass && cache->lens.Compositor()==compositor)
+                lens=std::move(cache->lens);
+            else lens=graph.liquid(compositor,glass);
         } else if (style.kind==5) {
             failure=FlyoutReadiness::Graph;
             fill=winrt::make<FlyoutOptics>(target,graph).as<media::Brush>();
@@ -512,7 +553,7 @@ class FlyoutBrush {
 public:
     bool pending() const { return command && !group; }
     FlyoutReadiness reason() const { return failure; }
-    bool restore() noexcept {
+    bool restore(FlyoutCache* cache=nullptr) noexcept {
         try {
             if (group && command) {
                 group.Stop();
@@ -532,6 +573,8 @@ public:
                 }
                 surface=nullptr;
             }
+            // 只复用完整挂载并已成功还原的玻璃。编译中的图层或失败的请求直接释放。
+            if (cache && group && command && lens) *cache={std::move(lens),glass};
             lens=nullptr;
             fadedOverlay=false;
             group=nullptr;
@@ -543,7 +586,7 @@ public:
             return true;
         } catch (...) { return false; }
     }
-    bool apply(xaml::UIElement const& root,FlyoutKind kind,UINT_PTR value) noexcept {
+    bool apply(xaml::UIElement const& root,FlyoutKind kind,UINT_PTR value,FlyoutCache* cache=nullptr,bool hidden=false) noexcept {
         failure=FlyoutReadiness::Error;
         try {
             FlyoutStyle style(value);
@@ -564,10 +607,19 @@ public:
             if (!resume) {
                 target=match.background;
                 layer=match.overlay;
-                if (!prepare(style,kind)) { restore(); return false; }
+                if (!prepare(style,kind,cache)) { restore(); return false; }
             }
             failure=FlyoutReadiness::Graph;
-            if (!graph.ready()) { command=value; return true; }
+            if (!graph.ready(hidden)) {
+                command=value;
+                // 首次预置只请求一次异步提交，不阻塞 XAML 线程。系统可延后处理，
+                // 挂载前仍逐项核对工厂状态，绝不以提交请求本身作为成功回执。
+                if (hidden && !resume) {
+                    try { (void)graph.factories.front().Compositor().RequestCommitAsync(); }
+                    catch (winrt::hresult_error const&) { /* 等宿主下一次自然提交。 */ }
+                }
+                return true;
+            }
             failure=FlyoutReadiness::Error;
             command=0;
             group=anim::Storyboard();

@@ -235,7 +235,8 @@ struct Islands : winrt::implements<Islands, IVisualTreeServiceCallback2, winrt::
             }
             if (event != Add || !element.Type) return S_OK;
             if (menuHost) {
-                if (!element.Name || wcscmp(element.Name,L"MainMenu"))return S_OK;
+                if (!element.Name || (wcscmp(element.Name,L"MainMenu") &&
+                    wcscmp(element.Name,L"AcrylicBorder")))return S_OK;
             } else if (wcscmp(element.Type,L"Windows.UI.Xaml.Hosting.DesktopWindowXamlSource"))return S_OK;
             winrt::Windows::Foundation::IInspectable item{nullptr};
             if (SUCCEEDED(diagnostics->GetIInspectableFromHandle(element.Handle,

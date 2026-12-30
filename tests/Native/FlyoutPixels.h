@@ -103,10 +103,8 @@ inline void cuts(Scene& s,comp::CompositionColorBrush const& fill,FlyoutGlass co
             pump(start);
         } while(true);
         // 单独核对中性亮度与色度。恒定色切换时，中心不能残留上一帧或边缘光。
-        double luma=.2126*color.R+.7152*color.G+.0722*color.B;
         auto expected=[&](int src,int tone) {
-            int v=std::clamp(int(std::round(luma+(src-luma)*1.2)),0,255);
-            return color.A?(v*(255-tint.A)+tone*tint.A+127)/255:0;
+            return color.A?(src*(255-tint.A)+tone*tint.A+127)/255:0;
         };
         int rgb[]={expected(color.B,tint.B),expected(color.G,tint.G),expected(color.R,tint.R)};
         for(int y=top;y<=bottom;++y)
@@ -129,7 +127,7 @@ inline void cuts(Scene& s,comp::CompositionColorBrush const& fill,FlyoutGlass co
 }
 
 // 在玻璃外留一截原色条。只读到同一帧的原始位置后才检查四边与中心，
-// 位置先消去预期的放大率。快速折返不能在边缘混入上一帧的颜色。
+// 按边缘和中线的位置核对取样方向。快速折返不能在边缘混入上一帧的颜色。
 inline void motion(Scene& s,comp::SpriteVisual const& stripe,FlyoutGlass const& size) {
     double worst=0,bend=0;
     const auto tint=size.tint();
@@ -156,16 +154,19 @@ inline void motion(Scene& s,comp::SpriteVisual const& stripe,FlyoutGlass const& 
             if(total<3800)throw std::runtime_error("No response at popup edge");
             double at=moment/double(total)+.5;
             int edge=std::min(y-top,bottom-y);
-            double actual=cx+(at-cx)*(1-2.*size.bend(edge)/width);
+            double radius=width/2.-size.reach();
+            double actual=at+(at-cx)*size.bend(edge+.5f)/radius;
+            if(edge==3 && (x==75 || x==257) && (at-x-19)*(cx-x-19)<=0)
+                throw std::runtime_error("Popup lens spread a stripe away from the center");
             worst=std::max(worst,std::abs(actual-x-19));
             bend=std::max(bend,std::abs(at-x-19));
         }
-        if(abs(channel(f,x+19,cy)-tone(255))>3 || abs(channel(f,x-16,cy)-tone(14))>3 ||
-           channel(f,x-1,cy)<=tone(14)+24 || channel(f,x,cy)>=tone(255)-24)
-            throw std::runtime_error("Popup center lost contrast or shows sharp text through icons");
+        if(abs(channel(f,x+19,cy)-tone(231))>3 || abs(channel(f,x-16,cy)-tone(17))>3 ||
+           abs(channel(f,x-1,cy)-tone(17))>3 || abs(channel(f,x,cy)-tone(231))>3)
+            throw std::runtime_error("Popup center softened or displaced a sharp boundary");
     }
     printf("Popup motion bend %.2f px, max position error %.3f px\n",bend,worst);
-    verify(worst<1.1 && bend>4.0,"popup follows rapid reversals, bends both ends and softens small text");
+    verify(worst<.9 && bend>(size.menu?2:1) && bend<4.0,"popup follows rapid reversals, bends both ends and preserves the center");
 }
 
 // 在两轴上放置线性灰阶。把每段同帧的颜色差换算成像素，验证位移逐步收敛。
@@ -213,23 +214,24 @@ inline void ramp(Scene& s,comp::SpriteVisual const& base,FlyoutGlass const& size
             double r=24.+204.*(read(frame)-read(black))/range;
             return (r-input)/6;
         };
-        double peak=0,delta=0,rise=0,prev=100;
+        double peak=0,delta=0,rise=0,drop=0,prev=100;
         for(int d=0;d<=28;++d) {
             double now=shift(S::pad+d);
             peak=std::max(peak,now);
             delta=std::max(delta,std::abs(now-shift(end-d)));
             rise=std::max(rise,now-prev);
+            if(d)drop=std::max(drop,prev-now);
             prev=now;
         }
-        printf("Popup %s peak %.2f px, symmetry error %.2f px, rise %.2f px\n",vertical?"vertical":"horizontal",peak,delta,rise);
-        verify(peak>(size.menu?12:9) && peak<=size.bend(0)+1 && delta<.85 && rise<.7 &&
+        printf("Popup %s peak %.2f px, symmetry error %.2f px, rise %.2f px, drop %.2f px\n",vertical?"vertical":"horizontal",peak,delta,rise,drop);
+        verify(peak>(size.menu?12:9) && peak<=size.depth()+1 && drop<1.35 && delta<.85 && rise<.7 &&
                std::abs(shift(S::pad+28))<.85,"popup refraction on both sides settles smoothly into the center");
     }
 }
 
 // 模拟不同 XAML 光栅化缩放。以物理像素检查四角、中心、接缝和原位置的可见性。
 inline void scaleTest() {
-    for(float scale:{1.0f,1.25f,1.5f,1.75f,2.0f,3.0f,4.0f}) {
+    for(bool menu:{false,true})for(float scale:{1.0f,1.25f,1.5f,1.75f,2.0f,2.25f,2.5f,3.0f,4.0f}) {
         Scene s;
         auto const& c=s.compositor;
         auto fill=c.CreateColorBrush(Color{255,208,208,208});
@@ -240,10 +242,10 @@ inline void scaleTest() {
         slot.Scale({scale,scale,1});
         slot.Size({width/scale,height/scale});
         s.root.Children().InsertAtTop(slot);
-        FlyoutGlass size{width/scale,height/scale,true,false,scale,{12,12,12,12}};
+        FlyoutGlass size{width/scale,height/scale,menu,false,scale,{12,12,12,12}};
         FlyoutGraph graph;
-        FlyoutGlass regular{360,420,true,false,scale};
-        verify(std::abs(regular.bend(0)/scale-16.f)<=1.1f && regular.level(0)<=16,
+        FlyoutGlass regular{360,420,menu,false,scale};
+        verify(std::abs(regular.depth()/scale-(menu?15.f:11.f))<=1.1f && regular.bend(0)<regular.depth(),
                "popup maintains lens depth without multiplying layers at high DPI");
         auto lens=graph.liquid(c,size);
         slot.Children().InsertAtTop(lens);
@@ -267,15 +269,15 @@ inline void scaleTest() {
             return moment/double(weight);
         };
         double ref=pos(cy),up=pos(top+3),down=pos(bottom-3);
-        printf("Popup %.2fx outside %d, corner %d, inside %d, step %d, peak %d, centroid %.3f, top %.3f, bottom %.3f\n",
-            scale,before,corner,inside,step,peak,ref,up,down);
-        verify(corner>=206 && before==208 && abs(inside-122)<=3 && step<=8 && peak<13 &&
-            std::abs(ref-84.5)<1 && ref-up>5 && std::abs(up-down)<1,
+        printf("Popup %s %.2fx outside %d, corner %d, inside %d, step %d, peak %d, centroid %.3f, top %.3f, bottom %.3f\n",
+            menu?"Start":"overflow",scale,before,corner,inside,step,peak,ref,up,down);
+        verify(corner>=206 && before==208 && abs(inside-(menu?148:166))<=3 && step<=8 && peak<13 &&
+            std::abs(ref-84.5)<1 && up-ref>(menu?2:1.5) && up-ref<7 && std::abs(up-down)<1,
             "popup preserves physical bounds, round corners and a symmetric lens under DPI scaling");
     }
 }
 
-// 用单像素亮线模拟图标下方的文字笔画。校正主题底色后，测量中央残留的对比度。
+// 用单像素亮线模拟图标下方的文字笔画。校正主题底色后，核对中央对比度与相邻像素。
 inline void detail(Scene& s,comp::SpriteVisual const& stripe,FlyoutGlass const& size) {
     auto saved=stripe.Brush();
     stripe.Brush(s.compositor.CreateColorBrush(Color{255,237,237,237}));
@@ -291,10 +293,12 @@ inline void detail(Scene& s,comp::SpriteVisual const& stripe,FlyoutGlass const& 
     } while(true);
     int line=channel(frame,cx,cy)-channel(frame,cx-32,cy);
     int edge=channel(frame,cx,top+2)-channel(frame,cx-32,top+2);
-    double contrast=line*255./((237-14)*(255-size.tint().A));
-    printf("Popup %s text residual %.3f, edge %d, center %d\n",size.menu?"Start":"overflow",contrast,edge,line);
-    verify(line>0 && edge>2*line && contrast<(size.menu?.09:.125),
-           "popup softens background text behind icons more than the refracting edge");
+    double contrast=line*255./((237-17)*(255-size.tint().A));
+    printf("Popup %s center contrast %.3f, edge %d, center %d\n",size.menu?"Start":"overflow",contrast,edge,line);
+    int baseline=channel(frame,cx-32,cy);
+    verify(contrast>.95 && contrast<1.05 && abs(channel(frame,cx-1,cy)-baseline)<=2 &&
+           abs(channel(frame,cx+1,cy)-baseline)<=2,
+           "popup keeps a one-pixel feature sharp and stationary behind the center");
     stripe.Brush(saved);
 }
 

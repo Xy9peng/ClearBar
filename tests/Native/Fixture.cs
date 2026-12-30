@@ -23,17 +23,24 @@ static class Fixture
         string component,Guid clsid,string data);
 
     // 等待隔离宿主的合成器编译完成。第一次收到准备回执不能算作已应用。
-    static bool Glass(IntPtr target,IntPtr client)
+    static bool Glass(IntPtr target,IntPtr client,bool hidden=false)
     {
         var timer=Stopwatch.StartNew();
         do
         {
             FlyoutReadiness reason;
-            var result=FlyoutService.RequestBrush(target,client,4,out reason);
+            var result=FlyoutService.Submit(target,client,4,hidden,hidden,out reason);
             if(result!=FlyoutReply.Preparing)return result==FlyoutReply.Applied;
             Thread.Sleep(15);
         }while(timer.ElapsedMilliseconds<3000);
         return false;
+    }
+
+    static bool SetPopups(Process child,IntPtr bar,bool show,string expected)
+    {
+        if(!PostMessage(bar,0x8000+99,new IntPtr(show?1:0),IntPtr.Zero))return false;
+        var status=child.StandardOutput.ReadLineAsync();
+        return status.Wait(2000) && status.Result==expected;
     }
 
     [STAThread]
@@ -82,20 +89,58 @@ static class Fixture
                             IntPtr legacy=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v3",title);
                             IntPtr held=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v4",title);
                             IntPtr glass=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v5",title);
-                            IntPtr current=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v6",title);
+                            IntPtr archived=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v6",title);
+                            IntPtr early=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v7",title);
+                            IntPtr docked=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v8",title);
+                            IntPtr parked=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v9",title);
+                            IntPtr delayed=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v10",title);
+                            IntPtr stepped=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v11",title);
+                            IntPtr visibleOnly=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v12",title);
+                            IntPtr firstShared=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v13",title);
+                            IntPtr fullBlur=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v14",title);
+                            IntPtr fullMenu=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v15",title);
+                            IntPtr current=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v16",title);
                             if(previous==IntPtr.Zero || probe.Owner(previous)!=child.Id || previous==current ||
                                 legacy==IntPtr.Zero || probe.Owner(legacy)!=child.Id || legacy==current ||
                                 held==IntPtr.Zero || probe.Owner(held)!=child.Id || held==current ||
-                                glass==IntPtr.Zero || probe.Owner(glass)!=child.Id || glass==current || current==IntPtr.Zero ||
+                                glass==IntPtr.Zero || probe.Owner(glass)!=child.Id || glass==current ||
+                                archived==IntPtr.Zero || probe.Owner(archived)!=child.Id || archived==current ||
+                                early==IntPtr.Zero || probe.Owner(early)!=child.Id || early==current ||
+                                docked==IntPtr.Zero || probe.Owner(docked)!=child.Id || docked==current ||
+                                parked==IntPtr.Zero || probe.Owner(parked)!=child.Id || parked==current ||
+                                delayed==IntPtr.Zero || probe.Owner(delayed)!=child.Id || delayed==current ||
+                                stepped==IntPtr.Zero || probe.Owner(stepped)!=child.Id || stepped==current ||
+                                visibleOnly==IntPtr.Zero || probe.Owner(visibleOnly)!=child.Id || visibleOnly==current ||
+                                firstShared==IntPtr.Zero || probe.Owner(firstShared)!=child.Id || firstShared==current ||
+                                fullBlur==IntPtr.Zero || probe.Owner(fullBlur)!=child.Id || fullBlur==current ||
+                                fullMenu==IntPtr.Zero || probe.Owner(fullMenu)!=child.Id || fullMenu==current || current==IntPtr.Zero ||
                                 current!=FlyoutService.Endpoint(popup,(uint)child.Id))return 46;
                         }
-                        Console.WriteLine("OK flyout v6 ignores v2, v3, v4 and v5 receivers still present");
+                        Console.WriteLine("OK flyout v16 ignores v2 through v15 receivers still present");
+                        if(NativeTransport.IsStartWindowOwner(0) || NativeTransport.IsStartWindowOwner((uint)child.Id))return 59;
+                        Console.WriteLine("OK popup discovery rejects a non-system Start owner");
+                        if(!FlyoutService.KeepAttached(0,1600,false) || !FlyoutService.KeepAttached(449,2999,true) ||
+                            FlyoutService.KeepAttached(450,1600,false) || FlyoutService.KeepAttached(0,3000,true) ||
+                            !FlyoutService.KeepAttached(500,1499,true) || FlyoutService.KeepAttached(500,1500,true))return 60;
+                        Console.WriteLine("OK warm popup transitions skip repeated requests without starving the watchdog");
+                        if(FlyoutService.RetryDelay(0)!=8 || FlyoutService.RetryDelay(95)!=8 ||
+                            FlyoutService.RetryDelay(96)!=24 || FlyoutService.RetryDelay(319)!=24 ||
+                            FlyoutService.RetryDelay(320)!=80)return 52;
+                        Console.WriteLine("OK popup preparation retries early and returns to the discovery interval");
                         if(!FlyoutService.Initializing(FlyoutReadiness.NoSize,0) ||
                             !FlyoutService.Initializing(FlyoutReadiness.Animated,959) ||
                             FlyoutService.Initializing(FlyoutReadiness.OverlayAnimated,960) ||
                             FlyoutService.Initializing(FlyoutReadiness.Graph,0) ||
                             FlyoutService.Initializing(FlyoutReadiness.Ambiguous,1))return 47;
                         Console.WriteLine("OK only pending popup layout and animation use bounded retries");
+                        if(FlyoutService.RetryHiddenMenu(false,false,30000) || FlyoutService.RetryHiddenMenu(true,true,30000) ||
+                            FlyoutService.RetryHiddenMenu(true,false,7499) || !FlyoutService.RetryHiddenMenu(true,false,7500))return 61;
+                        Console.WriteLine("OK only Start may retry a missing hidden receiver once after cooldown");
+                        if(FlyoutService.RetryConnection(7499,0) || !FlyoutService.RetryConnection(7500,0) ||
+                            !FlyoutService.RetryConnection(7742,180) || FlyoutService.RetryConnection(7500,7500) ||
+                            FlyoutService.RetryConnection(29999,35000) || !FlyoutService.RetryConnection(30000,35000))
+                            return 51;
+                        Console.WriteLine("OK a reopened popup can reconnect after the discovery cooldown without polling a held popup");
                         foreach(int sized in new[]{0,1})
                         {
                             if(!PostMessage(bar,0x8000+98,new IntPtr(sized),IntPtr.Zero))return 48;
@@ -123,6 +168,27 @@ static class Fixture
                             FlyoutService.Inspect(trayTarget)!=FlyoutReadiness.Ready)return 45;
                         Console.WriteLine("OK flyout capability check is read-only, recognizes active owners and ignores taskbar");
                         Console.WriteLine("OK flyout endpoints isolate tray popup, Start menu and taskbar");
+                        foreach(var popup in new[]{trayTarget,menuTarget})
+                        {
+                            if(!Glass(popup,client.Handle) || !FlyoutService.ParkBrush(popup,client.Handle) ||
+                                FlyoutService.Inspect(popup)!=FlyoutReadiness.Ready)return 53;
+                            FlyoutReadiness reopened;
+                            if(FlyoutService.RequestBrush(popup,client.Handle,4,out reopened)!=FlyoutReply.Applied ||
+                                !FlyoutService.Send(popup,client.Handle,0))return 54;
+                        }
+                        Console.WriteLine("OK both popups release on hide and reopen in one request");
+                        if(!SetPopups(child,bar,false,"system") || IsWindowVisible(overflow) || IsWindowVisible(menu) ||
+                            FlyoutService.Send(trayTarget,client.Handle,4) || FlyoutService.Send(menuTarget,client.Handle,4))return 55;
+                        if(!Glass(trayTarget,client.Handle,true) || !Glass(menuTarget,client.Handle,true))return 56;
+                        // 超过一次看门狗检查后，在控制端重新提交前就应看见原有图层。
+                        Thread.Sleep(650);
+                        for(int n=0;n<3;n++)
+                        {
+                            if(!SetPopups(child,bar,true,"glass") || !SetPopups(child,bar,false,"glass"))return 57;
+                        }
+                        if(!FlyoutService.Send(trayTarget,client.Handle,0) || !FlyoutService.Send(menuTarget,client.Handle,0) ||
+                            !SetPopups(child,bar,true,"system"))return 58;
+                        Console.WriteLine("OK both hidden flyouts show glass before the first visible request and restore on disable");
                         if(!PostMessage(bar,0x8000+92,IntPtr.Zero,IntPtr.Zero)) return 18;
                         var renamed=child.StandardOutput.ReadLineAsync();
                         if(!renamed.Wait(2000) || renamed.Result!="renamed" || probe.Content(bar)!=IntPtr.Zero ||
@@ -208,9 +274,9 @@ static class Fixture
                         if(!idle.Wait(2000) || idle.Result!="restored") return 14;
                         Console.WriteLine("OK missed heartbeat restores original brushes");
                         if(!transport.SendStart(bar,receiver,client.Handle,packet,out applied) || !applied) return 15;
-                        // Simulate controller loss. All brushes must be back when the host exits.
-                        if(!Glass(trayTarget,client.Handle) ||
-                            !FlyoutService.Send(menuTarget,client.Handle,1))return 42;
+                        // 失联时即使弹窗始终收起也应还原。
+                        if(!SetPopups(child,bar,false,"system") || !Glass(trayTarget,client.Handle,true) ||
+                            !Glass(menuTarget,client.Handle,true))return 42;
                         client.Dispose();
                         Thread.Sleep(1200);
                         acknowledged=true;

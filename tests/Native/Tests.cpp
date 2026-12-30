@@ -35,7 +35,7 @@ static void holdBrush(clearbar::anim::Storyboard const& group,clearbar::Border c
 }
 // 两个独立的测试弹窗与任务栏共用消息循环，分别核对背景、图标与失联还原。
 struct TestPopup {
-    HWND window{},previous{},legacy{},heldLegacy{},previousGlass{};
+    HWND window{},previous{},legacy{},heldLegacy{},previousGlass{},archivedGlass{},earlyDocked{},dockedGlass{},parkedGlass{},delayedGlass{},steppedGlass{},visibleOnly{},firstShared{},fullBlur{},fullMenu{};
     clearbar::Source source;
     clearbar::Border border,icon;
     clearbar::media::SolidColorBrush original{clearbar::Color{255,11,23,48}};
@@ -69,6 +69,46 @@ struct TestPopup {
         winrt::check_bool(RegisterClassW(&cls) || GetLastError()==ERROR_CLASS_ALREADY_EXISTS);
         previousGlass=CreateWindowExW(0,cls.lpszClassName,title,0,0,0,0,0,HWND_MESSAGE,nullptr,cls.hInstance,nullptr);
         winrt::check_bool(previousGlass!=nullptr);
+        cls.lpszClassName=L"ClearBar.Flyout.v6";
+        winrt::check_bool(RegisterClassW(&cls) || GetLastError()==ERROR_CLASS_ALREADY_EXISTS);
+        archivedGlass=CreateWindowExW(0,cls.lpszClassName,title,0,0,0,0,0,HWND_MESSAGE,nullptr,cls.hInstance,nullptr);
+        winrt::check_bool(archivedGlass!=nullptr);
+        cls.lpszClassName=L"ClearBar.Flyout.v7";
+        winrt::check_bool(RegisterClassW(&cls) || GetLastError()==ERROR_CLASS_ALREADY_EXISTS);
+        earlyDocked=CreateWindowExW(0,cls.lpszClassName,title,0,0,0,0,0,HWND_MESSAGE,nullptr,cls.hInstance,nullptr);
+        winrt::check_bool(earlyDocked!=nullptr);
+        cls.lpszClassName=L"ClearBar.Flyout.v8";
+        winrt::check_bool(RegisterClassW(&cls) || GetLastError()==ERROR_CLASS_ALREADY_EXISTS);
+        dockedGlass=CreateWindowExW(0,cls.lpszClassName,title,0,0,0,0,0,HWND_MESSAGE,nullptr,cls.hInstance,nullptr);
+        winrt::check_bool(dockedGlass!=nullptr);
+        cls.lpszClassName=L"ClearBar.Flyout.v9";
+        winrt::check_bool(RegisterClassW(&cls) || GetLastError()==ERROR_CLASS_ALREADY_EXISTS);
+        parkedGlass=CreateWindowExW(0,cls.lpszClassName,title,0,0,0,0,0,HWND_MESSAGE,nullptr,cls.hInstance,nullptr);
+        winrt::check_bool(parkedGlass!=nullptr);
+        cls.lpszClassName=L"ClearBar.Flyout.v10";
+        winrt::check_bool(RegisterClassW(&cls) || GetLastError()==ERROR_CLASS_ALREADY_EXISTS);
+        delayedGlass=CreateWindowExW(0,cls.lpszClassName,title,0,0,0,0,0,HWND_MESSAGE,nullptr,cls.hInstance,nullptr);
+        winrt::check_bool(delayedGlass!=nullptr);
+        cls.lpszClassName=L"ClearBar.Flyout.v11";
+        winrt::check_bool(RegisterClassW(&cls) || GetLastError()==ERROR_CLASS_ALREADY_EXISTS);
+        steppedGlass=CreateWindowExW(0,cls.lpszClassName,title,0,0,0,0,0,HWND_MESSAGE,nullptr,cls.hInstance,nullptr);
+        winrt::check_bool(steppedGlass!=nullptr);
+        cls.lpszClassName=L"ClearBar.Flyout.v12";
+        winrt::check_bool(RegisterClassW(&cls) || GetLastError()==ERROR_CLASS_ALREADY_EXISTS);
+        visibleOnly=CreateWindowExW(0,cls.lpszClassName,title,0,0,0,0,0,HWND_MESSAGE,nullptr,cls.hInstance,nullptr);
+        winrt::check_bool(visibleOnly!=nullptr);
+        cls.lpszClassName=L"ClearBar.Flyout.v13";
+        winrt::check_bool(RegisterClassW(&cls) || GetLastError()==ERROR_CLASS_ALREADY_EXISTS);
+        firstShared=CreateWindowExW(0,cls.lpszClassName,title,0,0,0,0,0,HWND_MESSAGE,nullptr,cls.hInstance,nullptr);
+        winrt::check_bool(firstShared!=nullptr);
+        cls.lpszClassName=L"ClearBar.Flyout.v14";
+        winrt::check_bool(RegisterClassW(&cls) || GetLastError()==ERROR_CLASS_ALREADY_EXISTS);
+        fullBlur=CreateWindowExW(0,cls.lpszClassName,title,0,0,0,0,0,HWND_MESSAGE,nullptr,cls.hInstance,nullptr);
+        winrt::check_bool(fullBlur!=nullptr);
+        cls.lpszClassName=L"ClearBar.Flyout.v15";
+        winrt::check_bool(RegisterClassW(&cls) || GetLastError()==ERROR_CLASS_ALREADY_EXISTS);
+        fullMenu=CreateWindowExW(0,cls.lpszClassName,title,0,0,0,0,0,HWND_MESSAGE,nullptr,cls.hInstance,nullptr);
+        winrt::check_bool(fullMenu!=nullptr);
         HWND bridge{};
         auto native=source.as<IDesktopWindowXamlSourceNative>();
         winrt::check_hresult(native->AttachToWindow(window));
@@ -97,7 +137,16 @@ struct TestPopup {
         return border.Background()==original && border.BorderBrush()==original && icon.Background()==original &&
             border.Opacity()==1 && source.Content().as<clearbar::xaml::Controls::Grid>().Children().Size()==2;
     }
-    ~TestPopup(){if(state)state.Stop();source.Close();DestroyWindow(previousGlass);DestroyWindow(heldLegacy);DestroyWindow(legacy);DestroyWindow(previous);DestroyWindow(window);}
+    bool glassReady() const {
+        using namespace clearbar;
+        auto children=source.Content().as<xaml::Controls::Grid>().Children();
+        if (children.Size()!=3 || border.Opacity()!=0 || icon.Background()!=original)return false;
+        auto plate=children.GetAt(0).try_as<Border>();
+        return plate && !plate.IsHitTestVisible() && plate.ActualWidth()==border.ActualWidth() &&
+            plate.ActualHeight()==border.ActualHeight() &&
+            xaml::Hosting::ElementCompositionPreview::GetElementChildVisual(plate).try_as<comp::ContainerVisual>();
+    }
+    ~TestPopup(){if(state)state.Stop();source.Close();DestroyWindow(fullMenu);DestroyWindow(fullBlur);DestroyWindow(firstShared);DestroyWindow(visibleOnly);DestroyWindow(steppedGlass);DestroyWindow(delayedGlass);DestroyWindow(parkedGlass);DestroyWindow(dockedGlass);DestroyWindow(earlyDocked);DestroyWindow(archivedGlass);DestroyWindow(previousGlass);DestroyWindow(heldLegacy);DestroyWindow(legacy);DestroyWindow(previous);DestroyWindow(window);}
 };
 // A second process with a hidden island, used only by the opt-in diagnostics test.
 static int serveFixture() {
@@ -193,6 +242,16 @@ static int serveFixture() {
     SetTimer(host, 1, 20000, nullptr);
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         if (msg.hwnd == host && ((msg.message == WM_TIMER && msg.wParam == 1) || msg.message == WM_CLOSE)) break;
+        if (msg.hwnd==host && msg.message==WM_APP+99) {
+            // 只切换自建的屏外窗口。在控制端收到显示消息前同步核对两块玻璃。
+            auto show=msg.wParam?SW_SHOWNOACTIVATE:SW_HIDE;
+            ShowWindow(overflow.window,show);
+            ShowWindow(startMenu.window,show);
+            puts(overflow.glassReady() && startMenu.glassReady()?"glass":
+                overflow.restored() && startMenu.restored()?"system":"unexpected");
+            fflush(stdout);
+            continue;
+        }
         if (msg.hwnd==host && msg.message==WM_APP+98) {
             startMenu.border.Width(msg.wParam?160:0);
             startMenu.border.UpdateLayout();
@@ -583,7 +642,7 @@ static void checkFlyoutStates(clearbar::Source const& island,clearbar::FlyoutKin
     auto surface=root.Children().GetAt(0).as<Border>();
     verify(root.Children().Size()==count+1 && root.Children().GetAt(1)==border &&
         !surface.IsHitTestVisible() && surface.Background().as<media::SolidColorBrush>().Color()==Color{} &&
-        xaml::Hosting::ElementCompositionPreview::GetElementChildVisual(surface).try_as<comp::LayerVisual>() &&
+        xaml::Hosting::ElementCompositionPreview::GetElementChildVisual(surface).try_as<comp::ContainerVisual>() &&
         surface.BorderBrush().try_as<media::LinearGradientBrush>() && surface.CornerRadius()==border.CornerRadius() &&
         border.Background()==state && border.Opacity()==0 && (!menu || overlay.Opacity()==0) &&
         icon.Background()==foreground && icon.Opacity()==1,
@@ -695,10 +754,32 @@ static void checkFlyouts() {
         auto compositor=xaml::Hosting::ElementCompositionPreview::GetElementVisual(border).Compositor();
         auto size=FlyoutGlass::measure(border,kind);
         FlyoutGraph graph;
+        FlyoutGraph delayed;
+        delayed.started=100;
+        verify(!delayed.expired(true,3000) && !delayed.expired(true,9000) &&
+            !delayed.expired(false,12000) && !delayed.expired(false,14399) && delayed.expired(false,14400),
+            "hidden composition waits for the first visible commit before timing out");
         auto optical=graph.liquid(compositor,size);
-        verify(optical.Effect() && optical.Children().Count()==1+4*size.level(0) &&
-            optical.Children().Count()<=65 && size.tint().A>0 && size.tint().A<128,
+        auto full=optical.try_as<comp::LayerVisual>();
+        verify((menu?!full:full && full.Effect()) && optical.Children().Count()==13 && size.tint().A>0 && size.tint().A<128,
             "popup shares the lens between four edges and keeps tint translucent");
+        unsigned strips{};
+        for (auto const& piece:optical.Children()) {
+            if (piece.try_as<comp::SpriteVisual>()) {
+                float inset=menu?size.reach():0;
+                verify(piece.Offset().x==inset && piece.Offset().y==inset &&
+                    piece.Size().x==optical.Size().x-2*inset && piece.Size().y==optical.Size().y-2*inset,
+                    "Start samples only its center and the tray keeps the full backing");
+                continue;
+            }
+            auto region=piece.as<comp::ContainerVisual>();
+            auto part=region.Children().First().Current().as<comp::LayerVisual>();
+            auto extent=part.Size();
+            verify(std::min(extent.x,extent.y)<=size.reach()+6,
+                "edge transformation is confined to a narrow strip");
+            ++strips;
+        }
+        verify(strips==12,"only two strips per side and four corner patches are needed at first display");
         using Preview=xaml::Hosting::ElementCompositionPreview;
         auto surface=[&]() { return root.Children().GetAt(0).as<Border>(); };
         auto settle=[&](UINT_PTR value) {
@@ -722,7 +803,7 @@ static void checkFlyouts() {
             border.BorderBrush()==original && !brush.pending(),"popup releases canceled glass during preparation");
         verify(settle(4) && surface()!=border && !surface().IsHitTestVisible() &&
             surface().BorderBrush().try_as<media::LinearGradientBrush>() &&
-            Preview::GetElementChildVisual(surface()).try_as<comp::LayerVisual>() &&
+            Preview::GetElementChildVisual(surface()).try_as<comp::ContainerVisual>() &&
             border.Background()==original && border.Opacity()==0 && !Preview::GetElementChildVisual(border),
             "glass mounts a live layer only on the temporary decoration");
         const auto stops=surface().BorderBrush().as<media::LinearGradientBrush>().GradientStops();
@@ -737,6 +818,14 @@ static void checkFlyouts() {
         auto refracted=Preview::GetElementChildVisual(glass);
         verify(brush.apply(host,kind,4) && surface()==glass && Preview::GetElementChildVisual(glass)==refracted,
             "popup glass heartbeat does not replace a live brush");
+        FlyoutCache cache;
+        verify(brush.restore(&cache) && cache.lens==refracted && !Preview::GetElementChildVisual(glass) &&
+            border.Background()==original && border.Opacity()==1 && overlay.Background()==original,
+            "closing a popup detaches its compiled lens and restores the template");
+        verify(brush.apply(host,kind,4,&cache) && !brush.pending() && !cache.lens && surface()!=glass &&
+            Preview::GetElementChildVisual(surface())==refracted && icon.Background()==original,
+            "reopening mounts the detached lens on a new decoration without recompilation");
+        glass=surface();
         auto layout=[&](double width,double height) {
             border.Width(width);
             border.Height(height);
@@ -744,7 +833,10 @@ static void checkFlyouts() {
             host.Arrange({0,0,380,420});
             host.UpdateLayout();
         };
+        verify(brush.restore(&cache) && cache.lens==refracted,"popup parks one detached lens");
         layout(112,52);
+        verify(brush.apply(host,kind,4,&cache) && cache.lens==refracted,"popup rejects the cached lens after resizing");
+        cache={};
         auto compactSize=FlyoutGlass::measure(border,kind);
         verify(compactSize.width==112 && compactSize.height==52 && compactSize.band()<16 &&
             settle(4) && surface()!=glass && !Preview::GetElementChildVisual(glass) && icon.Background()==original,
@@ -789,6 +881,43 @@ static void checkFlyouts() {
         FlyoutTargets outside;
         verify(outside.inspect(host,kind)==FlyoutReadiness::NoScope,"missing template scope is reported");
         verify(!brush.apply(host,kind,1) && border.Background()==updated,"matching child name alone does not authorize changes");
+        if (menu) {
+            root.Name(L"RootContent");
+            inner.Name(L"MainContent");
+            xaml::Controls::Grid tall;
+            for (int i=0;i<280;++i)tall.Children().Append(Border());
+            inner.Children().InsertAt(0,tall);
+            host.Name(L"RootGrid");
+            verify(!brush.apply(root,kind,1) && border.Background()==updated,
+                   "matching grid names outside the Start launcher are rejected");
+            island.Content(nullptr);
+            xaml::Controls::Grid launcher;
+            launcher.Name(L"ClearBar.TestLauncherFrame");
+            launcher.Children().Append(host);
+            island.Content(launcher);
+            auto start=GetTickCount64();
+            while(!border.IsLoaded())popup_test::pump(start);
+            launcher.UpdateLayout();
+            FlyoutTargets docked;
+            verify(docked.inspect(root,kind,true)==FlyoutReadiness::Ready && docked.background==border &&
+                   docked.overlay==overlay && other.Background()==original,
+                   "docked Start locates only the background in the launcher content");
+            verify(brush.apply(root,kind,1) && border.Background()!=updated && other.Background()==original &&
+                   icon.Background()==original && brush.restore() && border.Background()==updated,
+                   "docked Start restores the template and excludes companion and foreground");
+            auto begin=GetTickCount64();
+            do {
+                if(!brush.apply(root,kind,4))throw std::runtime_error("docked Start rejected glass");
+                if (brush.pending())popup_test::pump(begin);
+            } while(brush.pending());
+            verify(surface()!=border && !surface().IsHitTestVisible() && border.Opacity()==0 &&
+                   Preview::GetElementChildVisual(surface()) && brush.restore() && border.Opacity()==1 &&
+                   border.Background()==updated && overlay.Background()==original,
+                   "docked Start glass mounts and restores without changing input");
+            host.Name(L"OtherRoot");
+            verify(!brush.apply(root,kind,4) && border.Background()==updated,
+                   "docked Start refuses a detached template");
+        }
         island.Content(nullptr);
     }
 }

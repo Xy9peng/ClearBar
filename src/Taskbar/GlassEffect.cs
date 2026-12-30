@@ -90,11 +90,11 @@ namespace ClearBar
                 new float[]{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1, 0,0,0,0},1u,false);
         }
 
-        // 每个方向使用固定的整数平移，同一位移在各段之间共用画刷。
-        internal static GlassEffect Shift(float x,float y)
+        // 同一段内用最近邻精确选回原始像素行，禁止双线性插值混入相邻文字和图标。
+        internal static GlassEffect Project(bool horizontalAxis,float scale,float shift)
         {
-            return new GlassEffect(Affine,"Shift",new[]{Input("Backdrop")},
-                1u,1u,new float[]{1,0,0,1,x,y},0f);
+            var transform=horizontalAxis?new float[]{scale,0,0,1,shift,0}:new float[]{1,0,0,scale,0,shift};
+            return new GlassEffect(Affine,"Project",new[]{Input("Backdrop")},0u,1u,transform,0f);
         }
 
         // 2026/12/29 09:48:51  Xy9peng  实测原高斯与无色亚克力的扩散宽度接近，单独加宽无色高斯。

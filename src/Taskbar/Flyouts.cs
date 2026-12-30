@@ -1,5 +1,4 @@
 using System;
-using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -44,19 +43,20 @@ namespace ClearBar
     internal sealed class FlyoutService : IDisposable
     {
         const string Overflow="TopLevelWindowForOverflowXamlIsland",Menu="Windows.UI.Core.CoreWindow";
-        const string Channel="ClearBar.Flyout.v6";
-        const uint Request=0x8380,Readiness=0x8381;
+        const string Channel="ClearBar.Flyout.v16";
+        const uint Request=0x8380,Readiness=0x8381,Park=0x8382,Shared=0x8383,Stage=0x8384;
         readonly NativeTransport transport=new NativeTransport();
         static readonly Probe windows=new Probe();
         readonly Func<IntPtr,bool,long> resolve;
+        readonly Func<bool,long> sharedMaterial;
         readonly Action changed;
         readonly IntPtr controller;
         readonly Dispatcher dispatcher;
         readonly DispatcherTimer discover=new DispatcherTimer(DispatcherPriority.Background);
         readonly Notify notify;
         IntPtr show,cloak,focus;
-        bool queued,disposed,updating;
-        int enabled;
+        bool disposed,updating;
+        int enabled,queued;
         readonly Slot tray=new Slot(false),start=new Slot(true);
         delegate void Notify(IntPtr hook,uint kind,IntPtr window,int obj,int child,uint thread,uint time);
         [DllImport("user32.dll")] static extern IntPtr SetWinEventHook(uint first,uint last,IntPtr module,Notify fn,uint pid,uint thread,uint flags);
@@ -74,20 +74,22 @@ namespace ClearBar
             internal IntPtr Window,Receiver,Monitor,LastMonitor;
             internal uint Owner,Connecting;
             internal int Attempted,Opened;
+            internal bool Retried,RetriedHidden;
             internal Task<int> Connection;
-            internal long LastMaterial;
-            internal string Result;
+            internal long LastMaterial,Primed;
+            internal int LastPrime;
+            internal string Result,PrimeIssue;
             internal Slot(bool menu){Menu=menu;}
         }
 
-        internal FlyoutService(IntPtr client,Func<IntPtr,bool,long> lookup,Action refresh)
+        internal FlyoutService(IntPtr client,Func<IntPtr,bool,long> lookup,Func<bool,long> shared,Action refresh)
         {
             controller=client;
             resolve=lookup;
+            sharedMaterial=shared;
             changed=refresh;
             dispatcher=Dispatcher.CurrentDispatcher;
             notify=OnEvent;
-            discover.Interval=TimeSpan.FromMilliseconds(80);
             discover.Tick+=delegate{discover.Stop();Update(enabled);};
         }
 
@@ -109,29 +111,40 @@ namespace ClearBar
         }
 
         // FindWindowEx 也能找到系统包的 CoreWindow。忽略搜索、快捷设置、通知中心与其他应用。
-        IntPtr Find(Slot slot,out uint owner)
+        IntPtr Find(Slot slot,bool includeHidden,out uint owner,out bool hidden)
         {
             owner=0;
-            IntPtr found=IntPtr.Zero,window=IntPtr.Zero;
+            hidden=false;
+            IntPtr found=IntPtr.Zero,window=IntPtr.Zero,standby=IntPtr.Zero;
+            uint standbyOwner=0;
+            bool ambiguous=false;
             string kind=slot.Menu?Menu:Overflow;
             for(int n=0;n<128;n++)
             {
                 window=Probe.FindWindowEx(IntPtr.Zero,window,kind,null);
-                if(window==IntPtr.Zero)return found;
-                if(!Visible(window))continue;
+                if(window==IntPtr.Zero)
+                {
+                    if(found!=IntPtr.Zero || ambiguous || standby==IntPtr.Zero)return found;
+                    owner=standbyOwner;
+                    hidden=true;
+                    return standby;
+                }
+                int cloaked=0;
+                bool shown=IsWindowVisible(window);
+                if(shown && DwmGetWindowAttribute(window,14,out cloaked,4)!=0)continue;
+                shown=shown && cloaked==0;
+                if(!shown && (!includeHidden || found!=IntPtr.Zero || ambiguous))continue;
                 uint pid=windows.Owner(window);
                 if(pid==0)continue;
-                if(slot.Menu)
+                if(slot.Menu?!NativeTransport.IsStartWindowOwner(pid):pid!=transport.Shell)continue;
+                // 只预置唯一、身份确认的隐藏宿主。可见弹窗始终优先。
+                if(!shown)
                 {
-                    try
-                    {
-                        using(var host=Process.GetProcessById((int)pid))
-                            if(!string.Equals(host.ProcessName,"StartMenuExperienceHost",StringComparison.OrdinalIgnoreCase) ||
-                               !NativeTransport.IsStartHost(host))continue;
-                    }
-                    catch(Exception){continue;}
+                    ambiguous=standby!=IntPtr.Zero;
+                    standby=window;
+                    standbyOwner=pid;
+                    continue;
                 }
-                else if(pid!=transport.Shell)continue;
                 if(found!=IntPtr.Zero)return IntPtr.Zero;
                 found=window;
                 owner=pid;
@@ -166,10 +179,16 @@ namespace ClearBar
 
         internal static FlyoutReply RequestBrush(IntPtr receiver,IntPtr client,long value,out FlyoutReadiness reason)
         {
+            return Submit(receiver,client,value,false,false,out reason);
+        }
+
+        internal static FlyoutReply Submit(IntPtr receiver,IntPtr client,long value,bool common,bool hidden,out FlyoutReadiness reason)
+        {
             reason=FlyoutReadiness.Unknown;
             IntPtr reply;
-            if(receiver==IntPtr.Zero || client==IntPtr.Zero ||
-                SendMessageTimeout(receiver,Request,client,new IntPtr(value),0x22,120,out reply)==IntPtr.Zero)
+            // 已挂起的系统宿主不应拖住另一个弹窗或控制台。
+            if(receiver==IntPtr.Zero || client==IntPtr.Zero || (hidden && !common) ||
+                SendMessageTimeout(receiver,hidden?Stage:common?Shared:Request,client,new IntPtr(value),0x22,hidden?16u:120u,out reply)==IntPtr.Zero)
                 return FlyoutReply.Failed;
             if(reply.ToInt64()==(int)FlyoutReply.Applied)return FlyoutReply.Applied;
             reason=ReadinessCode(reply.ToInt64());
@@ -189,12 +208,56 @@ namespace ClearBar
                 reason==FlyoutReadiness.Animated || reason==FlyoutReadiness.OverlayAnimated);
         }
 
-        bool Release(Slot slot)
+        // 同一次打开沿用原来的 30 秒间隔。重新展开时，等上次诊断连接的复用期结束即可再试。
+        internal static bool RetryConnection(uint sinceAttempt,uint sinceOpen)
+        {
+            return sinceAttempt>=30000 || (sinceAttempt>=7500 && sinceAttempt>sinceOpen);
+        }
+
+        // 初次连接完成后，开始菜单宿主可能还未创建接收端。仅允许在原冷却期后补一次隐藏连接。
+        internal static bool RetryHiddenMenu(bool menu,bool retried,uint sinceAttempt)
+        {
+            return menu && !retried && sinceAttempt>=7500;
+        }
+
+        // 刚弹出时尽早接住异步编译的首帧。长时间未就绪则降回原来的检查频率。
+        internal static int RetryDelay(uint elapsed)
+        {
+            return elapsed<96?8:elapsed<320?24:80;
+        }
+
+        // 已确认挂载的同一材质由系统自行显隐。入场和退场期间跳过重复请求，
+        // 连续开关仍在原生端 5 秒失联保护前留出续期时间。
+        internal static bool KeepAttached(uint sinceChange,uint sinceReply,bool hidden)
+        {
+            return sinceReply<3000 && (sinceChange<450 || (hidden && sinceReply<1500));
+        }
+
+        void RetrySoon(uint elapsed)
+        {
+            var delay=TimeSpan.FromMilliseconds(RetryDelay(elapsed));
+            if(discover.IsEnabled && discover.Interval<=delay)return;
+            discover.Interval=delay;
+            discover.Start();
+        }
+
+        internal static bool ParkBrush(IntPtr receiver,IntPtr client)
+        {
+            IntPtr reply;
+            return receiver!=IntPtr.Zero && client!=IntPtr.Zero &&
+                SendMessageTimeout(receiver,Park,client,IntPtr.Zero,0x22,120,out reply)!=IntPtr.Zero &&
+                reply.ToInt64()==(int)FlyoutReply.Applied;
+        }
+
+        bool Release(Slot slot,bool closing=false)
         {
             if(slot.Receiver!=IntPtr.Zero && Endpoint(slot.Window,slot.Owner)==slot.Receiver &&
-                !Send(slot.Receiver,controller,0))return false;
+                !(closing?ParkBrush(slot.Receiver,controller):Send(slot.Receiver,controller,0)))return false;
+            slot.Retried=false;
             slot.Window=slot.Monitor=slot.Receiver=IntPtr.Zero;
             slot.Owner=0;
+            slot.PrimeIssue=null;
+            slot.Primed=0;
             return true;
         }
 
@@ -216,41 +279,64 @@ namespace ClearBar
 
         void Apply(Slot slot,bool wanted)
         {
+            long common=wanted?sharedMaterial(slot.Menu):0;
             uint owner=0;
-            IntPtr window=wanted?Find(slot,out owner):IntPtr.Zero;
-            IntPtr monitor=window==IntPtr.Zero?IntPtr.Zero:DisplayTarget.MonitorFromWindow(window,0);
-            long material=monitor==IntPtr.Zero?0:resolve(monitor,slot.Menu);
-            if(window!=slot.Window || owner!=slot.Owner || monitor!=slot.Monitor || material==0)
+            bool hidden=false;
+            IntPtr window=wanted?Find(slot,common!=0,out owner,out hidden):IntPtr.Zero;
+            IntPtr monitor=window==IntPtr.Zero || hidden?IntPtr.Zero:DisplayTarget.MonitorFromWindow(window,0);
+            long material=hidden?common:monitor==IntPtr.Zero?0:resolve(monitor,slot.Menu);
+            bool shared=common!=0 && material==common;
+            bool changedHost=window!=slot.Window || owner!=slot.Owner;
+            // 同一宿主在统一材质下展开或收起时保留原树，不能先拆再挂。
+            if(changedHost || material==0 || (!shared && monitor!=slot.Monitor))
             {
-                if(!Release(slot))return;
-                // 在模板准备期间就关闭的弹窗，下次打开时重新判断，不能一直显示加载中。
-                if(!wanted || (material==0 && slot.Result=="Loading"))
-                {
-                    bool pending=slot.Result!=null;
-                    slot.Result=null;
-                    if(pending)changed();
-                }
-                if(material==0)return;
+                if(!Release(slot,wanted && window==IntPtr.Zero))return;
+            }
+            if(!wanted || ((hidden || material==0) && slot.Result=="Loading"))
+            {
+                bool pending=slot.Result!=null;
+                slot.Result=null;
+                if(pending)changed();
+            }
+            if(material==0)return;
+            if(window!=slot.Window || monitor!=slot.Monitor)
+            {
                 slot.Window=window;
                 slot.Monitor=monitor;
                 slot.Owner=owner;
                 slot.Opened=Environment.TickCount;
+                slot.PrimeIssue=null;
+                slot.Retried=false;
             }
             IntPtr receiver=Endpoint(window,owner);
+            if(!shared || receiver!=slot.Receiver || slot.Primed!=material)slot.Primed=0;
+            if(slot.Primed!=0)
+            {
+                int now=Environment.TickCount;
+                if(KeepAttached(unchecked((uint)(now-slot.Opened)),unchecked((uint)(now-slot.LastPrime)),hidden))return;
+            }
             if(receiver==IntPtr.Zero)
             {
                 int now=Environment.TickCount;
+                uint sinceOpen=unchecked((uint)(now-slot.Opened));
+                uint sinceAttempt=unchecked((uint)(now-slot.Attempted));
                 if(slot.Connecting!=owner || (slot.Connection!=null && slot.Connection.IsCompleted &&
-                    unchecked((uint)(now-slot.Attempted))>=30000))
+                    (hidden?RetryHiddenMenu(slot.Menu,slot.RetriedHidden,sinceAttempt):RetryConnection(sinceAttempt,sinceOpen))))
                 {
+                    slot.RetriedHidden=hidden && slot.Connecting==owner;
                     slot.Connecting=owner;
                     slot.Attempted=now;
                     slot.Connection=slot.Menu?NativeTransport.ConnectMenu(window,owner):transport.Connect(owner);
                 }
-                bool waiting=unchecked((uint)(now-slot.Attempted))<2400 &&
+                bool waiting=(sinceOpen<2400 || unchecked((uint)(now-slot.Attempted))<2400) &&
                     (slot.Connection==null || !slot.Connection.IsCompleted ||
                     (slot.Connection.Status==TaskStatus.RanToCompletion && slot.Connection.Result>=0));
-                if(waiting)discover.Start();
+                if(hidden)
+                {
+                    if(waiting)RetrySoon(Math.Min(sinceOpen,unchecked((uint)(now-slot.Attempted))));
+                    return;
+                }
+                if(waiting)RetrySoon(sinceOpen);
                 else if(Engine.Logging && slot.Result!="FlyoutUnavailable")
                     TaskbarGuard.Log((slot.Menu?"Start menu ":"Tray overflow ")+"NoReceiver");
                 Report(slot,monitor,material,waiting?"Loading":"FlyoutUnavailable");
@@ -259,14 +345,53 @@ namespace ClearBar
             // 包括超时的请求也必须跟踪，退出或换屏时主动尝试撤销。
             slot.Receiver=receiver;
             FlyoutReadiness reason=FlyoutReadiness.Unknown;
-            var reply=Visible(window) && DisplayTarget.MonitorFromWindow(window,0)==monitor &&
-                Endpoint(window,owner)==receiver?RequestBrush(receiver,controller,material,out reason):FlyoutReply.Failed;
-            if(reply==FlyoutReply.Preparing || Initializing(reason,unchecked((uint)(Environment.TickCount-slot.Opened))))
+            bool current=Endpoint(window,owner)==receiver &&
+                (hidden? !Visible(window):Visible(window) && DisplayTarget.MonitorFromWindow(window,0)==monitor);
+            var reply=current?Submit(receiver,controller,material,shared,hidden,out reason):FlyoutReply.Failed;
+            uint elapsed=unchecked((uint)(Environment.TickCount-slot.Opened));
+            if(shared && reply==FlyoutReply.Applied)
             {
-                discover.Start();
+                if(hidden && Engine.Logging && slot.Primed!=material)
+                    TaskbarGuard.Log((slot.Menu?"Start menu ":"Tray overflow ")+"Primed");
+                slot.PrimeIssue=null;
+                slot.Primed=material;
+                slot.LastPrime=Environment.TickCount;
+            }
+            else slot.Primed=0;
+            if(hidden)
+            {
+                // 预置仅说明隐藏模板已就绪，不更新用户看到的实际应用状态。
+                if(reply!=FlyoutReply.Applied)
+                {
+                    if(!current || (reply==FlyoutReply.Preparing && elapsed<240))RetrySoon(elapsed);
+                    else if(Engine.Logging)
+                    {
+                        string issue=reply==FlyoutReply.Preparing?"Deferred":reason.ToString();
+                        if(slot.PrimeIssue!=issue)TaskbarGuard.Log((slot.Menu?"Start menu ":"Tray overflow ")+"Prime "+issue);
+                        slot.PrimeIssue=issue;
+                    }
+                }
+                return;
+            }
+            // 弹窗可能在检测和回执之间收起。此时撤销材质，保留真实失败的报告。
+            if(reply==FlyoutReply.Failed && reason==FlyoutReadiness.Unknown && !Visible(window))
+            {
+                // 检测后立即收起，统一材质仍属同一宿主。下次按实际显隐复核，不在退场时拆背景。
+                if(shared){RetrySoon(0);return;}
+                if(Release(slot,true) && slot.Result=="Loading"){slot.Result=null;changed();}
+                return;
+            }
+            // 入场或切换焦点时偶发超时。仍是原窗口、原屏和原接收端才补一次，避免立刻拆掉已生效的背景。
+            bool retry=reply==FlyoutReply.Failed && reason==FlyoutReadiness.Unknown && !slot.Retried &&
+                Visible(window) && DisplayTarget.MonitorFromWindow(window,0)==monitor && Endpoint(window,owner)==receiver;
+            if(reply==FlyoutReply.Preparing || Initializing(reason,elapsed) || retry)
+            {
+                slot.Retried=retry;
+                RetrySoon(retry?0:elapsed);
                 Report(slot,monitor,material,"Loading");
                 return;
             }
+            slot.Retried=false;
             if(reply!=FlyoutReply.Applied)
             {
                 // 使用本次请求的固定结果，不另行连接，不记录窗口、标题或用户内容。
@@ -286,17 +411,18 @@ namespace ClearBar
 
         void OnEvent(IntPtr hook,uint kind,IntPtr window,int obj,int child,uint thread,uint time)
         {
-            if(disposed || queued || enabled==0 || window==IntPtr.Zero || obj!=0 || child!=0)return;
-            if(window!=tray.Window && window!=start.Window)
-            {
-                string name=WindowClass(window);
-                if(!((enabled&1)!=0 && name==Overflow) && !((enabled&2)!=0 && name==Menu))return;
-            }
-            queued=true;
+            if(disposed || enabled==0 || window==IntPtr.Zero || obj!=0 || child!=0)return;
+            string name=window==tray.Window?Overflow:window==start.Window?Menu:WindowClass(window);
+            int mask=enabled&(name==Overflow?1:name==Menu?2:0);
+            if(mask==0)return;
+            // 两类通知可在同一轮到达。只处理相应弹窗，避免托盘操作等待开始菜单。
+            if(queued!=0){queued|=mask;return;}
+            queued=mask;
             dispatcher.BeginInvoke(DispatcherPriority.Normal,new Action(delegate
             {
-                queued=false;
-                if(!disposed)Update(enabled);
+                int pending=queued;
+                queued=0;
+                if(!disposed && enabled!=0)Update(enabled,pending);
             }));
         }
 
@@ -305,7 +431,7 @@ namespace ClearBar
             if(hook!=IntPtr.Zero){UnhookWinEvent(hook);hook=IntPtr.Zero;}
         }
 
-        internal void Update(int flags)
+        internal void Update(int flags,int mask=3)
         {
             if(updating || disposed)return;
             updating=true;
@@ -323,8 +449,8 @@ namespace ClearBar
                     Stop(ref show);Stop(ref cloak);Stop(ref focus);
                     discover.Stop();
                 }
-                Apply(tray,(flags&1)!=0);
-                Apply(start,(flags&2)!=0);
+                if((mask&1)!=0)Apply(tray,(flags&1)!=0);
+                if((mask&2)!=0)Apply(start,(flags&2)!=0);
             }
             finally{updating=false;}
         }

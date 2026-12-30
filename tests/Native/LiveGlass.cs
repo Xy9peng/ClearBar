@@ -334,6 +334,83 @@ static class LiveGlass
         }
     }
 
+    // 对每一种支持的物理高度核对两侧像素中心，特别检查最后一行和镜像的舍入。
+    static void CheckMapping()
+    {
+        for(int h=28;h<=180;h++)
+        {
+            int[] rows=ClearBar.Refraction.RowOffsets(h),caps=new int[ClearBar.Refraction.SideWidth(h)];
+            foreach(var cap in ClearBar.Refraction.Sides(h))
+                for(int j=0;j<cap.Width;j++)caps[cap.X+j]=cap.DX;
+            int layers=0;
+            foreach(var offsets in new[]{rows,caps})
+            {
+                int next=0;
+                foreach(var run in ClearBar.LiveEdges.Runs(offsets))
+                {
+                    Require(run.Start==next && run.Count>0 && run.Rows>0,"Gap in projected rows");
+                    for(int j=0;j<run.Count;j++)
+                    {
+                        int wanted=next+offsets[next];
+                        double sample=run.Source+.5+j*run.Rate;
+                        Require(Math.Floor(sample)==wanted && Math.Floor(h-sample)==h-1-wanted,
+                            "Fold changed at height "+h+" row "+next);
+                        next++;
+                    }
+                    layers+=2;
+                }
+                Require(next==(offsets==rows?Array.IndexOf(rows,0):caps.Length),"Incomplete fold");
+            }
+            Require(layers<=Array.IndexOf(rows,0)+4,"Too many background layers at "+h);
+            if(h==48 || h==72)Console.WriteLine("Glass {0}px: {1} layers per pane",h,layers);
+        }
+        Console.WriteLine("OK grouped sampling matches every original row and end cap from 28 to 180 px");
+    }
+
+    // 相邻色条反差足够大，能暴露同一源行被放大后在边界误取下一行的问题。
+    static void RowColors(Compositor c,IDirect3DDevice device,int h)
+    {
+        const int w=1440;
+        using(var root=c.CreateContainerVisual())
+        using(var glass=c.CreateContainerVisual())
+        {
+            root.Size=new Vector2(w,h+32); glass.Size=new Vector2(w,h);
+            for(int i=0;i<h;i++)
+                Create(c,root,0,i,w,1,c.CreateColorBrush(Rgb((byte)(11+i*103%236),11,81)));
+            for(int i=0;i<20;i++)foreach(int x in new[]{i,w-1-i})
+                Create(c,root,x,0,1,h,c.CreateColorBrush(Rgb((byte)(11+i*67%236),11,81)));
+            root.Children.InsertAtTop(glass);
+            using(var pool=Direct3D11CaptureFramePool.CreateFreeThreaded(device,DirectXPixelFormat.B8G8R8A8UIntNormalized,2,new SizeInt32{Width=w,Height=h+32}))
+            using(var session=pool.CreateCaptureSession(GraphicsCaptureItem.CreateFromVisual(root)))
+            using(var layer=new ClearBar.LiveEdges(c,glass,w,h,null))
+            {
+                Publish(c);
+                while(layer.Pending && layer.Healthy){Thread.Sleep(10);Publish(c);}
+                Require(layer.Healthy,"composition failed");
+                session.StartCapture();
+                Create(c,root,1,h+1,2,2,c.CreateColorBrush(Rgb(129,136,192)));
+                Publish(c);
+                var pixels=Read(pool,3200,w,h+32);
+                var offsets=ClearBar.Refraction.RowOffsets(h);
+                for(int i=0;i<h;i++)
+                {
+                    int got=pixels[4*(i*w+w/2)+2];
+                    int want=11+(i+offsets[i])*103%236;
+                    Require(Math.Abs(got-want)<=1,"h="+h+" at "+i+" expected "+want+" actual "+got);
+                }
+                foreach(var band in ClearBar.Refraction.Sides(h))
+                for(int x=band.X;x<band.X+band.Width;x++)
+                foreach(int index in new[]{x,w-1-x})
+                {
+                    int got=pixels[4*(h/2*w+index)+2];
+                    int want=11+(x+band.DX)*67%236;
+                    Require(Math.Abs(got-want)<=1,"h="+h+" cap="+index+" expected "+want+" actual "+got);
+                }
+                Console.WriteLine("OK live glass verifies individual rows and end caps at height "+h);
+            }
+        }
+    }
+
     static void Verify(Compositor c)
     {
         using(var device=Device())
@@ -380,6 +457,7 @@ static class LiveGlass
             Require(glass.Children.Count==0,"Leaked rebuilt visual");
             Console.WriteLine("OK live glass cancels, reapplies and detaches");
             Vertical(c,device);
+            foreach(int height in new[]{40,48,60,72,96,180})RowColors(c,device,height);
         }
     }
 
@@ -390,6 +468,7 @@ static class LiveGlass
         try
         {
             Marshal.ThrowExceptionForHR(CreateDispatcherQueueController(new Options{size=12,thread=2,apartment=2},out ctrl));
+            CheckMapping();
             using(var c=new Compositor())Verify(c);
             return 0;
         }

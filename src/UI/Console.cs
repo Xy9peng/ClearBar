@@ -23,7 +23,7 @@ namespace ClearBar
         readonly Sequence sequence=new Sequence();
         Window show;
         NightArt sky,landscape;
-        System.Windows.Threading.DispatcherTimer sceneClock;
+        EventHandler sceneClock;
         readonly Stopwatch sceneTime=new Stopwatch();
         Grid background;
         FrameworkElement face;
@@ -116,6 +116,8 @@ namespace ClearBar
             var move=(TranslateTransform)effects.Children[2];
             var motion=new System.Windows.Media.Animation.DoubleAnimation{From=0,Duration=TimeSpan.FromMilliseconds(110),
                 AutoReverse=true,FillBehavior=System.Windows.Media.Animation.FillBehavior.Stop,DecelerationRatio=.65};
+            int rate=AnimationRate();
+            System.Windows.Media.Animation.Timeline.SetDesiredFrameRate(motion,rate);
             if(key==System.Windows.Input.Key.Enter)
             {
                 var pulse=new System.Windows.Media.Animation.DoubleAnimationUsingKeyFrames();
@@ -126,6 +128,7 @@ namespace ClearBar
                         System.Windows.Media.Animation.KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(new[]{0,155,385,580,720}[i++])),
                         new System.Windows.Media.Animation.SineEase()));
                 }
+                System.Windows.Media.Animation.Timeline.SetDesiredFrameRate(pulse,rate);
                 pulse.FillBehavior=System.Windows.Media.Animation.FillBehavior.Stop;
                 scale.BeginAnimation(ScaleTransform.ScaleXProperty,pulse);
                 scale.BeginAnimation(ScaleTransform.ScaleYProperty,pulse);
@@ -208,23 +211,23 @@ namespace ClearBar
                 return;
             }
             sceneTime.Restart();
-            sceneClock=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(33)};
-            sceneClock.Tick+=delegate
+            long lastFrame=-1;
+            sceneClock=delegate(object sender,EventArgs args)
             {
+                if(!NightArt.NextFrame(ref lastFrame,((RenderingEventArgs)args).RenderingTime,Engine.HardwareAcceleration,30)){return;}
                 double time=sceneTime.Elapsed.TotalSeconds;
                 if(time>=NightArt.Length)
                 {
-                    sceneClock.Stop();
+                    CompositionTarget.Rendering-=sceneClock;
                     sceneTime.Stop();
                     show.Close();
                     show=null;
                     sceneClock=null;
                     return;
                 }
-                art.Time=time;
-                art.InvalidateVisual();
+                art.Animate(time);
             };
-            sceneClock.Start();
+            CompositionTarget.Rendering+=sceneClock;
         }
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -237,7 +240,7 @@ namespace ClearBar
         /// <summary>停掉当前主题的时钟和浮层，切换、关闭或退出时均可调用。无参数及返回值。</summary>
         void StopScenes()
         {
-            if(sceneClock!=null){sceneClock.Stop();sceneClock=null;}
+            if(sceneClock!=null){CompositionTarget.Rendering-=sceneClock;sceneClock=null;}
             sceneTime.Stop();
             if(show!=null){show.Close();show=null;}
             if(sky!=null){sky.Running=false;sky=null;}

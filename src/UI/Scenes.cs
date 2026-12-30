@@ -6,7 +6,6 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Threading;
 
 namespace ClearBar
 {
@@ -50,7 +49,6 @@ namespace ClearBar
         internal const double Length=9.5;
         internal double Time;
         readonly bool holiday,desktop,preview;
-        readonly DispatcherTimer timer=new DispatcherTimer(DispatcherPriority.Background);
         readonly System.Diagnostics.Stopwatch clock=new System.Diagnostics.Stopwatch();
         static readonly Dictionary<string,Geometry> paths=new Dictionary<string,Geometry>();
         static readonly Dictionary<uint,SolidColorBrush> colors=new Dictionary<uint,SolidColorBrush>();
@@ -69,9 +67,6 @@ namespace ClearBar
             {
                 lights[i]=new Starlight(winter);
             }
-            // 星空只改变亮度，预览和背景优先让出输入时间。雪景仍按系统合成时间移动。
-            timer.Interval=TimeSpan.FromMilliseconds(1000.0/24);
-            timer.Tick+=delegate{Animate(clock.Elapsed.TotalSeconds);};
         }
 
         internal bool Running
@@ -82,13 +77,12 @@ namespace ClearBar
                 if(value)
                 {
                     clock.Start();
-                    if(holiday && !preview){CompositionTarget.Rendering+=Frame;}
-                    else{timer.Start();}
+                    lastFrame=-1;
+                    CompositionTarget.Rendering+=Frame;
                 }
                 else
                 {
                     CompositionTarget.Rendering-=Frame;
-                    timer.Stop();
                     clock.Stop();
                 }
             }
@@ -128,7 +122,7 @@ namespace ClearBar
         }
 
         /// <summary>在 dc 内绘制带雪帽、灯串和星顶的松树，t 为时间秒数，原点在树根，无返回值。</summary>
-        static void Tree(DrawingContext dc,double t)
+        static void Tree(DrawingContext dc,double t,SolidColorBrush[] lamps=null)
         {
             dc.DrawRoundedRectangle(Ink(0x713F3D),null,new Rect(-12,-43,24,44),4,4);
             for(int i=0;i<4;i++)
@@ -143,6 +137,7 @@ namespace ClearBar
                 {
                     // 每盏灯只有一个圆，直接调节画刷，避免为一个小点分配整个面板的中间图层。
                     var bulb=Ink((i+j)%3==0?0xFF5664u:0xFFDA68u).Clone();
+                    if(lamps!=null){lamps[i*7+j]=bulb;}
                     bulb.Opacity=.77+.23*Math.Sin(t*3+i+j);
                     dc.DrawEllipse(bulb,null,new Point(-48+j*16,-20-(j-3)*(j-3)),4.7,4.7);
                 }
@@ -291,12 +286,20 @@ namespace ClearBar
         readonly TranslateTransform[] snowfall=new TranslateTransform[6];
         long lastFrame=-1;
 
-        /// <summary>按 WPF 的合成时间 args 限制每秒最多 60 次位置更新。sender 为系统合成器，暂停时解除绑定。</summary>
+        /// <summary>使用合成帧时间去重。硬件加速时跟随当前屏幕，软件绘制时保留原有的负载上限。</summary>
+        internal static bool NextFrame(ref long last,TimeSpan time,bool accelerated,int softwareRate)
+        {
+            long frame=accelerated?time.Ticks:(long)Math.Round(time.TotalSeconds*softwareRate);
+            if(last==frame){return false;}
+            last=frame;
+            return true;
+        }
+
+        /// <summary>只处理当前可见场景的新合成帧，暂停后不补画离开期间的帧。</summary>
         void Frame(object sender,EventArgs args)
         {
-            long frame=(long)Math.Round(((RenderingEventArgs)args).RenderingTime.TotalSeconds*60);
-            if(frame==lastFrame){return;}
-            lastFrame=frame;
+            if(!NextFrame(ref lastFrame,((RenderingEventArgs)args).RenderingTime,Engine.HardwareAcceleration,
+                holiday && !preview?60:24)){return;}
             Animate(clock.Elapsed.TotalSeconds);
         }
 
@@ -304,13 +307,16 @@ namespace ClearBar
         internal void Animate(double seconds)
         {
             Time=seconds;
+            if(desktop && flight!=null){MoveFlight(seconds);}
             bool winter=holiday && !desktop && !preview;
             for(int i=0;i<lights.Length;i++)
             {
                 var star=lights[i];
                 double alpha=winter?.60+.39*Math.Sin(seconds*(1.1+i*.18)+i*9):
                     .64+.35*Math.Sin(seconds*1.45+i*Math.PI/8);
-                star.Cool.Opacity=star.Warm.Opacity=star.Ray.Opacity=alpha;
+                // 显示亮度没有跨过下一个色阶时，不让星光引发整组图元失效。
+                alpha=Math.Round(alpha*255)/255;
+                if(star.Cool.Opacity!=alpha){star.Cool.Opacity=star.Warm.Opacity=star.Ray.Opacity=alpha;}
                 if(winter && snowfall[i]!=null)
                 {
                     snowfall[i].X=12*Math.Sin(seconds*.85+i);
@@ -379,9 +385,21 @@ namespace ClearBar
                 Animate(t);
                 return;
             }
+            if(desktop)
+            {
+                var scene=new DrawingGroup();
+                using(var drawing=scene.Open()){DrawSky(drawing,w,h,t);}
+                dc.DrawDrawing(scene);
+                overlay=scene;
+            }
+            else{DrawSky(dc,w,h,t);}
             Animate(t);
+        }
+
+        /// <summary>绘制一次天空与短片各层，画面尺寸变化时由 WPF 重新构造。</summary>
+        void DrawSky(DrawingContext dc,double w,double h,double t)
+        {
             double u=Math.Min(w/1440,h/840);
-            if(desktop){dc.PushOpacity(.88*Ease(t/.65)*Ease((Length-t)/.8));}
             var night=new LinearGradientBrush(Color.FromRgb(10,21,60),holiday?Color.FromRgb(19,99,120):Color.FromRgb(64,58,132),90);
             night.Opacity=desktop?.36:1;
             dc.DrawRectangle(night,null,new Rect(0,0,w,h));
@@ -401,12 +419,16 @@ namespace ClearBar
                 }
             }
             double mx=.83*w,my=desktop?.18*h:.29*h,r=desktop?63*u:Math.Min(32,h*.21);
-            if(desktop){dc.PushOpacity(Ease((t-.25)/1.2));}
-            dc.DrawEllipse(new RadialGradientBrush(Color.FromArgb(175,255,227,156),Colors.Transparent),null,new Point(mx,my),r*2.7,r*2.7);
-            Dot(dc,0xFFF4CC,mx,my,r);
-            Dot(dc,0xF6E6BB,mx-.34*r,my+.21*r,r*.17);
-            Dot(dc,0xF6E6BB,mx+.2*r,my-.46*r,r*.1);
-            if(desktop){dc.Pop();}
+            var moon=new DrawingGroup();
+            using(var layer=moon.Open())
+            {
+                layer.DrawEllipse(new RadialGradientBrush(Color.FromArgb(175,255,227,156),Colors.Transparent),null,new Point(mx,my),r*2.7,r*2.7);
+                Dot(layer,0xFFF4CC,mx,my,r);
+                Dot(layer,0xF6E6BB,mx-.34*r,my+.21*r,r*.17);
+                Dot(layer,0xF6E6BB,mx+.2*r,my-.46*r,r*.1);
+            }
+            dc.DrawDrawing(moon);
+            if(desktop){moonlight=moon;}
             if(preview)
             {
                 dc.PushTransform(new ScaleTransform(w/420,h/103));
@@ -419,31 +441,76 @@ namespace ClearBar
             {
                 dc.PushTransform(new TranslateTransform(w*.10,h*.988));
                 dc.PushTransform(new ScaleTransform(desktop?u:.34,desktop?u:.34));
-                Tree(dc,t);
+                if(desktop){bulbs=new SolidColorBrush[28];}
+                Tree(dc,t,bulbs);
                 dc.Pop();dc.Pop();
-                if(desktop && t>1.15 && t<8.85)
+                if(desktop)
                 {
-                    double fly=Ease((t-1.15)/7.65);
-                    double end=Ease((t-6.25)/2.5);
-                    double x=(-.22+.96*fly+.09*end)*w,y=(.88-.7*fly-.12*Math.Sin(fly*Math.PI))*h;
-                    double k=u*(.86+.48*Math.Sin(fly*Math.PI))*(1-end);
-                    dc.PushOpacity(1-end);
-                    dc.PushTransform(new TranslateTransform(x,y+Math.Sin(4*t)*6*u));
-                    dc.PushTransform(new ScaleTransform(k,k));
-                    dc.PushTransform(new RotateTransform(-9-13*end));
-                    Sleigh(dc,t);
-                    dc.Pop();dc.Pop();dc.Pop();dc.Pop();
+                    flight=new DrawingGroup();
+                    dc.DrawDrawing(flight);
+                    snow=new DrawingGroup();
+                    flakes=new TranslateTransform[155];
+                    using(var layer=snow.Open())
+                    {
+                        for(int i=0;i<flakes.Length;i++)
+                        {
+                            flakes[i]=new TranslateTransform();
+                            layer.PushTransform(flakes[i]);
+                            Dot(layer,0xE9FCFF,w*((i*.6180339+.17)%1),0,(1+i%4*.55)*Math.Max(.8,u));
+                            layer.Pop();
+                        }
+                    }
+                    dc.DrawDrawing(snow);
                 }
-                if(desktop){dc.PushOpacity(Ease((t-.68)/1.3));}
-                for(int i=0;i<(desktop?155:38);i++)
+                else
                 {
-                    double x=w*((i*.6180339+.17)%1)+14*Math.Sin(t+i);
-                    double y=(h+8)*((i*.73642+t*(.056+.019*(i%6)))%1)-4;
-                    Dot(dc,0xE9FCFF,x,y,(1+i%4*.55)*(desktop?Math.Max(.8,u):.62));
+                    for(int i=0;i<38;i++)
+                    {
+                        double x=w*((i*.6180339+.17)%1)+14*Math.Sin(t+i);
+                        double y=(h+8)*((i*.73642+t*(.056+.019*(i%6)))%1)-4;
+                        Dot(dc,0xE9FCFF,x,y,(1+i%4*.55)*.62);
+                    }
                 }
-                if(desktop){dc.Pop();}
             }
-            if(desktop){dc.Pop();}
+        }
+
+        DrawingGroup overlay,moonlight,flight,snow;
+        SolidColorBrush[] bulbs;
+        TranslateTransform[] flakes;
+
+        /// <summary>按短片时间 t 更新已有图元，只有动作变化的雪橇需要重绘，不再每帧重建全屏背景。</summary>
+        void MoveFlight(double t)
+        {
+            double w=ActualWidth,h=ActualHeight,u=Math.Min(w/1440,h/840);
+            overlay.Opacity=.88*Ease(t/.65)*Ease((Length-t)/.8);
+            moonlight.Opacity=Ease((t-.25)/1.2);
+            snow.Opacity=Ease((t-.68)/1.3);
+            for(int i=0;i<bulbs.Length;i++)
+            {
+                bulbs[i].Opacity=.77+.23*Math.Sin(t*3+i/7+i%7);
+            }
+            for(int i=0;i<flakes.Length;i++)
+            {
+                flakes[i].X=14*Math.Sin(t+i);
+                flakes[i].Y=(h+8)*((i*.73642+t*(.056+.019*(i%6)))%1)-4;
+            }
+            if(t<=1.15 || t>=8.85)
+            {
+                if(flight.Children.Count!=0){flight.Children.Clear();}
+                return;
+            }
+            double fly=Ease((t-1.15)/7.65),end=Ease((t-6.25)/2.5);
+            double x=(-.22+.96*fly+.09*end)*w,y=(.88-.7*fly-.12*Math.Sin(fly*Math.PI))*h;
+            double k=u*(.86+.48*Math.Sin(fly*Math.PI))*(1-end);
+            flight.Opacity=1-end;
+            using(var dc=flight.Open())
+            {
+                dc.PushTransform(new TranslateTransform(x,y+Math.Sin(4*t)*6*u));
+                dc.PushTransform(new ScaleTransform(k,k));
+                dc.PushTransform(new RotateTransform(-9-13*end));
+                Sleigh(dc,t);
+                dc.Pop();dc.Pop();dc.Pop();
+            }
         }
     }
 }
