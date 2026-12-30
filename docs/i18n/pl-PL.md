@@ -32,9 +32,9 @@
 
 <br>
 
-<img src="pl-PL/panel-1.0.20261229.18.png" width="31%" alt="Ekran główny z przezroczystym paskiem"> <img src="pl-PL/displays-1.0.20261229.18.png" width="31%" alt="Układ ekranów z dwoma stylami"> <img src="pl-PL/console-1.0.20261229.18.png" width="31%" alt="Panel neumorficzny z włączonym przyspieszeniem sprzętowym">
+<img src="pl-PL/panel-1.0.20261230.21.png" width="31%" alt="Ekran główny z przezroczystym paskiem"> <img src="pl-PL/displays-1.0.20261230.21.png" width="31%" alt="Układ ekranów z dwoma stylami"> <img src="pl-PL/menus-1.0.20261230.21.png" width="31%" alt="Pasek zadań i menu · Tło jak na pasku zadań · Eksperymentalne">
 
-[**Podgląd interfejsu · 1.0.20261229.18**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261229.18)<br>
+[**Podgląd interfejsu · 1.0.20261230.21**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261230.21)<br>
 Na głównym ekranie pasek jest przezroczysty, a na drugim ma efekt akrylu. Wybierz ekran na schemacie. Symbol ★ oznacza ekran główny.
 
 </div>
@@ -48,9 +48,11 @@ Na głównym ekranie pasek jest przezroczysty, a na drugim ma efekt akrylu. Wybi
 - **Akryl bez zabarwienia** · Włącz tę opcję, aby rozmyć tło bez dodawania koloru. Po jej wyłączeniu wrócą zapisany kolor i poziom przezroczystości.
 - **Okna i pasek zadań** · Na ekranie głównym wybierz styl paska zadań po zmaksymalizowaniu okna. Każdy z ośmiu podstawowych trybów zapamiętuje ten wybór osobno.
 - **Pełny ekran** · Jedna reguła obowiązuje we wszystkich trybach, również na pełnym ekranie bez ramek. Możesz pozostawić efekty włączone, wstrzymać renderowanie z zachowaniem pozycji odtwarzania lub zatrzymać je i zwolnić zasoby.
-- **Kolory paska zadań** · Osobno wybierz kolor tekstu i ikon systemowych. Dostępny jest kolor systemowy, czarny i biały. Dla obrazów i animacji możesz osobno ustawić przezroczyste lub akrylowe tło.
-- **Eksperymentalny przycisk Start** · Zmień ikonę lub wyśrodkuj grupę aplikacji, pozostawiając przycisk Start po lewej stronie. Na pionowym pasku przycisk znajduje się u góry.
-- **Motywy panelu** · W motywie prostym ustaw przezroczystość, a w neumorficznym głębię. Przyspieszenie sprzętowe jest domyślnie włączone. Wyłącz je w razie problemów z wyświetlaniem.
+- **Kolory paska zadań** · Ustaw osobny kolor strzałki zasobnika, wskaźnika języka, ikon systemowych i tekstu na pasku zadań. Dostępny jest kolor systemowy, czarny i biały. Dla obrazów i animacji możesz osobno ustawić przezroczyste lub akrylowe tło.
+- **Przycisk Start** · Zmień ikonę lub wyśrodkuj grupę aplikacji, pozostawiając przycisk Start po lewej stronie. Na pionowym pasku przycisk znajduje się u góry. Zaimportowane ikony PNG i ICO można wybrać ponownie. Pozostaw pliki w pierwotnej lokalizacji.
+- **Tło jak na pasku zadań · Eksperymentalne** · Menu Start i panel ukrytych ikon mogą niezależnie przejmować tło paska zadań na danym ekranie. Obrazy i animacje przekazują tylko kolor tła. Wymaga to natywnego XAML i efektów przezroczystości systemu Windows.
+- **Motywy panelu** · W motywie prostym ustaw przezroczystość, a w neumorficznym głębię. Płynne szkło załamuje obraz za panelem w czasie rzeczywistym. Przyspieszenie sprzętowe jest domyślnie włączone. Wyłącz je w razie problemów z wyświetlaniem.
+- **Ukryj ikonę ClearBar w zasobniku** · ClearBar nadal działa w tle. Otwórz ponownie skrót lub uruchom ClearBar.exe, aby wyświetlić panel.
 - **Wiele monitorów** · Domyślnie ustawienia są wspólne. Włącz „Osobne ekrany”, aby dla każdego ekranu wybrać tryb, obraz, animację, położenie, rozmiar i styl po zmaksymalizowaniu okna. Przy jednym ekranie wybór jest ukryty. Ustawienia wracają po ponownym podłączeniu.
 - **Źródło** · W Chinach kontynentalnych aplikacja najpierw korzysta z serwera regionalnego, a w pozostałych regionach z GitHuba. Gdy serwer jest niedostępny, podpis jest nieprawidłowy lub dane wygasły, aplikacja przełącza się na GitHub.
 - **12 języków** · Wybierz język interfejsu w menu **Ustawienia → Język**. Możesz tu też ustawić przezroczystość panelu, uruchamianie po zalogowaniu i ponowne uruchamianie po awarii.
@@ -74,7 +76,7 @@ Po zamknięciu panelu ClearBar nadal działa w obszarze powiadomień. Przed ręc
 
 ### Porównanie efektów na tym samym tle
 
-[Wbudowany podgląd · 1.0.20261229.18](../../src/UI/GlassPreview.cs) · Efekty „Płynne szkło” i „Rozmycie Gaussa” można zastosować do całego paska zadań lub jego segmentów.
+[Wbudowany podgląd · 1.0.20261230.21](../../src/UI/GlassPreview.cs) · Efekty „Płynne szkło” i „Rozmycie Gaussa” można zastosować do całego paska zadań lub jego segmentów.
 
 | Płynne szkło · Załamanie światła na krawędziach | Rozmycie Gaussa · Jednolite rozmycie |
 | :---: | :---: |

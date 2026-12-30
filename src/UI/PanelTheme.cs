@@ -1,3 +1,6 @@
+// 2026/12/30 16:20:00  Xy9peng  开始按钮编辑卡使用任务栏与菜单页的玻璃薄膜和边光，高对比度恢复实底。
+// 2026/12/30 14:58:00  Xy9peng  玻璃主题让出背后实时画面，取消每张卡片的取景与布局监听。
+// 2026/12/30 14:35:00  Xy9peng  为主卡片装配共享折射底图，滑块只调底板，离开主题即释放贴图引用。
 // 2026/12/29 17:20:05  Xy9peng  面板可选硬件加速，拟态提示沿用按键的底色、光影和层次。
 // 2026/12/29 15:23:23  Xy9peng  依本次排版绘制整张卡片，滚动边缘只渐隐仍有后续内容的方向。
 // 2026/12/29 14:53:04  Xy9peng  简洁保留透明度，拟态以实色衬底和可调光影表现层次。
@@ -69,11 +72,13 @@ namespace ClearBar
         }
 
         // 2026/12/29 09:53:17  Xy9peng  只调背景透光率，不改变文字、按钮及图标透明度。
-        /// <summary>在 panel 上更新当前读数 percent。只有简洁且系统支持 acrylic 时透光，拟态 soft 始终不透明。</summary>
-        internal static void Adjust(Grid panel,bool soft,bool acrylic,int percent)
+        /// <summary>在 panel 上更新当前读数 percent。按主题 look 和实际可用的系统底板 acrylic 调光，始终保留文字对比度。</summary>
+        internal static void Adjust(Grid panel,PanelLook look,bool acrylic,int percent)
         {
-            double t=!soft && acrylic?Math.Max(0,Math.Min(100,percent))*.01:0;
-            ((Border)panel.FindName("Tint")).Opacity=1-t*.88;
+            bool liquid=look==PanelLook.Liquid && !SystemParameters.HighContrast;
+            double t=look!=PanelLook.Soft && acrylic?Math.Max(0,Math.Min(100,percent))*.01:0;
+            // 最大透光时保留和开始菜单相同的深色薄膜，背景透过未变形的中央，控件保持完全不透明。
+            ((Border)panel.FindName("Tint")).Opacity=1-t*(liquid?175.0/255:.88);
             ((TextBlock)panel.FindName("PanelValue")).Text=percent+"%";
         }
 
@@ -135,22 +140,26 @@ namespace ClearBar
             }
         }
 
-        static readonly string[] Cards={"DisplayRow","ModeCard","StyleCard","HomeNews","ConsoleCard",
+        static readonly string[] Cards={"DisplayRow","ModeCard","StyleCard","HomeNews","ConsoleCard","ShellCard",
             "StartPanel","AboutPage","FeedbackPage","LogPage","NewsPage","NoticesPage","CountSheet","MediaSheet","ColorSheet","WarningSheet"};
 
-        /// <summary>给 panel 应用拟态 soft 或简洁，并按系统底板 acrylic 回填对应滑块、文字和提示，不写入偏好。</summary>
-        internal static void Apply(Grid panel,bool soft,bool acrylic=false)
+        static readonly string[] GlassScopes={"Header","HomeSettings","HomeNews","ConsolePage","ShellPage","StartEditor","Footer"};
+
+        /// <summary>给 panel 应用主题 look，并按系统底板 acrylic 回填对应滑块、文字和提示，不写入偏好。</summary>
+        internal static void Apply(Grid panel,PanelLook look,bool acrylic=false)
         {
+            bool soft=look==PanelLook.Soft;
+            bool liquid=look==PanelLook.Liquid && !SystemParameters.HighContrast;
             var slider=(Slider)panel.FindName("PanelSlider");
             string label=soft?"CBDepth":"CBPanel";
             ((TextBlock)panel.FindName("PanelLabel")).SetResourceReference(TextBlock.TextProperty,label);
             slider.SetResourceReference(System.Windows.Automation.AutomationProperties.NameProperty,label);
             HelpTips.Row(panel,soft?"DepthHint":"PanelHint","PanelSlider");
-            int value=soft?Engine.PanelDepth:Engine.PanelTransparency;
+            int value=Engine.PanelLevel(look);
             slider.Value=value;
-            Adjust(panel,soft,acrylic,value);
+            Adjust(panel,look,acrylic,value);
 
-            // 高对比度不绘制阴影。记录的选择和两个数值都保留，系统恢复后重新应用。
+            // 高对比度不绘制阴影。记录的选择和滑块数值都保留，系统恢复后重新应用。
             soft=soft && !SystemParameters.HighContrast;
             var palette=(ResourceDictionary)panel.Resources["SoftPalette"];
             var depth=new System.Windows.Data.Binding("Value"){Source=slider,Mode=System.Windows.Data.BindingMode.OneWay};
@@ -166,7 +175,7 @@ namespace ClearBar
                     palette[kind]=new ControlTemplate(typeof(Control)){VisualTree=drawing};
                 }
             }
-            // 悬停窗与托盘菜单不在面板的可视树中。只在拟态下提供隐式样式，切回简洁或高对比度时交还系统。
+            // 悬停窗与托盘菜单不在面板的可视树中。切回简洁或高对比度时只移除本面板设置的样式。
             if(Application.Current!=null)
             {
                 var resources=Application.Current.Resources;
@@ -175,10 +184,14 @@ namespace ClearBar
                     resources["ClearBarTipFace"]=palette["Raised"];
                     resources[typeof(ToolTip)]=panel.Resources["SoftTip"];
                 }
-                else if(resources.Contains("ClearBarTipFace"))
+                else
                 {
-                    resources.Remove(typeof(ToolTip));
                     resources.Remove("ClearBarTipFace");
+                    if(liquid){resources[typeof(ToolTip)]=panel.Resources["LiquidTip"];}
+                    else if(resources[typeof(ToolTip)]==panel.Resources["SoftTip"] || resources[typeof(ToolTip)]==panel.Resources["LiquidTip"])
+                    {
+                        resources.Remove(typeof(ToolTip));
+                    }
                 }
             }
             foreach(string name in new[]{"Interface","StartEditor","MediaChooser","Palette","UpdateWarning"})
@@ -193,9 +206,15 @@ namespace ClearBar
                     dictionaries.Remove(palette);
                 }
             }
-            ((Border)panel.FindName("Tint")).SetResourceReference(Border.BackgroundProperty,soft?"SoftBase":"SimpleBase");
-            // 拟态底板已经完全不透明，无需再覆盖一层同色全窗渐变。
-            ((Border)panel.FindName("Veil")).Visibility=soft?Visibility.Collapsed:Visibility.Visible;
+            var colors=(ResourceDictionary)panel.Resources["LiquidPalette"];
+            foreach(string name in GlassScopes)
+            {
+                var dictionaries=((FrameworkElement)panel.FindName(name)).Resources.MergedDictionaries;
+                if(liquid && !dictionaries.Contains(colors)){dictionaries.Add(colors);}
+                else if(!liquid && dictionaries.Contains(colors)){dictionaries.Remove(colors);}
+            }
+            ((Border)panel.FindName("Tint")).SetResourceReference(Border.BackgroundProperty,soft?"SoftBase":liquid?"LiquidBase":"SimpleBase");
+            ((Border)panel.FindName("Veil")).Visibility=soft || liquid?Visibility.Collapsed:Visibility.Visible;
             foreach(string name in Cards)
             {
                 var card=(Border)panel.FindName(name);
@@ -209,9 +228,14 @@ namespace ClearBar
                     relief.SetBinding(Relief.DepthProperty,depth);
                     card.Child=relief;
                 }
-                if(relief.Enabled!=soft)
+                bool pane=liquid && (name=="DisplayRow" || name=="ModeCard" || name=="StyleCard" ||
+                    name=="HomeNews" || name=="ConsoleCard" || name=="ShellCard" || name=="StartPanel");
+                if(name=="StartPanel")
+                    card.SetResourceReference(Border.BackgroundProperty,pane?"CardFace":"PanelSheet");
+                if(relief.Enabled!=soft || relief.Glass!=pane)
                 {
                     relief.Enabled=soft;
+                    relief.Glass=pane;
                     relief.InvalidateVisual();
                 }
             }
@@ -249,9 +273,18 @@ namespace ClearBar
         // 卡片保留原容器的布局。模板里的小型控件只画背景，不占用焦点或拦截点击。
         public sealed class Relief : Decorator
         {
-            internal bool Enabled;
+            internal bool Enabled,Glass;
+            static readonly Brush Film=new LinearGradientBrush(Color.FromArgb(76,35,44,55),Color.FromArgb(88,12,18,26),60);
+            static readonly Pen Rim=new Pen(new LinearGradientBrush(Color.FromArgb(178,250,253,255),Color.FromArgb(68,225,232,240),62),1.1);
+            static readonly Pen Bevel=new Pen(new LinearGradientBrush(Color.FromArgb(47,240,247,255),Color.FromArgb(18,204,225,246),68),2.6);
+
+            // 只有拟态卡片和按键需要随层次重绘。玻璃的透明度由底板处理。
             internal static readonly DependencyProperty DepthProperty=DependencyProperty.Register(
-                "Depth",typeof(double),typeof(Relief),new FrameworkPropertyMetadata(50d,FrameworkPropertyMetadataOptions.AffectsRender));
+                "Depth",typeof(double),typeof(Relief),new FrameworkPropertyMetadata(50d,delegate(DependencyObject d,DependencyPropertyChangedEventArgs e)
+                {
+                    var face=(Relief)d;
+                    if(face.Enabled || face.Tag!=null){face.InvalidateVisual();}
+                }));
             static readonly LinearGradientBrush Channel=new LinearGradientBrush(
                 Color.FromRgb(47,82,123),Color.FromRgb(91,140,181),new Point(.12,0),new Point(.92,1));
             static readonly Brush Selected=new SolidColorBrush(Color.FromRgb(218,232,244));
@@ -268,6 +301,9 @@ namespace ClearBar
             /// <summary>冻结公共底色与内阴影笔，避免为每个控件重复创建画刷。</summary>
             static Relief()
             {
+                Film.Freeze();
+                Rim.Freeze();
+                Bevel.Freeze();
                 Channel.Freeze();
                 Selected.Freeze();
                 Field.Freeze();
@@ -286,7 +322,7 @@ namespace ClearBar
             /// <summary>卡片阴影延伸到父容器留白，layoutSlotSize 与绘制大小仅有像素取整误差时不裁剪。真正溢出仍交给 WPF 限制。</summary>
             protected override Geometry GetLayoutClip(Size layoutSlotSize)
             {
-                if(Enabled && !ClipToBounds && RenderSize.Width<=layoutSlotSize.Width+1 && RenderSize.Height<=layoutSlotSize.Height+1)
+                if((Enabled || Glass) && !ClipToBounds && RenderSize.Width<=layoutSlotSize.Width+1 && RenderSize.Height<=layoutSlotSize.Height+1)
                 {
                     return null;
                 }
@@ -306,7 +342,7 @@ namespace ClearBar
                 double depth=groove ? .95 : field?1.18:2.05;
                 if(card!=null)
                 {
-                    if(!Enabled)
+                    if(!Enabled && !Glass)
                     {
                         return;
                     }
@@ -320,6 +356,19 @@ namespace ClearBar
                 }
                 if(box.Width<2 || box.Height<2)
                 {
+                    return;
+                }
+                if(Glass)
+                {
+                    // 只画卡片薄膜与边光。窗口后方的实时折射独立于 WPF 的滚动、切页和文字图层。
+                    dc.DrawRoundedRectangle(Film,null,box,radius,radius);
+                    if(box.Width>6 && box.Height>6)
+                    {
+                        box.Inflate(-.6,-.6);
+                        dc.DrawRoundedRectangle(null,Rim,box,radius-.6,radius-.6);
+                        box.Inflate(-1.8,-1.8);
+                        dc.DrawRoundedRectangle(null,Bevel,box,radius-2.4,radius-2.4);
+                    }
                     return;
                 }
                 // 50% 还原柔和的双向光影。0% 仍用底色区分选中状态，100% 也不让光影越过留白。

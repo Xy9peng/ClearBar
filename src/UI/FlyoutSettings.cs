@@ -1,3 +1,4 @@
+// 2026/12/30 16:20:00  Xy9peng  分别说明托盘与开始菜单的实际背景和最近一次应用状态。
 using System;
 using System.Windows;
 using System.Windows.Controls;
@@ -70,13 +71,17 @@ namespace ClearBar
 
         void ShowFlyoutStatus(TextBlock label,bool menu,bool wanted,bool available)
         {
-            label.Visibility=wanted?Visibility.Visible:Visibility.Collapsed;
-            if(!wanted)return;
+            if(!wanted)
+            {
+                label.Text=Locale.Text("System");
+                return;
+            }
             IntPtr monitor=editing.target.Monitor;
             long material=available?CurrentFlyout(monitor,menu):0;
             string key=!available?"FlyoutNeedsNative":material==0?"System":
                 flyouts==null?"FlyoutIdle":flyouts.Status(monitor,menu,material);
-            label.Text=Locale.Text(key);
+            string state=Locale.Text(key);
+            label.Text=material==0?state:FlyoutMaterial.Caption(material)+" · "+state;
         }
 
         void RefreshFlyoutSettings()

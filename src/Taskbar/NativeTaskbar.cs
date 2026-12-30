@@ -1,3 +1,7 @@
+// 2026/12/30 16:49:00  Xy9peng  v15 隔离已驻留的旧版输入法反色逻辑。
+// 2026/12/30 16:40:00  Xy9peng  v14 将输入法描边修正与驻留的旧版任务栏组件分开。
+// 2026/12/30 16:07:00  Xy9peng  v13 在原有前景位之后分别发送输入法和托盘箭头颜色。
+// 2026/12/30 15:28:00  Xy9peng  任务栏调色使用独立 v12 端点，避免继续命中旧版，原有命令和弹窗端点不变。
 // 2026/12/29 17:37:33  Xy9peng  按 v10 端点校验本屏应用行变化通知，旧组件仍能独立接管。
 // 2026/12/29 16:36:12  Xy9peng  按 v7 通道重新发现当前组件，不复用旧版占用的窗口或要求重启桌面。
 // 2026/12/29 16:15:15  Xy9peng  按端点协商系统图标能力。只有已明确拒绝布局的新组件才做有限次延时复核。
@@ -19,7 +23,7 @@ namespace ClearBar
     // No arbitrary process, path, XAML or command is accepted from settings or the command line.
     internal class NativeTransport
     {
-        const string Channel="ClearBar.TaskbarBrush.v10";
+        const string Channel="ClearBar.TaskbarBrush.v15";
         static readonly Guid Component=new Guid("c5c2988b-f365-4d8c-949d-d135a0a73753");
         static readonly IntPtr MessageOnly=new IntPtr(-3);
         readonly Probe probe;
@@ -517,7 +521,7 @@ namespace ClearBar
         {
             profile=profile??Engine.Editing;
             bool experiment=profile.Start.Requested && !System.Windows.SystemParameters.HighContrast;
-            bool labels=style==Engine.Split && (profile.LetterMode!=0 || profile.IconMode!=0 || experiment);
+            bool labels=style==Engine.Split && (profile.HasForeground || experiment);
             if((!Supports(style) && !labels) || transparency<0 || transparency>100 || client==IntPtr.Zero)
                 throw new ArgumentOutOfRangeException();
             uint current=api.Shell;
@@ -568,9 +572,12 @@ namespace ClearBar
                 if(!Restore(client)) return NativeResult.Restoring;
                 return Discover(client,bars,receivers.Count);
             }
-            // 分段只请求前景。高对比度下两组都交还 Windows。
-            int letters=System.Windows.SystemParameters.HighContrast?0:profile.LetterMode;
-            int icons=System.Windows.SystemParameters.HighContrast?0:profile.IconMode;
+            // 分段只请求前景。高对比度下四组都交还 Windows。
+            bool contrast=System.Windows.SystemParameters.HighContrast;
+            int letters=contrast?0:profile.LetterMode;
+            int icons=contrast?0:profile.IconMode;
+            int input=contrast?0:profile.InputMode;
+            int arrow=contrast?0:profile.ArrowMode;
             LegacyIcons=MissingIcons=false;
             if(icons!=0)
             {
@@ -594,7 +601,7 @@ namespace ClearBar
             }
             // 沿用 v4 的无着色标记，不改变其余材质或文字位。
             int strength=style==1 && profile.AutoAcrylic ? 0xff : 100-transparency;
-            int command=(labels?4:(style+1)|(strength<<8)) | (letters<<16) | (icons<<18);
+            int command=(labels?4:(style+1)|(strength<<8)) | (letters<<16) | (icons<<18) | (input<<20) | (arrow<<22);
             bool wasActive=Active;
             var choice=profile.Start;
             if(choice!=retryChoice)

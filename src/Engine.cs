@@ -1,3 +1,5 @@
+// 2026/12/30 15:17:00  Xy9peng  托盘默认可见，显式隐藏时才追加设置，保留旧版媒体及来源字段。
+// 2026/12/30 14:35:00  Xy9peng  新增液态玻璃软件主题，原两项偏好保留原位，玻璃面板单独记忆透明度。
 // 2026/12/29 16:10:09  Xy9peng  系统图标与任务栏文字分别使用当前屏幕的三档颜色。
 // 2026/12/29 14:17:08  Xy9peng  保留面板偏好的旧位置。开启的旧样式迁移为拟态，其余使用简洁。
 // 2026/12/28 13:48:05  Xy9peng  停用日期触发主题，保留旧配置槽位和用户解锁的选择。
@@ -18,6 +20,9 @@ using System.IO;
 
 namespace ClearBar
 {
+    // 0、1 保留原偏好和下拉顺序。面板外观与任务栏材质、节日背景分别保存。
+    internal enum PanelLook { Simple, Soft, Liquid }
+
     internal static class Engine
     {
         static readonly string Root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ClearBar");
@@ -30,6 +35,8 @@ namespace ClearBar
         // 2026/12/29 17:20:05  Xy9peng  默认允许面板硬件加速，只在用户关闭时追加偏好，旧版字段不移位。
         const string SoftwareFlag="panel-gpu-v1|0";
         internal static bool HardwareAcceleration=true;
+        const string HiddenTrayFlag="hide-tray-v1|1";
+        internal static bool HideTrayIcon;
         internal static bool RestartOnCrash=true;
         internal const int Split=3,Motion=4,Picture=5,Liquid=6,Gaussian=7;
         internal static bool Optical(int style){return style==Liquid || style==Gaussian;}
@@ -100,7 +107,17 @@ namespace ClearBar
         }
         internal static bool Notifications;
         internal const uint DefaultDark=0x18283D;
-        internal static bool NativePreferred=true,SoftTheme;
+        internal static bool NativePreferred=true;
+        internal static PanelLook Look;
+        internal static bool SoftTheme { get { return Look==PanelLook.Soft; } }
+        internal static int GlassTransparency=55;
+        const string GlassPrefix="panel-glass-v1|";
+
+        /// <summary>按面板主题 look 返回独立保存的滑块值，不改变当前外观。</summary>
+        internal static int PanelLevel(PanelLook look)
+        {
+            return look==PanelLook.Soft?PanelDepth:look==PanelLook.Liquid?GlassTransparency:PanelTransparency;
+        }
         internal static volatile bool Logging=true;
         internal static readonly int[] Retention={1,7,30};
         internal static int KeepDays=7;
@@ -164,20 +181,22 @@ namespace ClearBar
             PictureGlass=lines.Length>22 && lines[22]=="1";
             LetterMode=Percent(lines,23,0,0);
             if(LetterMode>2){LetterMode=0;}
-            SoftTheme=lines.Length>24 && lines[24]=="1";
+            string look=lines.Length>24?lines[24]:"";
+            Look=look=="2"?PanelLook.Liquid:look=="1"?PanelLook.Soft:PanelLook.Simple;
+            GlassTransparency=55;
             PanelDepth=50;
+            HideTrayIcon=lines.Length>32 && Array.IndexOf(lines,HiddenTrayFlag,32)>=0;
             HardwareAcceleration=lines.Length<=32 || Array.IndexOf(lines,SoftwareFlag,32)<0;
             // 从扩展区读取，忽略未知或损坏的值，媒体和屏幕记录仍在原位置。
             for(int n=32;n<lines.Length;n++)
             {
-                if(lines[n].StartsWith(DepthPrefix,StringComparison.Ordinal))
+                string prefix=lines[n].StartsWith(DepthPrefix,StringComparison.Ordinal)?DepthPrefix:
+                    lines[n].StartsWith(GlassPrefix,StringComparison.Ordinal)?GlassPrefix:null;
+                int value;
+                if(prefix!=null && int.TryParse(lines[n].Substring(prefix.Length),out value) && value>=0 && value<=100)
                 {
-                    int value;
-                    if(int.TryParse(lines[n].Substring(DepthPrefix.Length),out value) && value>=0 && value<=100)
-                    {
-                        PanelDepth=value;
-                    }
-                    break;
+                    if(prefix==DepthPrefix){PanelDepth=value;}
+                    else{GlassTransparency=value;}
                 }
             }
             Logging=lines.Length<26 || lines[25]=="1";
@@ -254,7 +273,7 @@ namespace ClearBar
                 NativePreferred?"1":"0",profile.PicturePath,profile.PicturePosition.ToString(),profile.PictureScale.ToString(),profile.Tint.ToString("X6"),
                 profile.SplitGlass?"1":"0",Notices?"1":"0",Unlocked.ToString(),Theme.ToString(),ReleaseMinutes.ToString(),"0",
                 profile.DarkTint.ToString("X6"),profile.MotionGlass?"1":"0",profile.PictureGlass?"1":"0",profile.LetterMode.ToString(),
-                SoftTheme?"1":"0",Logging?"1":"0",KeepDays.ToString(),profile.AutoAcrylic?"1":"0",
+                ((int)Look).ToString(System.Globalization.CultureInfo.InvariantCulture),Logging?"1":"0",KeepDays.ToString(),profile.AutoAcrylic?"1":"0",
                 // 旧候选版仍可读回最后一次常规模式对应的选择。
                 ((int)Fullscreen).ToString(),profile.Targets[i].ToString(),string.Join(",",profile.Targets)};
             string[] lines=RecentMedia.Append(fields,profile.MediaPath,profile.PicturePath);
@@ -265,10 +284,20 @@ namespace ClearBar
                 Array.Resize(ref lines,lines.Length+1);
                 lines[lines.Length-1]=DepthPrefix+PanelDepth.ToString(System.Globalization.CultureInfo.InvariantCulture);
             }
+            if(GlassTransparency!=55)
+            {
+                Array.Resize(ref lines,lines.Length+1);
+                lines[lines.Length-1]=GlassPrefix+GlassTransparency.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            }
             if(!HardwareAcceleration)
             {
                 Array.Resize(ref lines,lines.Length+1);
                 lines[lines.Length-1]=SoftwareFlag;
+            }
+            if(HideTrayIcon)
+            {
+                Array.Resize(ref lines,lines.Length+1);
+                lines[lines.Length-1]=HiddenTrayFlag;
             }
             if(Source!=DeliveryMode.Auto)
             {

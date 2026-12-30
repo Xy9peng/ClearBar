@@ -22,7 +22,7 @@ inline bool localStartHost() noexcept {
 // 应用关闭、失联、目标消失或控制器切换时停止动画，系统继续接管绑定与主题。
 class FlyoutHost {
     // 旧组件仍可驻留到注销，材质实现改变时隔离接收端，避免仍调用旧的背景画刷。
-    static constexpr wchar_t channel[]=L"ClearBar.Flyout.v18";
+    static constexpr wchar_t channel[]=L"ClearBar.Flyout.v19";
     static constexpr UINT request=WM_APP+0x380;
     static constexpr UINT readiness=WM_APP+0x381;
     static constexpr UINT park=WM_APP+0x382;

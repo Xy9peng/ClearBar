@@ -64,7 +64,7 @@ try {
         'src\UI\Locale.cs','src\UI\Scenes.cs','src\UI\WindowSettings.cs','src\UI\MediaChooser.cs','src\UI\MediaCovers.cs','src\UI\HelpTips.cs','src\UI\NoticeReader.cs',
         'src\Taskbar\NativeTaskbar.cs','src\Taskbar\Flyouts.cs','src\Taskbar\Probe.cs','src\Taskbar\Recovery.cs',
         'src\Taskbar\Segments.cs','src\Taskbar\GlassEffect.cs','src\Taskbar\Refraction.cs','src\Taskbar\EdgeProjection.cs','src\Taskbar\EdgeWorker.cs','src\Taskbar\LiveEdges.cs',
-        'src\UI\GlassPreview.cs','src\UI\PanelTheme.cs','src\Taskbar\GapMaterial.cs','src\Taskbar\TaskbarLayer.cs',
+        'src\UI\GlassPreview.cs','src\UI\PanelTheme.cs','src\UI\PanelLens.cs','src\UI\PanelBackdrop.cs','src\Taskbar\GapMaterial.cs','src\Taskbar\TaskbarLayer.cs',
         'src\Taskbar\TaskbarGuard.cs','src\Taskbar\Motion.cs',
         'src\Updates\Upgrade.cs','src\Updates\NoticeHistory.cs','src\Updates\Updates.cs','src\Updates\NewsAlerts.cs',
         'src\Updates\Delivery.cs','src\Updates\SignedFeed.cs','src\Updates\DeliveryState.cs',

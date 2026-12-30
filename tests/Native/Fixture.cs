@@ -1,3 +1,6 @@
+// 2026/12/30 16:49:00  Xy9peng  验证 v15 着色组件不会连接上一版。
+// 2026/12/30 16:40:00  Xy9peng  核对 v14 独立端点及旧组件隔离。
+// 2026/12/30 16:07:00  Xy9peng  验证四组颜色的合法值和 v13 端点隔离。
 // 2026/12/29 17:25:46  Xy9peng  验证应用增减后的重新排列无需控制端轮询，仍遵守心跳失联时限。
 // 2026/12/29 16:36:12  Xy9peng  验证新版只使用自身端点，旧通道保留给回退版本。
 // 2026/12/29 16:17:14  Xy9peng  在独立诊断窗口验证图标位、非法参数和布局受阻回执。
@@ -101,7 +104,8 @@ static class Fixture
                             IntPtr fullMenu=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v15",title);
                             IntPtr polledMenu=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v16",title);
                             IntPtr stagedMenu=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v17",title);
-                            IntPtr current=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v18",title);
+                            IntPtr oldBlur=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v18",title);
+                            IntPtr current=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v19",title);
                             if(previous==IntPtr.Zero || probe.Owner(previous)!=child.Id || previous==current ||
                                 legacy==IntPtr.Zero || probe.Owner(legacy)!=child.Id || legacy==current ||
                                 held==IntPtr.Zero || probe.Owner(held)!=child.Id || held==current ||
@@ -117,10 +121,11 @@ static class Fixture
                                 fullBlur==IntPtr.Zero || probe.Owner(fullBlur)!=child.Id || fullBlur==current ||
                                 fullMenu==IntPtr.Zero || probe.Owner(fullMenu)!=child.Id || fullMenu==current ||
                                 polledMenu==IntPtr.Zero || probe.Owner(polledMenu)!=child.Id || polledMenu==current ||
-                                stagedMenu==IntPtr.Zero || probe.Owner(stagedMenu)!=child.Id || stagedMenu==current || current==IntPtr.Zero ||
+                                stagedMenu==IntPtr.Zero || probe.Owner(stagedMenu)!=child.Id || stagedMenu==current ||
+                                oldBlur==IntPtr.Zero || probe.Owner(oldBlur)!=child.Id || oldBlur==current || current==IntPtr.Zero ||
                                 current!=FlyoutService.Endpoint(popup,(uint)child.Id))return 46;
                         }
-                        Console.WriteLine("OK flyout v18 ignores v2 through v17 receivers still present");
+                        Console.WriteLine("OK flyout v19 ignores v2 through v18 receivers still present");
                         if(NativeTransport.IsStartWindowOwner(0) || NativeTransport.IsStartWindowOwner((uint)child.Id))return 59;
                         Console.WriteLine("OK popup discovery rejects a non-system Start owner");
                         if(!FlyoutService.KeepAttached(0,1600,false) || !FlyoutService.KeepAttached(449,2999,true) ||
@@ -210,7 +215,12 @@ static class Fixture
                         Console.WriteLine("OK matching XAML receiver survives changed bridge title");
                         string name=bar.ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture)+"."+
                             bridge.ToInt64().ToString(System.Globalization.CultureInfo.InvariantCulture);
-                        if(Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v10",name)!=receiver ||
+                        if(Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v15",name)!=receiver ||
+                            Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v14",name)!=IntPtr.Zero ||
+                            Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v13",name)!=IntPtr.Zero ||
+                            Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v12",name)!=IntPtr.Zero ||
+                            Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v11",name)!=IntPtr.Zero ||
+                            Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v10",name)!=IntPtr.Zero ||
                             Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v9",name)!=IntPtr.Zero ||
                             Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v8",name)!=IntPtr.Zero ||
                             Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v7",name)!=IntPtr.Zero ||
@@ -218,12 +228,12 @@ static class Fixture
                             Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v5",name)!=IntPtr.Zero ||
                             Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v4",name)!=IntPtr.Zero ||
                             Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.TaskbarBrush.v3",name)!=IntPtr.Zero) return 20;
-                        Console.WriteLine("OK fixture advertises only the v10 brush channel");
+                        Console.WriteLine("OK fixture advertises only the v15 brush channel");
                         if(transport.StartSupport(bar)!=true) return 31;
-                        Console.WriteLine("OK read-only start capability on matched v10 endpoint");
+                        Console.WriteLine("OK read-only start capability on matched v15 endpoint");
                         if(transport.AppearanceStatus(bar,receiver)!=0x43490000){return 33;}
                         Console.WriteLine("OK independent system icon capability, no owner or foreground side effects");
-                        foreach(int invalid in new[]{0xff01,0x6502,0xfe02,0xff03,0x1ff04,0x30001,0xc0001,0x100001,0x40000,0x40104})
+                        foreach(int invalid in new[]{0xff01,0x6502,0xfe02,0xff03,0x1ff04,0x30001,0xc0001,0x300001,0xc00001,0x1000001,0x40000,0x40104})
                             if(transport.Send(bar,receiver,client.Handle,invalid)) return 21;
                         Console.WriteLine("OK untinted marker restricted to acrylic");
                         bool applied;
@@ -234,7 +244,7 @@ static class Fixture
                         start[4]=2;
                         if(transport.SendStart(bar,receiver,client.Handle,start,out applied)) return 23;
                         Console.WriteLine("OK transparent icon rejected at native boundary");
-                        foreach(int command in new[]{1,0x40004,0x90001,0x60001,2|(25<<8),0xff02,2|(75<<8),3,0,0xff02})
+                        foreach(int command in new[]{1,0x100004,0x800004,0x690001,0x40004,0x90001,0x60001,2|(25<<8),0xff02,2|(75<<8),3,0,0xff02})
                         {
                             uint timeout=transport.ReplyTimeout(command,transport.Shell);
                             if(timeout!=(command==(2|(25<<8))?350u:100u)) return 16;

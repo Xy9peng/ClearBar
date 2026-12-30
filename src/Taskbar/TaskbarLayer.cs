@@ -1,3 +1,5 @@
+// 2026/12/30 16:07:00  Xy9peng  合成模式按四组独立选色处理前景，仅启用输入法或箭头选色时查询对应范围。
+// 2026/12/30 15:30:00  Xy9peng  兼容合成沿用现有后台查询，仅给确认的托盘展开按钮和输入指示器的中性像素上色。
 // 2026/12/29 18:10:54  Xy9peng  原生背景刚退出时，只给空白首帧两次重取机会，常规取帧频率不变。
 // 2026/12/29 17:40:26  Xy9peng  从物理边缘识别分隔线与托盘，侧栏按行处理，避免旋转画面或分配额外帧。
 // 2026/12/29 16:16:35  Xy9peng  兼容合成复用时钟的后台查询，严格按相邻快捷设置按钮的边界给中性图标着色。
@@ -517,9 +519,10 @@ namespace ClearBar
         }
 
         /// <summary>将 data 的 w×h 任务栏前景分离到 output，hist 统计中性底色，split 标明裁剪区。
-        /// clockStart 至 clockEnd 使用 letters，iconStart 至 iconEnd 使用 icons。范围沿长边计，leading 表示顶部或左侧，返回能否可靠分离。</summary>
+        /// clockStart 至 clockEnd 使用 letters，iconStart 至 iconEnd 使用 icons。input 和 arrow 分别作用于 marks 已核验的语言和展开按钮。范围沿长边计，leading 表示顶部或左侧，返回能否可靠分离。</summary>
         internal static bool Separate(int[] data,int w,int h,int[] hist,Segments.Layout split=null,
-            int clockStart=0,int clockEnd=0,int letters=0,int[] output=null,int iconStart=0,int iconEnd=0,int icons=0,bool leading=false)
+            int clockStart=0,int clockEnd=0,int letters=0,int[] output=null,int iconStart=0,int iconEnd=0,int icons=0,bool leading=false,
+            TrayBounds marks=default(TrayBounds),int input=0,int arrow=0)
         {
             var axes=new BarAxes(w,h);
             if(output==null){output=data;data=(int[])data.Clone();}
@@ -575,6 +578,8 @@ namespace ClearBar
             int foreground=0;
             bool clock=clockStart>=0 && clockStart<clockEnd && clockEnd<=axes.Length;
             bool tintIcons=clock && (icons==1 || icons==2) && iconStart>=0 && iconStart<iconEnd && iconEnd<=clockStart;
+            bool tintArrow=clock && (arrow==1 || arrow==2) && marks.ArrowRight>marks.ArrowLeft && marks.ArrowRight<=clockStart;
+            bool tintInput=clock && (input==1 || input==2) && marks.InputRight>marks.InputLeft && marks.InputRight<=clockStart;
             // 副屏时钟可能整体半透明。只有指定颜色时，才按多处相同的笔画实心值校准覆盖率。
             int full=mid<128?255-mid:mid;
             int spanText=full;
@@ -612,6 +617,8 @@ namespace ClearBar
                 int offset=axes.Vertical?0:row;
                 int start=offset+clockStart*unit,end=offset+clockEnd*unit;
                 int iconFirst=offset+iconStart*unit,iconLast=offset+iconEnd*unit;
+                int arrowFirst=offset+marks.ArrowLeft*unit,arrowLast=offset+marks.ArrowRight*unit;
+                int inputFirst=offset+marks.InputLeft*unit,inputLast=offset+marks.InputRight*unit;
                 if(left>0){Array.Clear(output,row,left);}
                 if(right<w){Array.Clear(output,row+right,w-right);}
                 for(int i=row+left;i<row+right;i++)
@@ -667,9 +674,12 @@ namespace ClearBar
                         else if(noise){output[i]=0;continue;}
                     }
                     // 保持原有抗锯齿覆盖率。彩色状态层、通知图标和时钟均不走该分支。
-                    if(tintIcons && i>=iconFirst && i<iconLast && high-low<=20)
+                    int ink=tintInput && i>=inputFirst && i<inputLast?input:
+                        tintArrow && i>=arrowFirst && i<arrowLast?arrow:
+                        tintIcons && i>=iconFirst && i<iconLast?icons:0;
+                    if(ink!=0 && high-low<=20)
                     {
-                        output[i]=(alpha<<24)|(icons==1?alpha*0x010101:0);
+                        output[i]=(alpha<<24)|(ink==1?alpha*0x010101:0);
                         continue;
                     }
                     basePart=(mid*(255-alpha)+127)/255;
@@ -680,11 +690,32 @@ namespace ClearBar
             return foreground>axes.Thickness && foreground<data.Length/2;
         }
 
-        // 兼容合成只处理 Windows 明确分组的快捷设置。单独的时钟或散落的应用图标不会构成该组。
+        // 兼容合成分别识别系统时钟、快捷设置、输入指示器和展开按钮，不把中间的空隙或应用图标并入。
         internal struct TrayBounds
         {
             internal int ClockLeft,ClockRight,IconLeft,IconRight;
+            internal int ArrowLeft,ArrowRight,InputLeft,InputRight;
             Rectangle left,middle,right;
+            bool ambiguousArrow,ambiguousInput;
+
+            /// <summary>仅比对 Windows 通知区自身的普通按钮。名称只用于本次匹配，不保留名称或输入法信息。</summary>
+            internal static string Indicator(string id,string name)
+            {
+                if(id!="SystemTrayIcon" || string.IsNullOrEmpty(name))return "";
+                switch(name)
+                {
+                    case "显示隐藏的图标":case "显示隐藏图标":case "顯示隱藏的圖示":case "顯示隱藏的圖標":
+                    case "Show hidden icons":case "隠れているインジケーターを表示します":case "숨겨진 아이콘 표시":
+                    case "Отображать скрытые значки":case "Ausgeblendete Symbole einblenden":
+                    case "Hiển thị biểu tượng ẩn":case "Pokaż ukryte ikony":return "Arrow";
+                }
+                foreach(string caption in InputCaptions)
+                    if(name.IndexOf(caption,StringComparison.OrdinalIgnoreCase)>=0)return "Input";
+                return "";
+            }
+
+            static readonly string[] InputCaptions={"输入指示器","輸入指示器","Input indicator","入力インジケーター",
+                "입력 도구 모음","입력 표시기","Индикатор ввода","Eingabeindikator","Chỉ báo nhập","Wskaźnik wprowadzania"};
 
             /// <summary>只记录已筛选的系统按钮 kind 与沿栏区间 x、end。width、height 表示栏长和厚度。</summary>
             internal void Add(string kind,int x,int end,int width,int height)
@@ -701,6 +732,21 @@ namespace ClearBar
                     return;
                 }
                 if(size<height*.24 || size>height*1.5){return;}
+                if(kind=="Arrow")
+                {
+                    if(ArrowRight!=0)ambiguousArrow=true;
+                    ArrowLeft=x;
+                    ArrowRight=end;
+                    return;
+                }
+                if(kind=="Input")
+                {
+                    if(InputRight==0){InputLeft=x;InputRight=end;}
+                    else if(InputRight==x){InputRight=end;}
+                    else if(InputLeft==end){InputLeft=x;}
+                    else{ambiguousInput=true;}
+                    return;
+                }
                 var box=new Rectangle(x,0,size,height);
                 if(kind=="SystemTray.OmniButtonRight"){right=box;}
                 else if(kind=="SystemTray.OmniButtonCenter"){middle=box;}
@@ -710,6 +756,9 @@ namespace ClearBar
             /// <summary>只接受紧邻时钟的连续二至三枚原生按钮，有间断时不推断位置。</summary>
             internal void Resolve()
             {
+                if(ambiguousArrow || ArrowRight>ClockLeft)ArrowLeft=ArrowRight=0;
+                if(ambiguousInput || InputRight>ClockLeft)InputLeft=InputRight=0;
+                if(ArrowRight>InputLeft && InputRight>ArrowLeft)ArrowLeft=ArrowRight=InputLeft=InputRight=0;
                 IconLeft=IconRight=0;
                 if(ClockRight==0 || left.IsEmpty || right.IsEmpty || right.Right>ClockLeft ||
                     ClockLeft-right.Right>right.Height/3){return;}
@@ -720,7 +769,7 @@ namespace ClearBar
             }
         }
 
-        /// <summary>在独立查询线程按类名读取时钟与快捷设置组的物理边界，不读取名称、网络或电池数据，异常时返回空范围。</summary>
+        /// <summary>在同一次后台查询读取系统按钮边界。仅普通系统按钮需要核对固定的辅助功能词条。</summary>
         TrayBounds LocateTray()
         {
             IntPtr previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
@@ -732,6 +781,11 @@ namespace ClearBar
                 var root=UIA.AutomationElement.FromHandle(site==IntPtr.Zero?bar:site);
                 string[] names={"SystemTray.OmniButton","SystemTray.OmniButtonLeft","SystemTray.OmniButtonCenter",
                     "SystemTray.OmniButtonRight","SystemTray.AccentButton"};
+                if(profile.HasTrayColors)
+                {
+                    Array.Resize(ref names,names.Length+1);
+                    names[names.Length-1]="SystemTray.NormalButton";
+                }
                 var query=new UIA.OrCondition(Array.ConvertAll(names,
                     name=>(UIA.Condition)new UIA.PropertyCondition(UIA.AutomationElement.ClassNameProperty,name)));
                 var bounds=new TrayBounds();
@@ -739,15 +793,22 @@ namespace ClearBar
                 {
                     var box=item.Current.BoundingRectangle;
                     if(box.IsEmpty){continue;}
+                    string kind=item.Current.ClassName;
+                    if(kind=="SystemTray.NormalButton")
+                    {
+                        string id=item.Current.AutomationId;
+                        kind=TrayBounds.Indicator(id,id=="SystemTrayIcon"?item.Current.Name:null);
+                        if(kind=="")continue;
+                    }
                     if(axes.Vertical)
                     {
                         if(box.Left<area.l || box.Right>area.r || box.Width<width*.5){continue;}
-                        bounds.Add(item.Current.ClassName,(int)Math.Round(box.Top-area.t),(int)Math.Round(box.Bottom-area.t),height,width);
+                        bounds.Add(kind,(int)Math.Round(box.Top-area.t),(int)Math.Round(box.Bottom-area.t),height,width);
                     }
                     else
                     {
                         if(box.Top<area.t || box.Bottom>area.b || box.Height<height*.5){continue;}
-                        bounds.Add(item.Current.ClassName,(int)Math.Round(box.Left-area.l),(int)Math.Round(box.Right-area.l),width,height);
+                        bounds.Add(kind,(int)Math.Round(box.Left-area.l),(int)Math.Round(box.Right-area.l),width,height);
                     }
                 }
                 bounds.Resolve();
@@ -786,13 +847,16 @@ namespace ClearBar
                 }
                 bool contrast=SystemInformation.HighContrast;
                 int icons=contrast?0:profile.IconMode;
-                if(trayLookup==null && (lastTray==0 || unchecked(now-lastTray)>=(icons==0?10000:3000)))
+                int letters=contrast?0:profile.LetterMode;
+                int input=contrast?0:profile.InputMode;
+                int arrow=contrast?0:profile.ArrowMode;
+                if(trayLookup==null && (lastTray==0 || unchecked(now-lastTray)>=(contrast || !profile.HasForeground?10000:3000)))
                 {
                     lastTray=now;
                     trayLookup=Task.Run((Func<TrayBounds>)LocateTray);
                 }
                 if(!Separate(captured,width,height,histogram,split,tray.ClockLeft,tray.ClockRight,
-                    contrast?0:profile.LetterMode,pixels,tray.IconLeft,tray.IconRight,icons,leading))
+                    letters,pixels,tray.IconLeft,tray.IconRight,icons,leading,tray,input,arrow))
                 {
                     return false;
                 }

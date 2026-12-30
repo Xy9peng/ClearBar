@@ -1,3 +1,5 @@
+// 2026/12/30 16:07:00  Xy9peng  增加两项托盘调色说明和辅助功能描述。
+// 2026/12/30 15:17:00  Xy9peng  托盘隐藏时同时更新关闭按钮、底部操作和唤回说明。
 // 2026/12/29 17:20:05  Xy9peng  硬件加速提供行提示，面板和自有托盘菜单采用相同的拟态悬停外观。
 // 2026/12/29 16:10:09  Xy9peng  为系统图标提供独立的行提示与辅助说明。
 // 2026/12/29 14:17:08  Xy9peng  为主题行和下拉框提供同一说明。
@@ -71,9 +73,19 @@ namespace ClearBar
             Set((FrameworkElement)control.Parent,key);
         }
 
+        /// <summary>同步面板收起动作和唤回提示。隐藏托盘图标时保留关闭和退出两个不同入口。</summary>
+        internal static void TrayActions(Grid panel,bool hidden)
+        {
+            string key=hidden?"CBHidePanel":"CBTray";
+            ((Button)panel.FindName("Hide")).SetResourceReference(ContentControl.ContentProperty,key);
+            ((Button)panel.FindName("ClosePanel")).SetResourceReference(AutomationProperties.NameProperty,key);
+            For(panel,hidden?"HiddenTrayHint":"TrayHint","ClosePanel","Hide");
+        }
+
         internal static void Bind(Grid panel)
         {
-            For(panel,"TrayHint","ClosePanel","Hide");
+            TrayActions(panel,Engine.HideTrayIcon);
+            Row(panel,"HiddenTrayHint","HideTrayIcon");
             For(panel,"NoticeHint","Inbox","HomeNotice","NoticeButton");
             For(panel,"SampleHint","Sample");
             For(panel,"SceneHint","SwitchScene");
@@ -104,11 +116,14 @@ namespace ClearBar
             For(panel,"BarHint","BarSlider","BarLine");
             Row(panel,"InkHint","Letters");
             Row(panel,"SystemIconsHint","SystemIcons");
+            Row(panel,"InputIndicatorHint","InputIndicator");
+            Row(panel,"TrayArrowHint","TrayArrow");
             For(panel,ReapplyKey,"Refresh");
             For(panel,"CountInfo","SkipCount","JoinCount");
             Row(panel,Engine.SoftTheme?"DepthHint":"PanelHint","PanelSlider");
             Row(panel,"PanelThemeHint","ThemeChoice");
             Row(panel,"AccelerationHint","HardwareAcceleration");
+            For(panel,"ShellHint","ShellLink");
             Row(panel,"NativeHint","Native");
             Row(panel,"OverflowHint","FollowOverflow");
             Row(panel,"MenuHint","FollowMenu");
@@ -200,7 +215,7 @@ namespace ClearBar
                     return;
                 }
                 if(active==null || !menu.Visible || !active.Selected || string.IsNullOrEmpty(active.ToolTipText)) return;
-                if(Engine.SoftTheme && !SystemParameters.HighContrast)
+                if(Engine.Look!=PanelLook.Simple && !SystemParameters.HighContrast)
                 {
                     // 仅为本程序的菜单显示同一张说明卡。保持系统定位，不轮询鼠标，关闭菜单立即收起。
                     softTip=new ToolTip

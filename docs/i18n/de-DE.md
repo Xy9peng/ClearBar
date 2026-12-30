@@ -32,9 +32,9 @@
 
 <br>
 
-<img src="de-DE/panel-1.0.20261229.18.png" width="31%" alt="Startseite mit transparenter Taskleiste"> <img src="de-DE/displays-1.0.20261229.18.png" width="31%" alt="Bildschirmanordnung mit zwei Stilen"> <img src="de-DE/console-1.0.20261229.18.png" width="31%" alt="Neumorphe Einstellungen mit eingeschalteter Hardwarebeschleunigung">
+<img src="de-DE/panel-1.0.20261230.21.png" width="31%" alt="Startseite mit transparenter Taskleiste"> <img src="de-DE/displays-1.0.20261230.21.png" width="31%" alt="Bildschirmanordnung mit zwei Stilen"> <img src="de-DE/menus-1.0.20261230.21.png" width="31%" alt="Taskleiste und Menüs · Taskleistenhintergrund übernehmen · Experimentell">
 
-[**Vorschau · 1.0.20261229.18**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261229.18)<br>
+[**Vorschau · 1.0.20261230.21**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261230.21)<br>
 Auf dem Hauptbildschirm ist die Taskleiste transparent, auf dem zweiten erscheint sie in Acryl. Wähle den Bildschirm in der Übersicht aus. ★ markiert den Hauptbildschirm.
 
 </div>
@@ -48,9 +48,11 @@ Auf dem Hauptbildschirm ist die Taskleiste transparent, auf dem zweiten erschein
 - **Acryl ohne Färbung** · Aktiviere die Option, um den Hintergrund ohne zusätzliche Farbe weichzuzeichnen. Schaltest du sie aus, gelten wieder deine gespeicherte Farbe und Transparenz.
 - **Fenster und Taskleiste** · Wähle auf der Startseite einen Taskleistenstil für maximierte Fenster. Jeder der acht Standardmodi speichert deine Auswahl separat.
 - **Vollbild** · Für alle Modi gilt dieselbe Regel, auch bei randlosem Vollbild. Du kannst die Effekte beibehalten, die Darstellung pausieren und die Wiedergabeposition speichern oder die Darstellung stoppen und Ressourcen freigeben.
-- **Farben der Taskleiste** · Wähle die Systemfarbe, Schwarz oder Weiß für Text und Systemsymbole getrennt. Für Bilder und Animationen kannst du den Hintergrund jeweils auf Transparent oder Acryl stellen.
-- **Startknopf · Experimentell** · Ändere das Startsymbol oder zentriere die Apps, während der Startknopf links bleibt. Bei einer vertikalen Taskleiste sitzt der Startknopf oben.
-- **Fensterdesign** · Im schlichten Design lässt sich die Transparenz einstellen, im neumorphen die Reliefstärke. Die Hardwarebeschleunigung ist standardmäßig aktiv. Schalte sie bei Darstellungsproblemen aus.
+- **Farben der Taskleiste** · Wähle für den Tray-Pfeil, die Eingabeanzeige, die Systemsymbole und den Text der Taskleiste jeweils Schwarz, Weiß oder die Systemfarbe. Für Bilder und Animationen kannst du den Hintergrund jeweils auf Transparent oder Acryl stellen.
+- **Startknopf** · Ändere das Startsymbol oder zentriere die Apps, während der Startknopf links bleibt. Bei einer vertikalen Taskleiste sitzt der Startknopf oben. Importierte PNG- und ICO-Symbole kannst du erneut auswählen. Lass die Dateien am ursprünglichen Ort.
+- **Taskleistenhintergrund übernehmen · Experimentell** · Das Startmenü und das Feld für ausgeblendete Symbole können unabhängig voneinander den Taskleistenhintergrund des jeweiligen Bildschirms übernehmen. Bei Bildern und Animationen gilt nur die Grundfarbe. Natives XAML und die Transparenzeffekte von Windows müssen aktiviert sein.
+- **Fensterdesign** · Im schlichten Design lässt sich die Transparenz einstellen, im neumorphen die Reliefstärke. Flüssigglas bricht das Bild hinter dem Fenster in Echtzeit. Die Hardwarebeschleunigung ist standardmäßig aktiv. Schalte sie bei Darstellungsproblemen aus.
+- **ClearBar-Traysymbol ausblenden** · ClearBar läuft im Hintergrund weiter. Zum Öffnen erneut die Verknüpfung oder ClearBar.exe starten.
 - **Mehrere Bildschirme** · Standardmäßig gelten die Einstellungen für alle Bildschirme. Mit „Pro Bildschirm“ legst du Modus, Bild, Animation, Position, Größe und Stil bei maximierten Fenstern getrennt fest. Bei nur einem Bildschirm ist die Auswahl ausgeblendet. Beim erneuten Anschließen bleiben die Einstellungen erhalten.
 - **Quelle** · In Festlandchina nutzt ClearBar zuerst einen regionalen Spiegelserver, andernorts GitHub. Bei Verbindungsfehlern, ungültiger Signatur oder abgelaufenen Daten wechselt ClearBar zu GitHub.
 - **12 Sprachen** · Öffne die **Einstellungen** und wähle im Menü **Sprache** die gewünschte Sprache aus. Hier kannst du auch die Fenstertransparenz, den Start bei der Anmeldung und den Neustart nach einem Absturz einstellen.
@@ -74,7 +76,7 @@ Wenn du das Fenster schließt, läuft ClearBar im Infobereich weiter. Wähle vor
 
 ### Zwei Effekte vor demselben Hintergrund
 
-[Integrierte Vorschau · 1.0.20261229.18](../../src/UI/GlassPreview.cs) · Du kannst Flüssigglas und den Gauß-Weichzeichner auf die ganze Taskleiste oder auf einzelne Segmente anwenden.
+[Integrierte Vorschau · 1.0.20261230.21](../../src/UI/GlassPreview.cs) · Du kannst Flüssigglas und den Gauß-Weichzeichner auf die ganze Taskleiste oder auf einzelne Segmente anwenden.
 
 | Flüssigglas · Lichtbrechung am Rand | Gauß-Weichzeichner · Gleichmäßige Unschärfe |
 | :---: | :---: |

@@ -1,3 +1,6 @@
+// 2026/12/30 16:07:00  Xy9peng  四项前景颜色分别绑定到当前编辑屏幕。
+// 2026/12/30 14:58:00  Xy9peng  液态玻璃关闭系统模糊，窗口后方独立合成。高对比度、关闭透明或硬件加速时保留实色。
+// 2026/12/30 14:35:00  Xy9peng  第三项主题沿用系统底板，切换仅刷新面板并延时保存。
 // 2026/12/29 17:20:05  Xy9peng  硬件加速只更改面板绘制，切换时保留当前任务栏和播放状态。
 // 2026/12/29 16:10:09  Xy9peng  单独保存并即时应用系统图标选色，不覆盖文字偏好。
 // 2026/12/28 13:50:42  Xy9peng  复用背板与卡片折射结果，切页和按压动画跟随面板所在屏幕的刷新率。
@@ -226,10 +229,13 @@ namespace ClearBar
         /// <summary>根据当前主题和系统透明选项设置 hwnd 的系统底板，更新本窗口可用的透明能力。</summary>
         void SetBackdrop(IntPtr hwnd)
         {
-            int type=SystemParameters.HighContrast || Engine.SoftTheme?1:3;
+            bool liquid=Engine.Look==PanelLook.Liquid;
+            int type=SystemParameters.HighContrast || Engine.SoftTheme || liquid?1:3;
             glass=false;
-            if(hwnd==IntPtr.Zero || DwmSetWindowAttribute(hwnd,38,ref type,4)!=0 || type==1)
+            if(hwnd==IntPtr.Zero || DwmSetWindowAttribute(hwnd,38,ref type,4)!=0 ||
+                SystemParameters.HighContrast || Engine.SoftTheme || (liquid && !Engine.HardwareAcceleration))
             {
+                ReleasePanelGlass();
                 return;
             }
             try
@@ -240,6 +246,56 @@ namespace ClearBar
             catch(System.Security.SecurityException){}
             catch(UnauthorizedAccessException){}
             catch(System.IO.IOException){}
+            if(!liquid || !glass){ReleasePanelGlass();}
+            else{SyncPanelGlass(hwnd);}
+        }
+
+        PanelBackdrop panelGlass;
+
+        /// <summary>按面板 hwnd 的实际可见区域调整实时折射。隐藏、最小化、零透光或节日首页暂停，异常时还原为中性实色。</summary>
+        void SyncPanelGlass(IntPtr hwnd)
+        {
+            if(exitStarted || !glass || Engine.Look!=PanelLook.Liquid){return;}
+            try
+            {
+                if(!IsVisible || WindowState==WindowState.Minimized || Engine.GlassTransparency==0 || (page==0 && sky!=null))
+                {
+                    if(panelGlass!=null){panelGlass.Hide();}
+                    return;
+                }
+                if(panelGlass==null){panelGlass=new PanelBackdrop();}
+                panelGlass.Sync(hwnd);
+            }
+            catch(Exception error)
+            {
+                glass=false;
+                ReleasePanelGlass();
+                PanelTheme.Adjust((Grid)Content,Engine.Look,false,Engine.GlassTransparency);
+                TaskbarGuard.Log("panel glass",error);
+            }
+        }
+
+        /// <summary>切换到其他材质或退出时销毁自有背景窗口，避免在桌面遗留画面。</summary>
+        void ReleasePanelGlass()
+        {
+            if(panelGlass==null){return;}
+            try{panelGlass.Dispose();}
+            catch(Exception error){TaskbarGuard.Log("panel glass cleanup",error);}
+            finally{panelGlass=null;}
+        }
+
+        /// <summary>将颜色选项绑定到当前编辑屏幕。切屏回填时不写偏好，只响应用户的有效选择。</summary>
+        void BindInk(Grid panel,string name,int mode,Action<int> save)
+        {
+            var box=(ComboBox)panel.FindName(name);
+            box.SelectedIndex=mode;
+            box.SelectionChanged+=delegate
+            {
+                if(syncDisplay || box.SelectedIndex<0){return;}
+                save(box.SelectedIndex);
+                DelaySave();
+                Try(Check);
+            };
         }
 
         /// <summary>配置 panel 上的文字及材质偏好和局部按压反馈，仅在用户操作时写入设置。</summary>
@@ -255,41 +311,33 @@ namespace ClearBar
                 DelaySave();
                 Try(Check);
             };
-            var letters=(ComboBox)panel.FindName("Letters");
-            letters.SelectedIndex=Engine.LetterMode;
-            letters.SelectionChanged+=delegate
-            {
-                if(syncDisplay || letters.SelectedIndex<0){return;}
-                Engine.LetterMode=letters.SelectedIndex;
-                DelaySave();
-                Try(Check);
-            };
-            var icons=(ComboBox)panel.FindName("SystemIcons");
-            icons.SelectedIndex=Engine.IconMode;
-            icons.SelectionChanged+=delegate
-            {
-                if(syncDisplay || icons.SelectedIndex<0){return;}
-                Engine.IconMode=icons.SelectedIndex;
-                DelaySave();
-                Try(Check);
-            };
+            BindInk(panel,"Letters",Engine.LetterMode,value=>Engine.LetterMode=value);
+            BindInk(panel,"SystemIcons",Engine.IconMode,value=>Engine.IconMode=value);
+            BindInk(panel,"InputIndicator",Engine.Editing.InputMode,value=>Engine.Editing.InputMode=value);
+            BindInk(panel,"TrayArrow",Engine.Editing.ArrowMode,value=>Engine.Editing.ArrowMode=value);
             var acceleration=(CheckBox)panel.FindName("HardwareAcceleration");
             acceleration.IsChecked=Engine.HardwareAcceleration;
             acceleration.Click+=delegate
             {
                 PanelTheme.SetAcceleration(acceleration.IsChecked==true,this);
+                if(Engine.Look==PanelLook.Liquid)
+                {
+                    SetBackdrop(Controller);
+                    PanelTheme.Adjust(panel,Engine.Look,glass,Engine.GlassTransparency);
+                }
                 DelaySave();
             };
             var theme=(ComboBox)panel.FindName("ThemeChoice");
-            theme.SelectedIndex=Engine.SoftTheme?1:0;
-            PanelTheme.Apply(panel,Engine.SoftTheme,glass);
+            theme.SelectedIndex=(int)Engine.Look;
+            PanelTheme.Apply(panel,Engine.Look,glass);
             theme.SelectionChanged+=delegate
             {
                 // 语言刷新期间可能暂时没有选中项，不能把它当成用户切回简洁。
-                if(theme.SelectedIndex<0 || Engine.SoftTheme==(theme.SelectedIndex==1)){return;}
-                Engine.SoftTheme=theme.SelectedIndex==1;
+                if(theme.SelectedIndex<0 || (int)Engine.Look==theme.SelectedIndex){return;}
+                Engine.Look=(PanelLook)theme.SelectedIndex;
                 SetBackdrop(Controller);
-                PanelTheme.Apply(panel,Engine.SoftTheme,glass);
+                PanelTheme.Apply(panel,Engine.Look,glass);
+                UpdateHeader(panel);
                 DelaySave();
             };
         }

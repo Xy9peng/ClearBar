@@ -61,7 +61,11 @@ try {
         [void][IO.Directory]::CreateDirectory("$root\$obj\NativeTests")
         & cl.exe @opt /DCLEARBAR_TEST src\Native\Taskbar.cpp tests\Native\Tests.cpp "/Fo$obj\NativeTests\" "/Fe$obj\NativeTests.exe" @libs /MANIFEST:EMBED /MANIFESTINPUT:src\app.manifest
         if($LASTEXITCODE){throw 'Native test build failed'}
+        & cl.exe @opt /DCLEARBAR_TEST tests\Native\TrayTests.cpp "/Fo$obj\NativeTests\TrayTests.obj" "/Fe$obj\TrayTests.exe" @libs /MANIFEST:EMBED /MANIFESTINPUT:src\app.manifest
+        if($LASTEXITCODE){throw 'Native tray test build failed'}
         if($Test){
+            & ".\$obj\TrayTests.exe"
+            if($LASTEXITCODE){throw 'Native tray tests failed'}
             & ".\$obj\NativeTests.exe"
             if($LASTEXITCODE){throw 'Native taskbar brush tests failed'}
         }

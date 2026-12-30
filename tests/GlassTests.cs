@@ -321,8 +321,26 @@ partial class Tests
         return false;
     }
 
+    // 2026/12/30 15:00:00  Xy9peng  以多种物理带宽验证窗口四边向内折射、中央直通。真实背景由合成器读取。
+    static void CheckPanelLens()
+    {
+        foreach(float width in new[]{30f,38f,45f,60f})
+        {
+            float previous=-1;
+            bool valid=true;
+            for(int i=0;i<=width;i++)
+            {
+                float n=i+PanelLens.Normal(width,i);
+                valid&=n>=i && n>previous && n<=width && PanelLens.Bend(width,i)>=0;
+                previous=n;
+            }
+            Assert(valid && previous==width && PanelLens.Bend(width,width)==0,
+                "panel edge is monotonic and converges to the live center "+width);
+        }
+    }
+
     // 2026/12/29 14:17:08  Xy9peng  验证两种主题、底色、显示缩放及页面缓存，任务栏光学测试独立保留。
-    /// <summary>在内存中的 panel 两种主题间往返，检查图层、字体、输入和切页结果，最后恢复简洁。</summary>
+    /// <summary>在内存中的 panel 三种主题间往返，检查图层、字体、输入和切页结果，最后恢复简洁。</summary>
     static void CheckPanelThemes(Grid panel)
     {
         // 2026/12/29 10:37:38  Xy9peng  仅非编辑控件跳过输入法。保留反馈和颜色编辑框的正常输入上下文。
@@ -342,12 +360,13 @@ partial class Tests
         var status=(TextBlock)panel.FindName("Detail");
         status.Text="1 / 1 "+Locale.Text("NativeActive");
         title.Text="澄栏";
-        PanelTheme.Apply(panel,true);
+        PanelTheme.Apply(panel,PanelLook.Soft);
         panel.Measure(new Size(464,716));
         panel.Arrange(new Rect(0,0,464,716));
         panel.UpdateLayout();
         var draw=new RenderTargetBitmap(464,716,96,96,PixelFormats.Pbgra32);
         draw.Render(panel);
+        CheckPanelLens();
         var note=(TextBlock)panel.FindName("LoginAdvice");
         var sample=new TextBlock{Text=note.Text,FontFamily=note.FontFamily,FontSize=note.FontSize,
             FontWeight=note.FontWeight,TextWrapping=TextWrapping.Wrap};
@@ -369,15 +388,15 @@ partial class Tests
         var tint=(Border)panel.FindName("Tint");
         var detail=(TextBox)panel.FindName("Details");
         detail.Text="test draft";
-        Assert(choice.Items.Count==2 && choice.Focusable && choice.SelectedIndex==0 &&
+        Assert(choice.Items.Count==3 && choice.Focusable && choice.SelectedIndex==0 &&
             panel.FindName("LiquidScene")==null && panel.FindName("GlassMode")==null &&
             page.Resources.MergedDictionaries.Contains(theme) && Engine.Modes.Length==8 &&
-            Engine.Modes[Engine.Liquid]=="Liquid","two panel themes remain independent of all eight taskbar modes");
+            Engine.Modes[Engine.Liquid]=="Liquid","three panel themes remain independent of all eight taskbar modes");
         double width=mode.ActualWidth,height=mode.ActualHeight;
         int[] baseline=ScenePixels(draw);
         foreach(bool soft in new[]{false,true,true,false})
         {
-            PanelTheme.Apply(panel,soft);
+            PanelTheme.Apply(panel,soft?PanelLook.Soft:PanelLook.Simple);
             panel.UpdateLayout();
             Assert(mode.Child==relief && detail.Text=="test draft" && mode.ActualWidth==width && mode.ActualHeight==height &&
                 page.Resources.MergedDictionaries.Count== (soft?1:0) &&
@@ -395,15 +414,43 @@ partial class Tests
             foreach(int percent in new[]{0,50,100})
             {
                 // 2026/12/29 14:53:04  Xy9peng  拟态无论层次多高均不透光，简洁按原公式调背景。
-                PanelTheme.Adjust(panel,soft,true,percent);
+                PanelTheme.Adjust(panel,soft?PanelLook.Soft:PanelLook.Simple,true,percent);
                 double expected=soft?1:1-.0088*percent;
                 Assert(Math.Abs(tint.Opacity-expected)<.001 && title.Opacity==1 && mode.Opacity==1 &&
                     ((TextBlock)panel.FindName("PanelValue")).Text==percent+"%",
                     "panel tint does not fade content "+soft+" "+percent);
             }
-            PanelTheme.Adjust(panel,soft,false,100);
+            PanelTheme.Adjust(panel,soft?PanelLook.Soft:PanelLook.Simple,false,100);
             Assert(tint.Opacity==1,"unavailable backdrop keeps opaque panel "+soft);
         }
+        // 2026/12/30 15:00:00  Xy9peng  玻璃不再显示静态场景，透明度调节、重入和离开都不重挂内容。
+        PanelTheme.Apply(panel,PanelLook.Liquid,true);
+        panel.UpdateLayout();
+        var veil=(Border)panel.FindName("Veil");
+        var face=(PanelTheme.Relief)relief;
+        var scope=(StackPanel)panel.FindName("HomeSettings");
+        var colors=(ResourceDictionary)panel.Resources["LiquidPalette"];
+        Assert(veil.Visibility==Visibility.Collapsed && !(veil.Background is ImageBrush) && face.Glass && scope.Resources.MergedDictionaries.Contains(colors) &&
+            !page.Resources.MergedDictionaries.Contains(theme) && detail.Text=="test draft" &&
+            mode.ActualWidth==width && mode.ActualHeight==height,"glass uses scoped dark ink and retains card geometry and draft");
+        var frame=new RenderTargetBitmap(464,716,96,96,PixelFormats.Pbgra32);
+        frame.Render(panel);
+        var pixels=ScenePixels(frame);
+        int different=0;
+        for(int i=0;i<pixels.Length;i++){if(pixels[i]!=baseline[i]){different++;}}
+        Assert(different>120000 && PanelLens.Normal(30,0)==15 && PanelLens.Normal(45,0)==22.75 && PanelLens.Normal(60,0)==30 &&
+            PanelLens.Normal(30,30)==0 && PanelLens.Bend(30,30)==0 && Math.Abs(PanelLens.Bend(30,0)-4.95)<.001,
+            "liquid panel renders a transparent surface and matches glass-v1 popup refraction endpoints");
+        PanelTheme.Apply(panel,PanelLook.Liquid,true);
+        PanelTheme.Adjust(panel,PanelLook.Liquid,true,100);
+        Assert(face.Glass && veil.Visibility==Visibility.Collapsed && Math.Abs(tint.Opacity-80.0/255)<.001 && title.Opacity==1 &&
+            mode.Opacity==1 && scope.Resources.MergedDictionaries.Count==1,"glass keeps the clear center and does not fade controls");
+        PanelTheme.Adjust(panel,PanelLook.Liquid,false,100);
+        Assert(tint.Opacity==1 && veil.Opacity==1,"glass stays opaque without desktop transparency");
+        PanelTheme.Apply(panel,PanelLook.Soft);
+        Assert(!face.Glass && !(veil.Background is ImageBrush) && !scope.Resources.MergedDictionaries.Contains(colors) &&
+            detail.Text=="test draft","glass to soft removes material and palette");
+        PanelTheme.Apply(panel,PanelLook.Simple);
         detail.Text="";
         // 快速折返只保留最后一次位移。完成时不保留动画缓存和非整数偏移。
         var edge=new Border();
@@ -418,10 +465,10 @@ partial class Tests
             Assert(edge.Opacity==1 && ((TranslateTransform)edge.RenderTransform).X==0,
                 "latest page settles and releases its cache");
         });
-        PanelTheme.Adjust(panel,false,true,100);
+        PanelTheme.Adjust(panel,PanelLook.Simple,true,100);
         Assert(Math.Abs(tint.Opacity-.12)<.001 && ((SolidColorBrush)tint.Background).Color.R==240,
             "plain panel restores its original light tint and opacity");
-        PanelTheme.Adjust(panel,false,false,0);
+        PanelTheme.Adjust(panel,PanelLook.Simple,false,0);
         title.Text="";
         panel.UpdateLayout();
         Assert(System.Windows.Documents.TextElement.GetForeground(home)==before,"return to the simple palette");

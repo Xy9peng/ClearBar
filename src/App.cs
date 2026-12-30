@@ -1,4 +1,7 @@
-// .19 本地候选。弹窗跟随与任务栏按钮、文字和系统图标的开关相互独立。
+// 2026/12/30 17:03:00  Xy9peng  将桌面版正式版本定为 1.0.20261230.21。
+// 2026/12/30 15:17:00  Xy9peng  托盘可选隐藏。保留单实例唤回，隐藏期间不尝试发送气泡。
+// 2026/12/30 14:58:00  Xy9peng  同步玻璃层的移动、显隐、最小化和退出。
+// 2026/12/30 14:35:00  Xy9peng  进入 .20 面板主题试验版。滑块只写入当前主题，系统外观变化时同步页眉。
 // 2026/12/29 18:29:00  Xy9peng  更新 GitHub 桌面发行版本为 1.0.20261229.18。
 // 2026/12/29 14:17:08  Xy9peng  主面板只更新本窗底色，保留任务栏独立折射。
 // 2026/12/29 14:11:25  Xy9peng  切换到 .17 候选，桌面和商店使用同一产品版本。
@@ -44,8 +47,8 @@ using Forms=System.Windows.Forms;
 
 [assembly: AssemblyTitle("澄栏 ClearBar")]
 [assembly: AssemblyProduct("ClearBar")]
-[assembly: AssemblyVersion("1.0.19.0")]
-[assembly: AssemblyInformationalVersion("1.0.20261229.19")]
+[assembly: AssemblyVersion("1.0.21.0")]
+[assembly: AssemblyInformationalVersion("1.0.20261230.21")]
 [assembly: AssemblyCompany("Xy9peng")]
 
 namespace ClearBar {
@@ -124,7 +127,7 @@ namespace ClearBar {
                 panel=(Grid)XamlReader.Load(stream);
             Content=panel;
             // 2026/12/29 15:23:23  Xy9peng  只处理正文视口，固定栏、滚动条及输入框保留完整对比度。
-            foreach(string name in new[]{"HomeScroll","ConsolePage","FeedbackScroll","HistoryScroll","NotesScroll","MediaScroll","StartScroll"})
+            foreach(string name in new[]{"HomeScroll","ConsolePage","ShellPage","FeedbackScroll","HistoryScroll","NotesScroll","MediaScroll","StartScroll"})
             {
                 ((ScrollViewer)panel.FindName(name)).ScrollChanged+=PanelTheme.ScrollEdges;
             }
@@ -138,6 +141,7 @@ namespace ClearBar {
             {
                 if(e.LeftButton==System.Windows.Input.MouseButtonState.Pressed) DragMove();
             };
+            StateChanged+=delegate{if(Engine.Look==PanelLook.Liquid){SyncPanelGlass(Controller);}};
             badge=(Border)panel.FindName("Badge");
             dot=(System.Windows.Shapes.Ellipse)panel.FindName("Dot");
             strip=(System.Windows.Shapes.Rectangle)panel.FindName("Strip");
@@ -159,6 +163,7 @@ namespace ClearBar {
             };
             IsVisibleChanged+=delegate
             {
+                if(Engine.Look==PanelLook.Liquid){SyncPanelGlass(Controller);}
                 if(!IsVisible && mediaChooser!=null) mediaChooser.Close();
                 if(!IsVisible && startEditor!=null) startEditor.Close();
                 if(IsVisible && Engine.IsMedia(normalStyle)) ShowMediaSettings();
@@ -195,7 +200,7 @@ namespace ClearBar {
             panelSlider.ValueChanged+=delegate
             {
                 int value=(int)panelSlider.Value;
-                if(value==(Engine.SoftTheme?Engine.PanelDepth:Engine.PanelTransparency))
+                if(value==Engine.PanelLevel(Engine.Look))
                 {
                     return;
                 }
@@ -203,11 +208,17 @@ namespace ClearBar {
                 {
                     Engine.PanelDepth=value;
                 }
+                else if(Engine.Look==PanelLook.Liquid)
+                {
+                    bool toggle=(Engine.GlassTransparency==0)!=(value==0);
+                    Engine.GlassTransparency=value;
+                    if(toggle){SyncPanelGlass(Controller);}
+                }
                 else
                 {
                     Engine.PanelTransparency=value;
                 }
-                PanelTheme.Adjust(panel,Engine.SoftTheme,glass,value);
+                PanelTheme.Adjust(panel,Engine.Look,glass,value);
                 ScheduleSave();
             };
             barSlider.ValueChanged+=delegate
@@ -249,7 +260,7 @@ namespace ClearBar {
                 Try(delegate{Highlight();Check();});
                 return true;
             },delegate{return editing==null || !NativeTransport.Included || !Engine.NativePreferred?
-                (bool?)null:editing.native.StartSupport(editing.target.Bar);});
+                (bool?)null:editing.native.StartSupport(editing.target.Bar);},ScheduleSave);
             var nativeOption=(CheckBox)panel.FindName("Native");
             if(!NativeTransport.Included)
             {
@@ -303,7 +314,7 @@ namespace ClearBar {
                 SendMessage(hwnd,0x80,new IntPtr(1),icon.Handle);
                 int rounded=2;
                 SetBackdrop(hwnd);
-                PanelTheme.Adjust(panel,Engine.SoftTheme,glass,Engine.SoftTheme?Engine.PanelDepth:Engine.PanelTransparency);
+                PanelTheme.Adjust(panel,Engine.Look,glass,Engine.PanelLevel(Engine.Look));
                 DwmSetWindowAttribute(hwnd,33,ref rounded,4);
                 Highlight();
             };
@@ -327,7 +338,26 @@ namespace ClearBar {
             SetupControls(panel);
             BindFlyouts(panel);
             BindDisplays(panel);
-            tray.Visible=true;
+            var hideTray=(CheckBox)panel.FindName("HideTrayIcon");
+            hideTray.IsChecked=Engine.HideTrayIcon;
+            tray.Visible=!Engine.HideTrayIcon;
+            hideTray.Click+=delegate
+            {
+                bool previous=Engine.HideTrayIcon;
+                Engine.HideTrayIcon=hideTray.IsChecked==true;
+                try { SaveChanges(); }
+                catch(Exception error)
+                {
+                    hideTray.IsChecked=Engine.HideTrayIcon=previous;
+                    TaskbarGuard.Log("tray setting",error);
+                    MessageBox.Show(this,Locale.Text("Error"),"ClearBar");
+                    return;
+                }
+                // 只撤销自己的图标。快捷方式和直接运行仍向原有实例发出显示信号。
+                if(Engine.HideTrayIcon)alertsQueue.Finish(launch.ElapsedMilliseconds,false);
+                tray.Visible=!Engine.HideTrayIcon;
+                HelpTips.TrayActions(panel,Engine.HideTrayIcon);
+            };
             // 光标在外部时仅读取坐标，不处理任何按键。只有存在空白时才启动。
             pointerTimer.Tick+=delegate
             {
@@ -714,7 +744,7 @@ namespace ClearBar {
             tray.BalloonTipClosed+=delegate{EndAlert(true);};
             tray.BalloonTipClicked+=delegate
             {
-                if(quitting) return;
+                if(quitting || !tray.Visible) return;
                 ConfirmAlert();
                 var item=alertsQueue.Click(launch.ElapsedMilliseconds);
                 if(downloading || item==null) return;
@@ -998,7 +1028,7 @@ namespace ClearBar {
         void ConfirmAlert()
         {
             long now=launch.ElapsedMilliseconds;
-            if(quitting || !alertsQueue.Shown(now)) return;
+            if(quitting || !tray.Visible || !alertsQueue.Shown(now)) return;
             Diagnostics.Trace(alertsQueue.Active==alertsQueue.Release?Step.VersionShown:Step.NoticeShown,
                 now-alertsQueue.Started,0);
             SaveNewsState();
@@ -1017,6 +1047,7 @@ namespace ClearBar {
         // 由现有秒定时器驱动。两个结果均就绪时版本优先，通知失败保留红点，重试不打断用户。
         void PumpAlerts()
         {
+            if(!tray.Visible)return; // 隐藏期间只保留面板未读标记，不消耗气泡提醒次数。
             long now=launch.ElapsedMilliseconds;
             if(alertsQueue.Expired(now)) EndAlert(false);
             var item=alertsQueue.Begin(now,DesktopAlerts && lastRelease!=null && lastRelease.NewVersion,
@@ -1365,6 +1396,8 @@ namespace ClearBar {
         /// <summary>监听本窗口 hwnd 的消息 msg，w 和 l 为系统附加信息。合并桌面变更后重检，保持 handled 不变并返回零。</summary>
         IntPtr OnDesktopMessage(IntPtr hwnd,int msg,IntPtr w,IntPtr l,ref bool handled)
         {
+            // WM_WINDOWPOSCHANGED 在移动、显隐、层级或大小变更时同步，无需常驻轮询。
+            if(msg==0x0047 && Engine.Look==PanelLook.Liquid && !exitStarted){SyncPanelGlass(hwnd);}
             // 跨屏点击有时只发 WM_ACTIVATE，不发 SC_RESTORE。让系统先处理激活，再补回仍最小化的可见面板。
             if(msg==0x0006 && (w.ToInt64()&0xffff)!=0 && !quitting && WindowState==WindowState.Minimized)
             {
@@ -1384,7 +1417,8 @@ namespace ClearBar {
                     if(quitting || Controller!=hwnd){return;}
                     var panel=(Grid)Content;
                     SetBackdrop(hwnd);
-                    PanelTheme.Apply(panel,Engine.SoftTheme,glass);
+                    PanelTheme.Apply(panel,Engine.Look,glass);
+                    UpdateHeader(panel);
                 }));
             }
             // 2026/12/29 17:37:33  Xy9peng  普通整条由原生端点就地重排，仅分段需按本屏新按钮位置重测。
@@ -1703,6 +1737,7 @@ namespace ClearBar {
                 return;
             }
             exitStarted=true;
+            ReleasePanelGlass();
             if(startEditor!=null) startEditor.Close();
             if(mediaChooser!=null) mediaChooser.Close();
             windows.Dispose();

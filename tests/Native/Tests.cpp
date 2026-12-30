@@ -35,7 +35,7 @@ static void holdBrush(clearbar::anim::Storyboard const& group,clearbar::Border c
 }
 // 两个独立的测试弹窗与任务栏共用消息循环，分别核对背景、图标与失联还原。
 struct TestPopup {
-    HWND window{},previous{},legacy{},heldLegacy{},previousGlass{},archivedGlass{},earlyDocked{},dockedGlass{},parkedGlass{},delayedGlass{},steppedGlass{},visibleOnly{},firstShared{},fullBlur{},fullMenu{},polledMenu{},stagedMenu{};
+    HWND window{},previous{},legacy{},heldLegacy{},previousGlass{},archivedGlass{},earlyDocked{},dockedGlass{},parkedGlass{},delayedGlass{},steppedGlass{},visibleOnly{},firstShared{},fullBlur{},fullMenu{},polledMenu{},stagedMenu{},oldBlur{};
     clearbar::Source source;
     clearbar::Border border,icon;
     clearbar::media::SolidColorBrush original{clearbar::Color{255,11,23,48}};
@@ -117,6 +117,10 @@ struct TestPopup {
         winrt::check_bool(RegisterClassW(&cls) || GetLastError()==ERROR_CLASS_ALREADY_EXISTS);
         stagedMenu=CreateWindowExW(0,cls.lpszClassName,title,0,0,0,0,0,HWND_MESSAGE,nullptr,cls.hInstance,nullptr);
         winrt::check_bool(stagedMenu!=nullptr);
+        cls.lpszClassName=L"ClearBar.Flyout.v18";
+        winrt::check_bool(RegisterClassW(&cls) || GetLastError()==ERROR_CLASS_ALREADY_EXISTS);
+        oldBlur=CreateWindowExW(0,cls.lpszClassName,title,0,0,0,0,0,HWND_MESSAGE,nullptr,cls.hInstance,nullptr);
+        winrt::check_bool(oldBlur!=nullptr);
         HWND bridge{};
         auto native=source.as<IDesktopWindowXamlSourceNative>();
         winrt::check_hresult(native->AttachToWindow(window));
@@ -154,7 +158,7 @@ struct TestPopup {
             plate.ActualHeight()==border.ActualHeight() &&
             xaml::Hosting::ElementCompositionPreview::GetElementChildVisual(plate).try_as<comp::ContainerVisual>();
     }
-    ~TestPopup(){if(state)state.Stop();source.Close();DestroyWindow(stagedMenu);DestroyWindow(polledMenu);DestroyWindow(fullMenu);DestroyWindow(fullBlur);DestroyWindow(firstShared);DestroyWindow(visibleOnly);DestroyWindow(steppedGlass);DestroyWindow(delayedGlass);DestroyWindow(parkedGlass);DestroyWindow(dockedGlass);DestroyWindow(earlyDocked);DestroyWindow(archivedGlass);DestroyWindow(previousGlass);DestroyWindow(heldLegacy);DestroyWindow(legacy);DestroyWindow(previous);DestroyWindow(window);}
+    ~TestPopup(){if(state)state.Stop();source.Close();DestroyWindow(oldBlur);DestroyWindow(stagedMenu);DestroyWindow(polledMenu);DestroyWindow(fullMenu);DestroyWindow(fullBlur);DestroyWindow(firstShared);DestroyWindow(visibleOnly);DestroyWindow(steppedGlass);DestroyWindow(delayedGlass);DestroyWindow(parkedGlass);DestroyWindow(dockedGlass);DestroyWindow(earlyDocked);DestroyWindow(archivedGlass);DestroyWindow(previousGlass);DestroyWindow(heldLegacy);DestroyWindow(legacy);DestroyWindow(previous);DestroyWindow(window);}
 };
 // A second process with a hidden island, used only by the opt-in diagnostics test.
 static int serveFixture() {
@@ -976,6 +980,23 @@ int main(int argc, char** argv) {
         if (argc == 2 && !strcmp(argv[1], "--island")) return serveFixture();
         if (argc == 2 && !strcmp(argv[1], "--flyout-pixels")) {
             popup_test::check();
+            // 使用真实背景画刷读取私有合成树。黑色宿主底、纯色替代和未模糊的直通都不能通过。
+            for (bool light:{false,true}) {
+                popup_test::Scene scene;
+                auto c=scene.compositor;
+                auto field=c.CreateColorBrush(Color{255,208,208,208});
+                scene.add(0,0,396,288,field);
+                scene.add(9,0,189,288,c.CreateColorBrush(Color{255,32,32,32}));
+                clearbar::FlyoutGraph graph;
+                auto brush=graph.gaussian(c,true,light);
+                scene.add(0,0,396,288,brush);
+                scene.start();
+                auto frame=scene.read();
+                auto at=[&](int x){return popup_test::channel(frame,x,144);};
+                printf("Gaussian Start %s ramp %d %d %d %d\n",light?"light":"dark",at(90),at(185),at(211),at(300));
+                verify(graph.ready() && at(90)+12<at(185) && at(185)+4<at(211) && at(211)+12<at(300) &&
+                    (light?at(90)>108:at(300)<130),"Start Gaussian samples live content and preserves theme contrast");
+            }
             manager.Close();
             return 0;
         }
@@ -1064,8 +1085,8 @@ int main(int argc, char** argv) {
             clockLabel.Foreground(theme);
             primary.foreground(a, 2);
             verify(clockLabel.Foreground().as<media::SolidColorBrush>().Color() == Color{255,0,0,0}, "black clock");
-            verify(searchLabel.Foreground() == clockLabel.Foreground() && batteryLabel.Foreground() == clockLabel.Foreground(),
-                "shared foreground for search and battery labels");
+            verify(searchLabel.Foreground() == original && batteryLabel.Foreground() == clockLabel.Foreground(),
+                "search retains the system brush when the clock and battery text turn black");
             primary.foreground(a, 0);
             verify(searchLabel.Foreground() == original && batteryLabel.Foreground() == original,
                 "search and battery labels restored");

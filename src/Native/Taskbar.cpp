@@ -1,3 +1,7 @@
+// 2026/12/30 16:49:00  Xy9peng  v15 隔离已驻留的旧版输入法反色逻辑。
+// 2026/12/30 16:40:00  Xy9peng  v14 将输入法描边修正与驻留的旧版任务栏组件分开。
+// 2026/12/30 16:07:00  Xy9peng  v13 独立校验输入指示器和托盘箭头的两位颜色，保留现有弹窗端点。
+// 2026/12/30 15:28:00  Xy9peng  任务栏调色使用独立 v12 端点，避免继续命中旧版，原有命令和弹窗端点不变。
 // 2026/12/29 17:37:33  Xy9peng  v10 在系统排版结束后更新本行，不续期、不等待控制端下一次轮询。
 // 2026/12/29 16:36:12  Xy9peng  分离端点版本，已释放的旧组件不再拦住新布局和前景命令。
 // 2026/12/29 16:13:50  Xy9peng  向兼容客户端报告图标能力和布局阶段，分别校验、恢复文字与快捷设置图标。
@@ -14,7 +18,7 @@
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 #include "FlyoutHost.h"
 namespace clearbar {
-constexpr wchar_t channel[] = L"ClearBar.TaskbarBrush.v10";
+constexpr wchar_t channel[] = L"ClearBar.TaskbarBrush.v15";
 constexpr UINT request = WM_APP + 0x357;
 constexpr UINT startCapability = WM_APP + 0x358;
 constexpr UINT appearanceStatus = WM_APP + 0x359;
@@ -117,13 +121,15 @@ struct Endpoint {
         if (value == 0) return reset(receiver) ? accepted : 0;
         DWORD pid{};
         unsigned style = static_cast<unsigned>(value) & 255;
-        // 位 0..7 为材质，8..15 为强度，16..17 为文字，18..19 为系统图标。保留旧端点格式。
+        // 位 0..7 为材质，8..15 为强度，16..17 为文字，18..19 为系统图标，20..21 为输入法，22..23 为托盘箭头。
         unsigned opacity = static_cast<unsigned>((value >> 8) & 255);
         unsigned letters = static_cast<unsigned>((value >> 16) & 3);
         unsigned icons = static_cast<unsigned>((value >> 18) & 3);
-        if (style < 1 || style > 4 || value < 0 || value > 0xfffff || letters > 2 || icons > 2 ||
+        unsigned input = static_cast<unsigned>((value >> 20) & 3);
+        unsigned arrow = static_cast<unsigned>((value >> 22) & 3);
+        if (style < 1 || style > 4 || value < 0 || value > 0xffffff || letters > 2 || icons > 2 || input > 2 || arrow > 2 ||
             !validStrength(style, opacity) ||
-            (style == 4 && ((!letters && !icons && !packet) || opacity != 0)) || !valid() ||
+            (style == 4 && ((!letters && !icons && !input && !arrow && !packet) || opacity != 0)) || !valid() ||
             !GetWindowThreadProcessId(client, &pid) || pid == GetCurrentProcessId()) return 0;
         if (!controller && !SetTimer(receiver, watchdog, 500, nullptr)) return 0;
         owner = pid;
@@ -133,7 +139,7 @@ struct Endpoint {
         auto island = source.get();
         if (island && (style == 4 ? (!brushes.active() || brushes.restore()) : brushes.apply(island, style, opacity)))
         {
-            brushes.foreground(island, letters, icons);
+            brushes.foreground(island, letters, icons, input, arrow);
             if (packet && applyStart(receiver,island,*packet)) { return 0x4344; }
             if (!start.restore()) return 0;
             return accepted;

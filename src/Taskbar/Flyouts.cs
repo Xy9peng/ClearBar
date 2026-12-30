@@ -1,3 +1,4 @@
+// 2026/12/30 16:20:00  Xy9peng  弹窗通道升级至 v19，设置页按真实命令说明背景效果。
 using System;
 using System.Globalization;
 using System.Runtime.InteropServices;
@@ -10,6 +11,20 @@ namespace ClearBar
     // 独立的 40 位材质请求。只使用本屏当前的基底，绝不传递媒体路径、图标或 XAML。
     internal static class FlyoutMaterial
     {
+        /// <summary>按实际下发的背景命令给出显示名称，媒体只跟随底色，液态玻璃降级时显示高斯模糊。</summary>
+        internal static string Caption(long material)
+        {
+            switch(material & 255)
+            {
+                case 1:return Locale.Text("Clear");
+                case 2:return Locale.Text("Acrylic");
+                case 3:return Locale.Text("Dark");
+                case 4:return Locale.Text("Liquid");
+                case 5:return Locale.Text("Gaussian");
+                default:return Locale.Text("System");
+            }
+        }
+
         internal static long Resolve(DisplayProfile profile,int style,bool menu,bool available,bool degraded)
         {
             if(!available || profile==null || style<0 || style>=Engine.Modes.Length ||
@@ -43,7 +58,7 @@ namespace ClearBar
     internal sealed class FlyoutService : IDisposable
     {
         const string Overflow="TopLevelWindowForOverflowXamlIsland",Menu="Windows.UI.Core.CoreWindow";
-        const string Channel="ClearBar.Flyout.v18";
+        const string Channel="ClearBar.Flyout.v19";
         const uint Request=0x8380,Readiness=0x8381,Park=0x8382,Shared=0x8383,Stage=0x8384;
         readonly NativeTransport transport=new NativeTransport();
         static readonly Probe windows=new Probe();

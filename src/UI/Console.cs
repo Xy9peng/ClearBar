@@ -1,3 +1,4 @@
+// 2026/12/30 14:59:00  Xy9peng  新增任务栏与菜单二级页，返回时还原入口焦点。
 // 2026/12/29 17:23:43  Xy9peng  样张完全遮住星空预览时暂停其动画，切回后继续原进度。
 // 2026/12/28 13:48:05  Xy9peng  只展示用户已解锁的背景，取消定时切换。
 // 2026/12/28 12:52:10  Xy9peng  切换显示器时仅回填控件，避免改动另一屏的分段与配色。
@@ -85,19 +86,21 @@ namespace ClearBar
             background.Visibility=home?Visibility.Visible:Visibility.Collapsed;
             var panel=(Grid)Content;
             UpdateHeader(panel);
+            if(Engine.Look==PanelLook.Liquid){SyncPanelGlass(Controller);}
             if(sky!=null){sky.Running=visible;}
             if(landscape!=null){landscape.Running=visible && landscape.IsVisible;}
         }
 
         void UpdateHeader(Grid panel)
         {
-            // 2026/12/29 14:17:08  Xy9peng  仅首页的已解锁背景需要浅色标题，普通主题均按亮底排版。
-            bool night=page==0 && sky!=null;
+            // 2026/12/30 14:35:00  Xy9peng  玻璃面板的页眉、页脚和节日背景都需要浅色文字。
+            bool liquid=Engine.Look==PanelLook.Liquid && !SystemParameters.HighContrast;
+            bool night=liquid || (page==0 && sky!=null);
             ((TextBlock)panel.FindName("Brand")).Foreground=!night?new SolidColorBrush(Color.FromRgb(21,42,66)):Brushes.White;
             ((TextBlock)panel.FindName("EnglishBrand")).Foreground=!night?new SolidColorBrush(Color.FromRgb(81,104,125)):Brushes.LightCyan;
             // 2026/12/29 14:43:02  Xy9peng  星空背景保持关闭键的对比度，返回普通页面时重新跟随主题。
             var close=(Button)panel.FindName("ClosePanel");
-            if(night)
+            if(night && !liquid)
             {
                 close.Background=new SolidColorBrush(Color.FromArgb(220,198,219,244));
             }
@@ -360,14 +363,25 @@ namespace ClearBar
         /// <summary>绑定 panel 内部页面、颜色、分段和反馈命令，初始化不写偏好，无返回值。</summary>
         void SetupPages(Grid panel)
         {
-            pages=new FrameworkElement[7];
+            pages=new FrameworkElement[8];
             int n=0;
-            foreach(string name in new[]{"HomePage","ConsolePage","AboutPage","FeedbackPage","NewsPage","LogPage","NoticesPage"})
+            foreach(string name in new[]{"HomePage","ConsolePage","AboutPage","FeedbackPage","NewsPage","LogPage","NoticesPage","ShellPage"})
             {
                 pages[n++]=(FrameworkElement)panel.FindName(name);
             }
             navigate=(Button)panel.FindName("Navigate");
             navigate.Click+=delegate{Navigate(page==1?0:1);};
+            var shell=(Button)panel.FindName("ShellLink");
+            shell.Visibility=NativeTransport.Included?Visibility.Visible:Visibility.Collapsed;
+            shell.Click+=delegate{Navigate(7);};
+            pages[7].PreviewKeyDown+=delegate(object sender,System.Windows.Input.KeyEventArgs e)
+            {
+                if(e.Key==System.Windows.Input.Key.Escape && !startEditor.IsOpen)
+                {
+                    e.Handled=true;
+                    Navigate(1);
+                }
+            };
             ((Button)panel.FindName("About")).Click+=delegate{Navigate(2);};
             ((Button)panel.FindName("Feedback")).Click+=delegate{Navigate(3);};
             SetupParticipation(panel);
@@ -427,6 +441,13 @@ namespace ClearBar
             {
                 pages[i].Visibility=i==page?Visibility.Visible:Visibility.Collapsed;
             }
+            if(next==7)
+            {
+                ((ScrollViewer)pages[7]).ScrollToTop();
+                var start=(Button)((Grid)Content).FindName("StartSettings");
+                if(!start.Focus()){((CheckBox)((Grid)Content).FindName("Native")).Focus();}
+            }
+            else if(previous==7 && next==1){((Button)((Grid)Content).FindName("ShellLink")).Focus();}
             if(previous!=next && IsVisible && WindowState!=WindowState.Minimized &&
                 SystemParameters.ClientAreaAnimation && !SystemParameters.HighContrast)
             {

@@ -1,3 +1,5 @@
+// 2026/12/30 17:03:00  Xy9peng  核对 .18 直升 .21、体验版升级与回滚目标。
+// 2026/12/30 16:07:00  Xy9peng  回放独立输入法与箭头调色、半透明笔画及分屏重连。
 // 2026/12/29 18:29:00  Xy9peng  核对 .15 正式版和 .17 候选升级到 .18，回滚只选择已发布的版本。
 // 2026/12/29 17:40:26  Xy9peng  回放四边任务栏的物理坐标、分段裁剪、合成前景、媒体定位及唤醒恢复。
 // 2026/12/29 16:17:14  Xy9peng  检查图标颜色的配置兼容、双屏隔离及合成路径，模拟不同代的原生端点。
@@ -963,10 +965,42 @@ partial class Tests
         tray.Resolve();
         Assert(tray.IconLeft==2817 && tray.IconRight==2937 && tray.ClockLeft==2937 && tray.ClockRight==3054,
             "tray: verified quick settings next to a separate clock");
+        var ids=new BarImage.TrayBounds();
+        string arrow=BarImage.TrayBounds.Indicator("SystemTrayIcon","显示隐藏的图标");
+        string inputKind=BarImage.TrayBounds.Indicator("SystemTrayIcon","ENG · 输入指示器");
+        Assert(arrow=="Arrow" && inputKind=="Input" && BarImage.TrayBounds.Indicator("NotifyItemIcon","输入指示器")=="" &&
+            BarImage.TrayBounds.Indicator("SystemTrayIcon","other")=="" &&
+            BarImage.TrayBounds.Indicator("SystemTrayIcon","Show hidden icons")==arrow,
+            "tray: only known system indicator identifiers match");
+        ids.Add("SystemTray.OmniButton",1800,1900,1920,48);
+        ids.Add(arrow,1560,1592,1920,48);
+        ids.Add(inputKind,1620,1652,1920,48);
+        ids.Add(inputKind,1652,1696,1920,48);
+        ids.Resolve();
+        Assert(ids.ArrowLeft==1560 && ids.ArrowRight==1592 && ids.InputLeft==1620 && ids.InputRight==1696,
+            "tray: two input indicators merge without crossing a neighbor");
+        var invalid=ids;
+        invalid.Add(arrow,1592,1624,1920,48);
+        invalid.Add(inputKind,1710,1730,1920,48);
+        invalid.Resolve();
+        Assert(invalid.ArrowRight==0 && invalid.InputRight==0,"tray: ambiguous and disjoint controls retain system colors");
+        for(int i=0;i<data.Length;i++){data[i]=0x212121;}
+        for(int i=1530;i<1860;i++){data[10*1920+i]=0xffffff;}
+        Assert(BarImage.Separate(data,1920,48,histogram,null,1800,1900,2,null,1700,1800,2,false,ids) &&
+            data[10*1920+1575]==-1 && data[10*1920+1625]==-1 && (data[10*1920+1720]&0xffffff)==0,
+            "composite: black text and system icons leave input and arrow at system defaults");
         foreach(int mode in new[]{1,2})
         {
             for(int i=0;i<data.Length;i++){data[i]=0x212121;}
             int row=10*1920;
+            for(int i=1530;i<1860;i++)data[row+i]=0xffffff;
+            data[row+1640]=0x00ff00;
+            data[row+1632]=0x909090;
+            Assert(BarImage.Separate(data,1920,48,histogram,null,1800,1900,mode,null,1700,1800,3-mode,false,ids,3-mode,mode) &&
+                (data[row+1575]&0xffffff)==(mode==1?0xffffff:0) && (data[row+1625]&0xffffff)==(mode==1?0:0xffffff) &&
+                Math.Abs(((uint)data[row+1632]>>24)-127.5)<=1 && data[row+1640]==unchecked((int)0xff00ff00) && data[row+1600]==-1,
+                "composite: input and chevron follow separate controls while colored state and neighbor remain "+mode);
+            for(int i=0;i<data.Length;i++){data[i]=0x212121;}
             for(int i=1650;i<1860;i++){data[row+i]=0xffffff;}
             data[row+1740]=0x909090;
             data[row+1750]=0x00ff00;
@@ -1206,16 +1240,9 @@ partial class Tests
             complete&=news.ActualHeight>0 && historyButton.ActualHeight>0 &&
                 combo.TranslatePoint(new Point(0,combo.ActualHeight),panel).Y<=news.TranslatePoint(new Point(),panel).Y &&
                 news.TranslatePoint(new Point(news.ActualWidth,0),panel).X<=historyButton.TranslatePoint(new Point(),panel).X;
-            var nativeLabel=(FrameworkElement)panel.FindName("NativeLabel");
             var login=(FrameworkElement)panel.FindName("LoginLabel");
             var quick=(FrameworkElement)panel.FindName("QuickLogin");
             complete&=login.TranslatePoint(new Point(login.ActualWidth,0),panel).X<=quick.TranslatePoint(new Point(),panel).X;
-            var renderer=(System.Windows.Controls.TextBlock)panel.FindName("Renderer");
-            renderer.Text=Locale.Text("NativePending");
-            panel.Measure(new Size(464,double.PositiveInfinity));
-            panel.Arrange(new Rect(panel.DesiredSize));
-            panel.UpdateLayout();
-            complete&=nativeLabel.TranslatePoint(new Point(nativeLabel.ActualWidth,0),panel).X<=renderer.TranslatePoint(new Point(),panel).X;
             Assert(complete && right<=left && panel.DesiredSize.Height<=820,"UI "+Locale.Codes[index]+" height="+panel.DesiredSize.Height+" margin="+(left-right));
             // 同时展开媒体选项和登录错误，防止错误码或底部操作被裁切。
             var feedback=(FrameworkElement)panel.FindName("LoginFeedback");
@@ -1457,6 +1484,9 @@ partial class Tests
         Assert(map.Shared.IconMode==0 && left.IconMode==0 && right.IconMode==0,"legacy profiles follow system icon colors");
         left.IconMode=2;
         right.IconMode=1;
+        left.InputMode=2;
+        right.ArrowMode=2;
+        map.Shared.InputMode=1;
         left.Targets[Engine.Picture]=Engine.Motion;
         left.SplitGlass=true;
         right.Normal=Engine.Motion;
@@ -1483,6 +1513,8 @@ partial class Tests
         map=Engine.Displays;
         right=map.Resolve(b);
         left=map.Resolve(a);
+        Assert(left.InputMode==2 && left.ArrowMode==0 && right.InputMode==0 && right.ArrowMode==2 &&
+            map.Shared.InputMode==1 && map.Shared.ArrowMode==0,"displays: tray selections follow display identity on reconnect");
         Assert(left.IconMode==2 && right.IconMode==1 && map.Shared.IconMode==0 && left.LetterMode==1,
             "displays: system icon colors round-trip independently of clock and display order");
         Assert(decoded==1 && map.Independent && map.Selected==b && Engine.Source==DeliveryMode.PreferCloud &&
@@ -2397,13 +2429,26 @@ partial class Tests
         Assert(rollback.Tag==stable && Upgrade.SelectPrevious(rollback,target).Name=="ClearBar-"+stable+"-win-x64-Setup.exe" &&
             !Updates.Decode(System.Text.Encoding.UTF8.GetBytes(entry(target)),target).NewVersion,
             "rollback from .18 selects .15 without intermediate candidates or repeat prompts");
+        const string current="1.0.20261230.21";
+        var update=Updates.Decode(System.Text.Encoding.UTF8.GetBytes(entry(current)),target);
+        var signed=Updates.FromSigned(current,"",update.Assets[0],target,false);
+        Assert(update.NewVersion && signed.NewVersion &&
+            Upgrade.Select(update,target).Name=="ClearBar-"+current+"-win-x64-Setup.exe" &&
+            Upgrade.Select(signed,target).Name==Upgrade.Select(update,target).Name &&
+            Updates.FromLatestPage("https://github.com/Xy9peng/ClearBar/releases/tag/"+current,target).NewVersion &&
+            Updates.Decode(System.Text.Encoding.UTF8.GetBytes(entry(current)),"1.0.20261230.20").NewVersion,
+            "stable .18 and local .20 recognize .21");
+        var previousStable=Updates.Previous(current,(url,limit)=>list(entry(current)+","+entry(target)+","+entry(stable)));
+        Assert(previousStable.Tag==target && Upgrade.SelectPrevious(previousStable,current).Name=="ClearBar-"+target+"-win-x64-Setup.exe" &&
+            !Updates.Decode(System.Text.Encoding.UTF8.GetBytes(entry(current)),current).NewVersion,
+            ".21 rolls back to .18 and does not prompt again");
     }
 
     /// <summary>用候选程序 path 的本地样本校验附件选择、完整性与版本约束。无网络访问，不执行或修改安装包。</summary>
     static void CheckUpgrade(string path)
     {
         CheckRollback();
-        const string next="1.0.20261229.19",before="1.0.20261229.18";
+        const string next="1.0.20261230.21",before="1.0.20261229.18";
         string name="ClearBar-"+next+"-win-x64-Setup.exe";
         string url="https://github.com/Xy9peng/ClearBar/releases/download/"+next+"/"+name;
         var file=new ReleaseFile{Name=name,State="uploaded",Url=url,Size=new FileInfo(path).Length};
@@ -2487,7 +2532,8 @@ partial class Tests
         Engine.DarkTint=0x113355;
         Engine.LetterMode=1;
         // 2026/12/29 14:17:08  Xy9peng  旧开关沿用原位，切换面板后媒体和任务栏仍独立往返。
-        Engine.PictureGlass=Engine.SoftTheme=true;
+        Engine.PictureGlass=true;
+        Engine.Look=PanelLook.Soft;
         var lines=Engine.Encode(2,true);
         Engine.Decode(lines);
         Assert(!Engine.Logging && Engine.KeepDays==30 && Engine.SoftTheme && Engine.LetterMode==1 &&
@@ -2533,11 +2579,26 @@ partial class Tests
         Engine.Decode(lines);
         Assert(!Engine.SoftTheme && Engine.Encode(2,true)[24]=="0" && Engine.PictureGlass && Engine.LetterMode==1,
             "simple panel theme leaves taskbar and media preferences intact");
+        lines[24]="2";
+        Engine.Decode(lines);
+        Assert(Engine.Look==PanelLook.Liquid && Engine.GlassTransparency==55 && Engine.HardwareAcceleration,
+            "liquid panel has its own default without changing hardware preferences");
+        Engine.GlassTransparency=81;
+        Engine.PanelDepth=23;
+        var liquid=Engine.Encode(2,true);
+        Engine.Decode(liquid);
+        Assert(Engine.Look==PanelLook.Liquid && liquid[24]=="2" && Engine.GlassTransparency==81 && Engine.PanelDepth==23 &&
+            liquid[0]==lines[0] && Engine.PictureGlass && Engine.LetterMode==1,
+            "glass opacity survives restart alongside simple, soft, media and taskbar choices");
+        var brokenGlass=new System.Collections.Generic.List<string>(lines);
+        brokenGlass.Add("panel-glass-v1|101");
+        Engine.Decode(brokenGlass.ToArray());
+        Assert(Engine.GlassTransparency==55 && Engine.Look==PanelLook.Liquid,"invalid glass value affects only panel opacity");
         lines[24]="invalid";
         Engine.Decode(lines);
-        Assert(!Engine.SoftTheme,"unknown panel theme defaults to simple");
+        Assert(Engine.Look==PanelLook.Simple,"unknown panel theme defaults to simple");
         Engine.Decode(new string[0]);
-        Assert(!Engine.SoftTheme && Engine.HardwareAcceleration,"new install uses the simple panel theme with GPU acceleration");
+        Assert(Engine.Look==PanelLook.Simple && Engine.HardwareAcceleration,"new install uses the simple panel theme with GPU acceleration");
         lines[24]="1";
         Engine.Decode(lines);
         var text=Diagnostics.Snapshot(2,1,0);
@@ -3302,6 +3363,7 @@ partial class Tests
         CheckUntintedPreview();
         CheckRecovery();
         CheckSegments();
+        CheckTrayAndIconHistory();
         CheckStartSettings();
         CheckFlyoutSettings();
         CheckGlassSettings();
@@ -3359,8 +3421,8 @@ partial class Tests
 #endif
         CheckUpgrade(path);
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.0.19.0","candidate version");
-        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261229.19","candidate product version");
+        Assert(app.GetName().Version.ToString()=="1.0.21.0","candidate version");
+        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261230.21","candidate product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||

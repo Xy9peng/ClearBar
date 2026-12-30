@@ -1,17 +1,12 @@
+// 2026/12/30 16:38:00  Xy9peng  与输入法图标共用系统合成效果接口，弹窗材质和参数不变。
 #pragma once
 #include "Brushes.h"
 #include <cmath>
 #include <winrt/Windows.UI.Xaml.Automation.h>
 #include <winrt/Windows.UI.Xaml.Automation.Peers.h>
-#include <winrt/Windows.Graphics.Effects.h>
-#include <winrt/Windows.UI.Composition.h>
-#include <windows.graphics.effects.interop.h>
 
 namespace clearbar {
 enum class FlyoutKind { None, Overflow, Start };
-namespace fx = winrt::Windows::Graphics::Effects;
-namespace comp = winrt::Windows::UI::Composition;
-namespace abiFx = ABI::Windows::Graphics::Effects;
 using Border = xaml::Controls::Border;
 
 struct FlyoutStyle {
@@ -29,52 +24,6 @@ struct FlyoutStyle {
     }
     Color tint() const {
         return Color{255, BYTE(rgb >> 16), BYTE(rgb >> 8), BYTE(rgb)};
-    }
-};
-
-// 只组装固定的系统效果图。输入始终是合成器画刷，不含屏幕像素或客户端提供的效果。
-struct FlyoutEffect : winrt::implements<FlyoutEffect, fx::IGraphicsEffect, fx::IGraphicsEffectSource,
-                                          abiFx::IGraphicsEffectD2D1Interop> {
-    using Value=winrt::Windows::Foundation::IInspectable;
-    using Inputs=std::vector<fx::IGraphicsEffectSource>;
-    using Values=std::vector<Value>;
-    GUID id;
-    Inputs inputs;
-    Values values;
-    winrt::hstring name;
-    FlyoutEffect(GUID const& type,Inputs in,Values properties) :
-        id(type),inputs(std::move(in)),values(std::move(properties)) {}
-    winrt::hstring Name() const { return name; }
-    void Name(winrt::hstring const& value) { name=value; }
-    HRESULT __stdcall GetEffectId(GUID* out) noexcept override {
-        if (!out) return E_POINTER;
-        *out=id;
-        return S_OK;
-    }
-    HRESULT __stdcall GetNamedPropertyMapping(LPCWSTR, UINT*, abiFx::GRAPHICS_EFFECT_PROPERTY_MAPPING*) noexcept override {
-        return E_INVALIDARG;
-    }
-    HRESULT __stdcall GetPropertyCount(UINT* n) noexcept override {
-        if (!n) return E_POINTER;
-        *n=static_cast<UINT>(values.size());
-        return S_OK;
-    }
-    HRESULT __stdcall GetProperty(UINT i, ABI::Windows::Foundation::IPropertyValue** value) noexcept override {
-        if (!value) return E_POINTER;
-        *value=nullptr;
-        if (i>=values.size()) return E_INVALIDARG;
-        return winrt::get_unknown(values[i])->QueryInterface(IID_PPV_ARGS(value));
-    }
-    HRESULT __stdcall GetSourceCount(UINT* n) noexcept override {
-        if (!n) return E_POINTER;
-        *n=static_cast<UINT>(inputs.size());
-        return S_OK;
-    }
-    HRESULT __stdcall GetSource(UINT i,abiFx::IGraphicsEffectSource** item) noexcept override {
-        if (!item) return E_POINTER;
-        *item=nullptr;
-        if (i>=inputs.size()) return E_INVALIDARG;
-        return winrt::get_unknown(inputs[i])->QueryInterface(IID_PPV_ARGS(item));
     }
 };
 
@@ -148,8 +97,8 @@ struct FlyoutGraph {
     static constexpr GUID affine{0x6aa97485,0x6354,0x4cfc,{0x90,0x8c,0xe4,0xa7,0x4f,0x62,0xc9,0x6c}};
     static constexpr GUID composite{0x48fc9f51,0xf6ac,0x48f1,{0x8b,0x58,0x3b,0x28,0xac,0x46,0xf7,0x6d}};
     static constexpr GUID blur{0x1feb6d69,0x2fe6,0x4ac9,{0x8c,0x58,0x1d,0x7f,0x93,0xe7,0xa6,0xa5}};
-    static fx::IGraphicsEffect effect(GUID type,FlyoutEffect::Inputs inputs,FlyoutEffect::Values values={}) {
-        return winrt::make<FlyoutEffect>(type,std::move(inputs),std::move(values));
+    static fx::IGraphicsEffect effect(GUID type,BrushEffect::Inputs inputs,BrushEffect::Values values={}) {
+        return winrt::make<BrushEffect>(type,std::move(inputs),std::move(values));
     }
     static fx::IGraphicsEffect diffuse(Source const& source,float sigma) {
         return effect(blur,{source},{Property::CreateSingle(sigma),Property::CreateUInt32(1),Property::CreateUInt32(1)});
@@ -278,18 +227,29 @@ struct FlyoutGraph {
         }
         return panel;
     }
-    comp::CompositionEffectBrush gaussian(comp::Compositor const& c) {
-        return build(c,diffuse(Parameter(L"Backdrop"),57.6f));
+    // 开始菜单的 CoreWindow 可能提供全黑的 HostBackdrop。与其透明底板一样从当前合成树取景，
+    // 模糊后按主题混入中性色，保留源透明度。托盘继续使用原来的宿主背景。
+    comp::CompositionEffectBrush gaussian(comp::Compositor const& c,bool menu,bool light) {
+        auto filter=diffuse(Parameter(L"Backdrop"),57.6f);
+        if (menu) {
+            constexpr GUID matrix{0x921f03d6,0x641c,0x47df,{0x85,0x2d,0xb4,0xbb,0x61,0x53,0xae,0x11}};
+            float keep=light?.52f:.42f;
+            float tone=(1-keep)*(light?.96f:.10f);
+            float color[]={keep,0,0,0, 0,keep,0,0, 0,0,keep,0, tone,tone,tone,1, 0,0,0,0};
+            filter=effect(matrix,{filter.as<Source>()},{Property::CreateSingleArray(color),
+                Property::CreateUInt32(1),Property::CreateBoolean(true)});
+        }
+        auto brush=build(c,filter);
+        brush.SetSourceParameter(L"Backdrop",menu?c.CreateBackdropBrush():c.CreateHostBackdropBrush());
+        return brush;
     }
 };
 
 struct FlyoutOptics : media::XamlCompositionBrushBaseT<FlyoutOptics> {
-    FlyoutOptics(Border const& target,FlyoutGraph& graph) {
+    FlyoutOptics(Border const& target,FlyoutGraph& graph,bool menu,bool light) {
         auto c=xaml::Hosting::ElementCompositionPreview::GetElementVisual(target).Compositor();
-        auto brush=graph.gaussian(c);
-        brush.SetSourceParameter(L"Backdrop",c.CreateHostBackdropBrush());
-        CompositionBrush(brush);
-        FallbackColor(Color{255,24,40,61});
+        CompositionBrush(graph.gaussian(c,menu,light));
+        FallbackColor(menu?(light?Color{255,242,243,245}:Color{255,36,37,40}):Color{255,24,40,61});
     }
 };
 
@@ -410,7 +370,7 @@ class FlyoutBrush {
     FlyoutGlass glass{};
     FlyoutGraph graph;
     FlyoutReadiness failure{FlyoutReadiness::Error};
-    void hold(Border const& border,wchar_t const* name,FlyoutEffect::Value const& value) {
+    void hold(Border const& border,wchar_t const* name,BrushEffect::Value const& value) {
         anim::ObjectAnimationUsingKeyFrames change;
         change.EnableDependentAnimation(true);
         anim::DiscreteObjectKeyFrame frame;
@@ -564,7 +524,9 @@ class FlyoutBrush {
             else lens=graph.liquid(compositor,glass);
         } else if (style.kind==5) {
             failure=FlyoutReadiness::Graph;
-            fill=winrt::make<FlyoutOptics>(target,graph).as<media::Brush>();
+            glass.menu=kind==FlyoutKind::Start;
+            glass.light=glass.menu && target.ActualTheme()==xaml::ElementTheme::Light;
+            fill=winrt::make<FlyoutOptics>(target,graph,glass.menu,glass.light).as<media::Brush>();
         }
         return true;
     }
@@ -619,7 +581,8 @@ public:
             FlyoutStyle style(value);
             if (value>0xffffffffffULL || !style.valid() || kind==FlyoutKind::None || !root || !root.XamlRoot())return false;
             bool same=value==command && target && root.XamlRoot()==target.XamlRoot() &&
-                (style.kind!=4 || glass==FlyoutGlass::measure(target,kind));
+                (style.kind!=4 || glass==FlyoutGlass::measure(target,kind)) &&
+                (style.kind!=5 || !glass.menu || glass.light==(target.ActualTheme()==xaml::ElementTheme::Light));
             if (same && current())return true;
             bool resume=same && pending();
             // 隐藏期间或刚唤醒时，尚在编译的同一棵树无需反复扫描系统模板。

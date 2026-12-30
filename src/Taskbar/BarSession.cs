@@ -1,3 +1,4 @@
+// 2026/12/30 16:07:00  Xy9peng  分段仅调输入法或箭头时也启用原生前景。
 // 2026/12/29 17:47:09  Xy9peng  本屏原生与合成都失效时，允许在桌面真正就绪后重新交接。
 // 2026/12/29 16:15:15  Xy9peng  普通分段也可单用系统图标，首页报告实际未应用的前景项。
 // 2026/12/28 12:52:10  Xy9peng  按实际任务栏调度原生、分段和实时合成。所有异步续体只持有本屏状态。
@@ -442,7 +443,7 @@ namespace ClearBar
                 bool glassSplit=style==Engine.Split && profile.SplitGlass;
                 bool media=Engine.IsMedia(style);
                 bool textOnly=style==Engine.Split && !glassSplit &&
-                    (profile.LetterMode!=0 || profile.IconMode!=0 || profile.Start.Requested) &&
+                    (profile.HasForeground || profile.Start.Requested) &&
                     !SystemParameters.HighContrast;
                 // 2026/12/29 12:00:05  Xy9peng  多屏亚克力沿用相同的自有着色层，副屏可独立刷新，图标仍由系统绘制。
                 bool sharedAcrylic=style==1 && app.screens.Count>1 && NativeTransport.Included && Engine.NativePreferred &&

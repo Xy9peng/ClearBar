@@ -32,9 +32,9 @@
 
 <br>
 
-<img src="vi-VN/panel-1.0.20261229.18.png" width="31%" alt="Trang chính với thanh tác vụ trong suốt"> <img src="vi-VN/displays-1.0.20261229.18.png" width="31%" alt="Sơ đồ màn hình với hai kiểu riêng"> <img src="vi-VN/console-1.0.20261229.18.png" width="31%" alt="Bảng điều khiển Nổi khối đã bật tăng tốc phần cứng">
+<img src="vi-VN/panel-1.0.20261230.21.png" width="31%" alt="Trang chính với thanh tác vụ trong suốt"> <img src="vi-VN/displays-1.0.20261230.21.png" width="31%" alt="Sơ đồ màn hình với hai kiểu riêng"> <img src="vi-VN/menus-1.0.20261230.21.png" width="31%" alt="Thanh tác vụ và menu · Dùng nền thanh tác vụ · Thử nghiệm">
 
-[**Xem trước giao diện · 1.0.20261229.18**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261229.18)<br>
+[**Xem trước giao diện · 1.0.20261230.21**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261230.21)<br>
 Thanh tác vụ trong suốt trên màn hình chính và dùng Acrylic trên màn hình phụ. Chọn màn hình trên sơ đồ để chỉnh. Dấu ★ chỉ màn hình chính.
 
 </div>
@@ -48,9 +48,11 @@ Thanh tác vụ trong suốt trên màn hình chính và dùng Acrylic trên mà
 - **Acrylic không nhuộm màu** · Bật tùy chọn này để làm mờ nền mà không phủ thêm màu. Khi bạn tắt, ứng dụng dùng lại màu và độ trong suốt đã lưu.
 - **Cửa sổ và thanh tác vụ** · Trên Trang chủ, chọn kiểu thanh tác vụ khi phóng to cửa sổ. Mỗi chế độ trong tám chế độ thông thường sẽ ghi nhớ lựa chọn riêng.
 - **Toàn màn hình** · Tất cả các chế độ dùng chung một quy tắc, kể cả khi ứng dụng chạy toàn màn hình không viền. Bạn có thể giữ hiệu ứng, tạm dừng vẽ để giữ vị trí phát hoặc dừng vẽ để giải phóng tài nguyên.
-- **Màu thanh tác vụ** · Chọn riêng màu chữ và màu biểu tượng hệ thống theo màu mặc định, đen hoặc trắng. Bạn có thể chọn nền trong suốt hoặc Acrylic riêng cho ảnh và ảnh động.
-- **Nút Bắt đầu · Thử nghiệm** · Đổi biểu tượng hoặc căn giữa nhóm ứng dụng và đặt nút Bắt đầu ở bên trái. Trên thanh tác vụ dọc, nút này nằm ở phía trên.
-- **Giao diện bảng điều khiển** · Điều chỉnh độ trong suốt ở chế độ Đơn giản và độ nổi ở chế độ Nổi khối. Tăng tốc phần cứng được bật theo mặc định. Hãy tắt nếu có lỗi hiển thị.
+- **Màu thanh tác vụ** · Chọn riêng màu đen, trắng hoặc màu hệ thống cho mũi tên ở khay hệ thống, chỉ báo nhập liệu, biểu tượng hệ thống và chữ trên thanh tác vụ. Bạn có thể chọn nền trong suốt hoặc Acrylic riêng cho ảnh và ảnh động.
+- **Nút Bắt đầu** · Đổi biểu tượng hoặc căn giữa nhóm ứng dụng và đặt nút Bắt đầu ở bên trái. Trên thanh tác vụ dọc, nút này nằm ở phía trên. Bạn có thể chọn lại biểu tượng PNG hoặc ICO đã nhập. Hãy giữ tệp gốc ở vị trí cũ.
+- **Dùng nền thanh tác vụ · Thử nghiệm** · Bạn có thể đặt riêng nền menu Bắt đầu và bảng biểu tượng ẩn theo thanh tác vụ của từng màn hình. Ảnh và ảnh động chỉ đồng bộ màu nền. Cần bật XAML gốc và hiệu ứng trong suốt của Windows.
+- **Giao diện bảng điều khiển** · Điều chỉnh độ trong suốt ở chế độ Đơn giản và độ nổi ở chế độ Nổi khối. Kính lỏng khúc xạ hình ảnh phía sau bảng điều khiển theo thời gian thực. Tăng tốc phần cứng được bật theo mặc định. Hãy tắt nếu có lỗi hiển thị.
+- **Ẩn biểu tượng ClearBar ở khay hệ thống** · ClearBar tiếp tục chạy nền. Mở lại lối tắt hoặc chạy ClearBar.exe để hiện bảng.
 - **Nhiều màn hình** · Mặc định các màn hình dùng chung cài đặt. Bật “Từng màn hình” để chọn riêng chế độ, ảnh, hoạt ảnh, vị trí, kích thước và kiểu khi phóng to cửa sổ. Khi chỉ có một màn hình, bộ chọn sẽ ẩn. Cài đặt vẫn được giữ khi kết nối lại.
 - **Nguồn** · ClearBar ưu tiên máy chủ khu vực ở Trung Quốc đại lục và dùng GitHub ở các khu vực khác. Nếu mất kết nối, chữ ký không hợp lệ hoặc dữ liệu hết hạn, ứng dụng sẽ chuyển sang GitHub.
 - **12 ngôn ngữ** · Chọn ngôn ngữ hiển thị trong mục **Điều khiển → Ngôn ngữ**. Bạn cũng có thể chỉnh độ trong suốt của bảng, bật khởi động khi đăng nhập và tự khởi động lại sau sự cố.
@@ -74,7 +76,7 @@ Khi đóng bảng, ClearBar vẫn chạy trong khay hệ thống. Trước khi c
 
 ### So sánh hai hiệu ứng trên cùng một nền
 
-[Bản xem trước tích hợp · 1.0.20261229.18](../../src/UI/GlassPreview.cs) · Áp dụng Kính lỏng hoặc Mờ Gaussian cho toàn bộ thanh tác vụ hoặc từng phần.
+[Bản xem trước tích hợp · 1.0.20261230.21](../../src/UI/GlassPreview.cs) · Áp dụng Kính lỏng hoặc Mờ Gaussian cho toàn bộ thanh tác vụ hoặc từng phần.
 
 | Kính lỏng · Khúc xạ ở viền | Mờ Gaussian · Làm mờ đều |
 | :---: | :---: |

@@ -1,3 +1,10 @@
+<!-- 2026/12/30 16:57:40  Xy9peng  首页选色从左到右依次为托盘箭头、输入法、系统图标、任务栏文字。 -->
+<!-- 2026/12/30 16:40:00  Xy9peng  首页四列选色沿标题中线对齐，统一设置的屏幕名称按可用宽度显示。 -->
+<!-- 2026/12/30 16:20:00  Xy9peng  同步效果提供常显说明，开始按钮编辑卡与当前主题共用底板和预览控件。 -->
+<!-- 2026/12/30 16:07:00  Xy9peng  首页并排提供四项选色，保留公告与更新入口。 -->
+<!-- 2026/12/30 15:17:00  Xy9peng  独立的开始图标列表和可选托盘隐藏开关。 -->
+<!-- 2026/12/30 14:59:00  Xy9peng  原生设置移入任务栏与菜单页，玻璃底板采用中性深色薄膜。 -->
+<!-- 2026/12/30 14:36:00  Xy9peng  恢复独立的液态玻璃面板，主卡片与悬停说明使用同一组深蓝色。 -->
 <!-- 2026/12/29 17:20:05  Xy9peng  在面板主题下提供硬件加速开关和常显的异常处理提示。 -->
 <!-- 2026/12/29 16:10:09  Xy9peng  文字和系统图标各自选色，并排保留首页底部消息空间。 -->
 <!-- 2026/12/29 15:23:23  Xy9peng  各页与弹层共用主题卡片、输入底色和主操作键。 -->
@@ -69,6 +76,92 @@
         <SolidColorBrush x:Key="MenuSelected" Color="#1A007AFF"/>
         <SolidColorBrush x:Key="MenuHover" Color="#29007AFF"/>
         <SolidColorBrush x:Key="SoftBase" Color="#E6EBF2"/>
+        <!-- 深色资源限定在主卡片、导航和开始设置。反馈、更新等浅色表单保留原对比度。 -->
+        <SolidColorBrush x:Key="CardFace" Color="#D6FFFFFF"/>
+        <SolidColorBrush x:Key="CardRim" Color="#BAFFFFFF"/>
+        <SolidColorBrush x:Key="DisplayFace" Color="#BFFFFFFF"/>
+        <SolidColorBrush x:Key="DisplayRim" Color="#CCFFFFFF"/>
+        <SolidColorBrush x:Key="ModeFace" Color="#B1DFE9F4"/>
+        <SolidColorBrush x:Key="ModeRim" Color="#00FFFFFF"/>
+        <SolidColorBrush x:Key="NewsRim" Color="#CEFFFFFF"/>
+        <SolidColorBrush x:Key="ConsoleRim" Color="#AAFFFFFF"/>
+        <SolidColorBrush x:Key="LiquidBase" Color="#101823"/>
+        <ResourceDictionary x:Key="LiquidPalette">
+            <SolidColorBrush x:Key="PanelInk" Color="#F7FBFF"/>
+            <SolidColorBrush x:Key="PanelSubtle" Color="#D1E6FB"/>
+            <SolidColorBrush x:Key="PanelAccent" Color="#85EDFF"/>
+            <LinearGradientBrush x:Key="PanelControl" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#68ECFCFF"/><GradientStop Offset=".06" Color="#35C9E9FF"/>
+                <GradientStop Offset=".58" Color="#1DC3DBFF"/><GradientStop Offset=".94" Color="#2DB1DDFF"/>
+                <GradientStop Offset="1" Color="#51CBDFFF"/>
+            </LinearGradientBrush>
+            <SolidColorBrush x:Key="PanelTile" Color="#F4FAFF"/>
+            <SolidColorBrush x:Key="PanelActive" Color="#052951"/>
+            <SolidColorBrush x:Key="PanelLine" Color="#32CFEFFF"/>
+            <SolidColorBrush x:Key="PanelWarn" Color="#FFDAA2"/>
+            <SolidColorBrush x:Key="PanelChip" Color="#80102745"/>
+            <SolidColorBrush x:Key="PanelDarkChip" Color="#40BCE4FF"/>
+            <SolidColorBrush x:Key="PanelButtonInk" Color="#F6FBFF"/>
+            <SolidColorBrush x:Key="PanelHover" Color="#26CDEBFF"/>
+            <SolidColorBrush x:Key="PanelPrimary" Color="#E0F9FF"/>
+            <SolidColorBrush x:Key="PanelPrimaryText" Color="#092647"/>
+            <SolidColorBrush x:Key="PanelRail" Color="#38BDDFFF"/>
+            <SolidColorBrush x:Key="PanelSheet" Color="#F0092042"/>
+            <LinearGradientBrush x:Key="PanelNav" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Color="#96D3FDFF"/><GradientStop Offset=".06" Color="#57B6F1FF"/>
+                <GradientStop Offset=".8" Color="#35A4DFFF"/><GradientStop Offset="1" Color="#54B6CFFF"/>
+            </LinearGradientBrush>
+            <SolidColorBrush x:Key="PanelCold" Color="#EDFAFF"/>
+            <SolidColorBrush x:Key="PanelScroll" Color="#84BAEBFF"/>
+            <SolidColorBrush x:Key="PanelChoiceEdge" Color="#DFFFFFFF"/>
+            <SolidColorBrush x:Key="SwitchOff" Color="#4FABC7E8"/>
+            <LinearGradientBrush x:Key="SwitchOn" StartPoint=".2,0" EndPoint=".32,1">
+                <GradientStop Color="#90FCD5"/><GradientStop Offset=".16" Color="#21D5A3"/>
+                <GradientStop Offset=".82" Color="#0DA987"/><GradientStop Offset="1" Color="#42DFBE"/>
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="SwitchCap" StartPoint=".14,0" EndPoint=".68,1">
+                <GradientStop Color="White"/><GradientStop Offset=".6" Color="#ECFCFF"/><GradientStop Offset="1" Color="#ABDCF6"/>
+            </LinearGradientBrush>
+            <SolidColorBrush x:Key="MenuBase" Color="#102744"/>
+            <SolidColorBrush x:Key="MenuRim" Color="#8DA0D0ED"/>
+            <SolidColorBrush x:Key="MenuSelected" Color="#3049C9FC"/>
+            <SolidColorBrush x:Key="MenuHover" Color="#385AC3F3"/>
+            <SolidColorBrush x:Key="CardFace" Color="#00FFFFFF"/>
+            <SolidColorBrush x:Key="CardRim" Color="#00FFFFFF"/>
+            <SolidColorBrush x:Key="DisplayFace" Color="#00FFFFFF"/>
+            <SolidColorBrush x:Key="ModeFace" Color="#00FFFFFF"/>
+            <SolidColorBrush x:Key="ModeRim" Color="#00FFFFFF"/>
+            <SolidColorBrush x:Key="DisplayRim" Color="#00FFFFFF"/>
+            <SolidColorBrush x:Key="NewsRim" Color="#00FFFFFF"/>
+            <SolidColorBrush x:Key="ConsoleRim" Color="#00FFFFFF"/>
+            <LinearGradientBrush x:Key="PanelChoice" StartPoint=".15,0" EndPoint=".72,1">
+                <GradientStop Color="#F3FFFFFF"/><GradientStop Color="#E7AEEBFF" Offset="1"/>
+            </LinearGradientBrush>
+            <LinearGradientBrush x:Key="SliderFill" StartPoint="0,0" EndPoint="1,0">
+                <GradientStop Color="#5DBAFF"/><GradientStop Color="#79FEF3" Offset="1"/>
+            </LinearGradientBrush>
+        </ResourceDictionary>
+        <Style x:Key="LiquidTip" TargetType="ToolTip">
+            <Setter Property="OverridesDefaultStyle" Value="True"/>
+            <Setter Property="HasDropShadow" Value="False"/>
+            <Setter Property="Foreground" Value="#F7FBFF"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToolTip">
+                        <Border Margin="3" MinHeight="36" Padding="13,8" CornerRadius="14" BorderThickness="1" BorderBrush="#A6CCF4FF">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint=".12,0" EndPoint=".8,1">
+                                    <GradientStop Color="#FA244C70"/><GradientStop Color="#F8102345" Offset=".62"/><GradientStop Color="#FA153459" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <ContentPresenter VerticalAlignment="Center" MaxWidth="330"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="Depth" TargetType="Control">
             <Setter Property="IsHitTestVisible" Value="False"/>
             <Setter Property="Focusable" Value="False"/>
@@ -343,7 +436,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="ComboBox">
                         <Grid>
-                            <ToggleButton Focusable="False" IsChecked="{Binding IsDropDownOpen,Mode=TwoWay,RelativeSource={RelativeSource TemplatedParent}}">
+                            <ToggleButton Focusable="False" HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" IsChecked="{Binding IsDropDownOpen,Mode=TwoWay,RelativeSource={RelativeSource TemplatedParent}}">
                                 <ToggleButton.Template>
                                     <ControlTemplate TargetType="ToggleButton">
                             <Grid>
@@ -353,6 +446,11 @@
                                       StrokeThickness="1.55" StrokeLineJoin="Round" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M0,0 L4,4 L8,0"/>
                             </Grid>
                             <ControlTemplate.Triggers>
+                                <Trigger Property="HorizontalContentAlignment" Value="Center">
+                                    <Setter TargetName="Arrow" Property="Margin" Value="6,7"/>
+                                    <Setter TargetName="Arrow" Property="RenderTransformOrigin" Value="1,0.5"/>
+                                    <Setter TargetName="Arrow" Property="RenderTransform"><Setter.Value><ScaleTransform ScaleX=".8" ScaleY=".8"/></Setter.Value></Setter>
+                                </Trigger>
                                 <Trigger Property="IsChecked" Value="True">
                                     <Setter TargetName="Arrow" Property="Data" Value="M0,4 L4,0 L8,4"/>
                                     <Setter TargetName="FieldFace" Property="Template" Value="{DynamicResource Recessed}"/>
@@ -361,7 +459,7 @@
                                     </ControlTemplate>
                                 </ToggleButton.Template>
                             </ToggleButton>
-                            <ContentPresenter IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" Margin="10,0,23,0" VerticalAlignment="Center"/>
+                            <ContentPresenter x:Name="SelectedValue" IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" Margin="10,0,23,0" VerticalAlignment="Center"/>
                             <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" PopupAnimation="Fade">
                                 <Grid MinWidth="{Binding ActualWidth,RelativeSource={RelativeSource TemplatedParent}}" Margin="4,3,5,6">
                                     <Border Background="{DynamicResource MenuBase}" CornerRadius="13" BorderThickness="1" BorderBrush="{DynamicResource MenuRim}"/>
@@ -370,9 +468,19 @@
                                 </Grid>
                             </Popup>
                         </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="HorizontalContentAlignment" Value="Center">
+                                <Setter TargetName="SelectedValue" Property="Margin" Value="16,0"/>
+                                <Setter TargetName="SelectedValue" Property="HorizontalAlignment" Value="Center"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+        </Style>
+        <Style x:Key="InkChoice" TargetType="ComboBox" BasedOn="{StaticResource {x:Type ComboBox}}">
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="FontSize" Value="14"/>
         </Style>
         <ControlTemplate x:Key="CommandFace" TargetType="Button">
             <Border x:Name="Face" Background="{TemplateBinding Background}" CornerRadius="16" Padding="{TemplateBinding Padding}" RenderTransformOrigin=".5,.5">
@@ -546,11 +654,11 @@
             <ScrollViewer x:Name="HomeScroll" VerticalAlignment="Top" Style="{StaticResource Slim}" Padding="0,0,8,0" Margin="-8,-8,-16,-8" VerticalContentAlignment="Top">
                 <Grid Margin="8" MinHeight="{Binding ActualHeight,ElementName=HomePage}">
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-                <StackPanel x:Name="HomeSettings">
+                <StackPanel x:Name="HomeSettings" TextElement.Foreground="{DynamicResource PanelInk}">
         <!-- 2026/12/28 13:51:15  Xy9peng  屏幕缩略图常驻，展开时在原预览位选屏，避免挤压模式卡片。 -->
         <!-- 2026/12/28 12:58:30  Xy9peng  独立编辑目标与统一设置明确分开，单屏默认收起。 -->
-        <Border x:Name="DisplayRow" Margin="0,0,0,6" CornerRadius="16" BorderThickness="1" BorderBrush="#CCFFFFFF"
-                Background="#BFFFFFFF" Padding="12,3,6,3" Visibility="Collapsed">
+        <Border x:Name="DisplayRow" Margin="0,0,0,5" CornerRadius="16" BorderThickness="1" BorderBrush="{DynamicResource DisplayRim}"
+                Background="{DynamicResource DisplayFace}" Padding="12,3,6,3" Visibility="Collapsed">
             <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="124"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <CheckBox x:Name="Independent" Template="{DynamicResource Switch}" VerticalAlignment="Center" Cursor="Hand"
@@ -562,7 +670,9 @@
                     <Grid Width="205">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="58"/><ColumnDefinition/><ColumnDefinition Width="14"/></Grid.ColumnDefinitions>
                         <Canvas x:Name="DisplayMini" Width="54" Height="21" IsHitTestVisible="False"/>
-                        <TextBlock x:Name="DisplayTitle" Grid.Column="1" Margin="5,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontWeight="DemiBold"/>
+                        <Viewbox Grid.Column="1" Margin="5,0" StretchDirection="DownOnly" HorizontalAlignment="Left">
+                            <TextBlock x:Name="DisplayTitle" MinWidth="123" FontWeight="DemiBold"/>
+                        </Viewbox>
                         <Path x:Name="DisplayArrow" Grid.Column="2" Data="M1,3 L6,8 L11,3" StrokeThickness="1.8" Stroke="{DynamicResource PanelAccent}"
                               StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" VerticalAlignment="Center"/>
                     </Grid>
@@ -698,7 +808,7 @@
                 Foreground="#03589C" Background="#E8F3F9FF" FontSize="14" ToolTip="{DynamicResource CBWindowRules}">
             <TextBlock x:Name="WindowStateText" TextWrapping="Wrap" TextAlignment="Center"/>
         </Button>
-        <Border x:Name="ModeCard" Margin="0,8,0,8" CornerRadius="21" Background="#B1DFE9F4" Padding="2" BorderThickness="1" BorderBrush="Transparent">
+        <Border x:Name="ModeCard" Margin="0,6,0,6" CornerRadius="21" Background="{DynamicResource ModeFace}" Padding="2" BorderThickness="1" BorderBrush="{DynamicResource ModeRim}">
             <UniformGrid x:Name="ModesGrid" Rows="2" Columns="4" Height="128" TextElement.FontSize="17">
                 <RadioButton x:Name="Style0" Content="{DynamicResource CBClear}" ToolTip="{DynamicResource CBClear}">
                     <RadioButton.Tag>
@@ -817,12 +927,12 @@
                 </RadioButton>
             </UniformGrid>
         </Border>
-        <Border x:Name="StyleCard" CornerRadius="22" BorderThickness="1" BorderBrush="#BAFFFFFF" Background="#D6FFFFFF" Padding="18,8,18,5">
+        <Border x:Name="StyleCard" CornerRadius="22" BorderThickness="1" BorderBrush="{DynamicResource CardRim}" Background="{DynamicResource CardFace}" Padding="18,6,18,4">
             <StackPanel>
                 <Grid x:Name="WindowRules" Margin="0,0,0,4">
                     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="169"/></Grid.ColumnDefinitions>
                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                    <StackPanel Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,0,0,5">
+                    <StackPanel Grid.ColumnSpan="2" Orientation="Horizontal" Margin="0,0,0,3">
                         <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE737;" FontSize="15" Foreground="{DynamicResource PanelAccent}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                         <TextBlock Text="{DynamicResource CBWindowRules}" FontSize="16" FontWeight="DemiBold"/>
                         <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE946;" FontSize="14" Foreground="{DynamicResource PanelSubtle}" Margin="7,0,0,0"
@@ -909,43 +1019,64 @@
                     </DockPanel>
                     <Slider x:Name="BarSlider" AutomationProperties.Name="{DynamicResource CBBar}" Margin="0,4,0,0" ToolTip="{DynamicResource CBAcrylicHint}"/>
                 </StackPanel>
-                <Grid Height="40">
-                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                    <Grid Grid.Column="0" x:Name="LettersRow">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="106"/></Grid.ColumnDefinitions>
-                        <Viewbox StretchDirection="DownOnly" Margin="0,0,4,0" HorizontalAlignment="Left">
-                            <TextBlock Text="{DynamicResource CBLetters}" FontWeight="DemiBold" FontSize="15" MaxWidth="90" TextWrapping="Wrap"/>
+                <UniformGrid Rows="1" Columns="4" Margin="-3,0">
+                    <Grid x:Name="TrayArrowRow" Margin="3,0">
+                        <Grid.RowDefinitions><RowDefinition Height="21"/><RowDefinition Height="31"/></Grid.RowDefinitions>
+                        <Viewbox StretchDirection="DownOnly" Margin="2,0,2,2">
+                            <TextBlock Text="{DynamicResource CBTrayArrow}" FontWeight="DemiBold" FontSize="14"/>
                         </Viewbox>
-                        <ComboBox x:Name="Letters" Grid.Column="1" VerticalAlignment="Center" FontSize="14" AutomationProperties.Name="{DynamicResource CBLetters}" ToolTip="{DynamicResource CBInkHint}">
+                        <ComboBox x:Name="TrayArrow" Grid.Row="1" Style="{StaticResource InkChoice}" AutomationProperties.Name="{DynamicResource CBTrayArrow}" ToolTip="{DynamicResource CBTrayArrowHint}">
                             <ComboBoxItem Content="{DynamicResource CBFollowSystem}"/>
                             <ComboBoxItem Content="{DynamicResource CBWhite}"/>
                             <ComboBoxItem Content="{DynamicResource CBBlack}"/>
                         </ComboBox>
                     </Grid>
-                    <Grid Grid.Column="2" x:Name="SystemIconsRow">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="106"/></Grid.ColumnDefinitions>
-                        <Viewbox StretchDirection="DownOnly" Margin="0,0,4,0" HorizontalAlignment="Left">
-                            <TextBlock Text="{DynamicResource CBSystemIcons}" FontWeight="DemiBold" FontSize="15" MaxWidth="90" TextWrapping="Wrap"/>
+                    <Grid x:Name="InputIndicatorRow" Margin="3,0">
+                        <Grid.RowDefinitions><RowDefinition Height="21"/><RowDefinition Height="31"/></Grid.RowDefinitions>
+                        <Viewbox StretchDirection="DownOnly" Margin="2,0,2,2">
+                            <TextBlock Text="{DynamicResource CBInputIndicator}" FontWeight="DemiBold" FontSize="14"/>
                         </Viewbox>
-                        <ComboBox x:Name="SystemIcons" Grid.Column="1" VerticalAlignment="Center" FontSize="14" AutomationProperties.Name="{DynamicResource CBSystemIcons}" ToolTip="{DynamicResource CBSystemIconsHint}">
+                        <ComboBox x:Name="InputIndicator" Grid.Row="1" Style="{StaticResource InkChoice}" AutomationProperties.Name="{DynamicResource CBInputIndicator}" ToolTip="{DynamicResource CBInputIndicatorHint}">
                             <ComboBoxItem Content="{DynamicResource CBFollowSystem}"/>
                             <ComboBoxItem Content="{DynamicResource CBWhite}"/>
                             <ComboBoxItem Content="{DynamicResource CBBlack}"/>
                         </ComboBox>
                     </Grid>
-                </Grid>
-                <Grid MinHeight="34">
+                    <Grid x:Name="SystemIconsRow" Margin="3,0">
+                        <Grid.RowDefinitions><RowDefinition Height="21"/><RowDefinition Height="31"/></Grid.RowDefinitions>
+                        <Viewbox StretchDirection="DownOnly" Margin="2,0,2,2">
+                            <TextBlock Text="{DynamicResource CBSystemIcons}" FontWeight="DemiBold" FontSize="14"/>
+                        </Viewbox>
+                        <ComboBox x:Name="SystemIcons" Grid.Row="1" Style="{StaticResource InkChoice}" AutomationProperties.Name="{DynamicResource CBSystemIcons}" ToolTip="{DynamicResource CBSystemIconsHint}">
+                            <ComboBoxItem Content="{DynamicResource CBFollowSystem}"/>
+                            <ComboBoxItem Content="{DynamicResource CBWhite}"/>
+                            <ComboBoxItem Content="{DynamicResource CBBlack}"/>
+                        </ComboBox>
+                    </Grid>
+                    <Grid x:Name="LettersRow" Margin="3,0">
+                        <Grid.RowDefinitions><RowDefinition Height="21"/><RowDefinition Height="31"/></Grid.RowDefinitions>
+                        <Viewbox StretchDirection="DownOnly" Margin="2,0,2,2">
+                            <TextBlock Text="{DynamicResource CBLetters}" FontWeight="DemiBold" FontSize="14"/>
+                        </Viewbox>
+                        <ComboBox x:Name="Letters" Grid.Row="1" Style="{StaticResource InkChoice}" AutomationProperties.Name="{DynamicResource CBLetters}" ToolTip="{DynamicResource CBInkHint}">
+                            <ComboBoxItem Content="{DynamicResource CBFollowSystem}"/>
+                            <ComboBoxItem Content="{DynamicResource CBWhite}"/>
+                            <ComboBoxItem Content="{DynamicResource CBBlack}"/>
+                        </ComboBox>
+                    </Grid>
+                </UniformGrid>
+                <Grid MinHeight="32">
                     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <TextBlock x:Name="Detail" MaxHeight="62" TextTrimming="CharacterEllipsis" Margin="0,5,10,5" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="15" Foreground="{DynamicResource PanelSubtle}" Text="{DynamicResource CBLoading}"/>
-                    <Button x:Name="Refresh" Style="{StaticResource Keycap}" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Content="{DynamicResource CBApply}" Foreground="{DynamicResource PanelAccent}" FontSize="15" Padding="12,6" Background="{DynamicResource PanelControl}"/>
+                    <Button x:Name="Refresh" Style="{StaticResource Keycap}" Margin="0,4,0,0" MinHeight="28" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Center" Content="{DynamicResource CBApply}" Foreground="{DynamicResource PanelAccent}" FontSize="15" Padding="12,3" Background="{DynamicResource PanelControl}"/>
                 </Grid>
             </StackPanel>
         </Border>
         </StackPanel>
                 </StackPanel>
             <!-- 空间充足时贴底，媒体设置展开或标签换行时随首页滚动，避免遮挡入口。 -->
-            <Border x:Name="HomeNews" Grid.Row="1" CornerRadius="20" Background="#D6FFFFFF" BorderBrush="#CEFFFFFF" BorderThickness="1"
-                    VerticalAlignment="Bottom" Margin="0,10,0,0" Height="64" Padding="13,5">
+            <Border x:Name="HomeNews" Grid.Row="1" CornerRadius="20" Background="{DynamicResource CardFace}" BorderBrush="{DynamicResource NewsRim}" BorderThickness="1"
+                    VerticalAlignment="Bottom" Margin="0,7,0,0" Height="64" Padding="13,5">
                 <Grid>
                     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                     <Button x:Name="HomeNotice" Padding="2,2" AutomationProperties.Name="{DynamicResource CBHistory}">
@@ -1005,7 +1136,7 @@
             </Border>
         </Grid>
         <ScrollViewer x:Name="ConsolePage" TextElement.Foreground="{DynamicResource PanelInk}" Style="{StaticResource Slim}" Padding="0,0,8,0" Margin="-8,-8,-16,-8" TextElement.FontSize="17" VerticalAlignment="Center" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-        <Border x:Name="ConsoleCard" Background="#D6FFFFFF" BorderThickness="1" BorderBrush="#AAFFFFFF" CornerRadius="20" Margin="8" Padding="18,0,18,0">
+        <Border x:Name="ConsoleCard" Background="{DynamicResource CardFace}" BorderThickness="1" BorderBrush="{DynamicResource ConsoleRim}" CornerRadius="20" Margin="8" Padding="18,0,18,0">
             <StackPanel>
                 <StackPanel Margin="0,12,0,2">
                 <DockPanel>
@@ -1026,6 +1157,7 @@
                               AutomationProperties.Name="{DynamicResource CBPanelTheme}">
                         <ComboBoxItem Content="{DynamicResource CBThemeSimple}"/>
                         <ComboBoxItem Content="{DynamicResource CBThemeSoft}"/>
+                        <ComboBoxItem Content="{DynamicResource CBLiquid}"/>
                     </ComboBox>
                 </Grid>
                 <Border Height="1" Background="{DynamicResource PanelLine}"/>
@@ -1045,46 +1177,15 @@
                               AutomationProperties.Name="{DynamicResource CBAcceleration}" Template="{DynamicResource Switch}"/>
                 </Grid>
                 <Border Height="1" Background="{DynamicResource PanelLine}"/>
-                <Grid Height="43" x:Name="NativeRow" ToolTip="{DynamicResource CBNativeHint}">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE7F4;" Foreground="{DynamicResource PanelAccent}" FontSize="17" Margin="0,2,9,0"/>
-                        <TextBlock Text="{DynamicResource CBNativeLabel}" x:Name="NativeLabel"/>
-                    </StackPanel>
-                    <TextBlock Grid.Column="1" x:Name="Renderer" Text="{DynamicResource CBComposite}" FontSize="14" Foreground="{DynamicResource PanelSubtle}" Margin="8,0,10,0" VerticalAlignment="Center"/>
-                    <CheckBox Grid.Column="2" x:Name="Native" AutomationProperties.Name="{DynamicResource CBNativeLabel}" VerticalAlignment="Center" Cursor="Hand" Template="{DynamicResource Switch}"/>
-                </Grid>
-                <Border x:Name="NativeDivider" Height="1" Background="{DynamicResource PanelLine}"/>
-                <Button x:Name="StartSettings" Style="{StaticResource Keycap}" Content="{DynamicResource CBStartTitle}" Background="{DynamicResource PanelControl}" Foreground="{DynamicResource PanelAccent}" Margin="0,5" Padding="8,7" FontSize="15"/>
-                <StackPanel x:Name="FlyoutSettings" Visibility="Collapsed" Margin="0,7,0,3">
-                    <TextBlock Text="{DynamicResource CBFlyoutTitle}" Foreground="{DynamicResource PanelAccent}" FontSize="14" TextWrapping="Wrap" Margin="0,0,0,4"/>
-                    <Grid MinHeight="43" Background="Transparent">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <Path Stroke="{DynamicResource PanelAccent}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                              StrokeLineJoin="Round" VerticalAlignment="Center" Data="M2 12L9 5L16 12"/>
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,3,10,3">
-                            <TextBlock Text="{DynamicResource CBOverflowLabel}" TextWrapping="Wrap"/>
-                            <TextBlock x:Name="OverflowResult" Visibility="Collapsed" Foreground="{DynamicResource PanelSubtle}" FontSize="13" TextWrapping="Wrap"/>
-                        </StackPanel>
-                        <CheckBox x:Name="FollowOverflow" Grid.Column="2" VerticalAlignment="Center" Cursor="Hand"
-                                  AutomationProperties.Name="{DynamicResource CBOverflowLabel}" Template="{DynamicResource Switch}"/>
+                <Button x:Name="ShellLink" Visibility="Collapsed" Style="{StaticResource Keycap}" Margin="0,7" Padding="12,9"
+                        AutomationProperties.Name="{DynamicResource CBShellTitle}" Foreground="{DynamicResource PanelInk}" Background="{DynamicResource PanelControl}">
+                    <Grid Width="346">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="30"/><ColumnDefinition/><ColumnDefinition Width="14"/></Grid.ColumnDefinitions>
+                        <Path Stroke="{DynamicResource PanelAccent}" StrokeThickness="1.5" StrokeLineJoin="Round" Data="M1 1H20V15H1Z M1 10H20 M5 12.5H7 M9 12.5H11 M13 12.5H15" VerticalAlignment="Center"/>
+                        <TextBlock Grid.Column="1" Text="{DynamicResource CBShellTitle}" TextWrapping="Wrap" FontWeight="DemiBold" FontSize="16"/>
+                        <Path Grid.Column="2" Stroke="{DynamicResource PanelAccent}" StrokeThickness="1.8" StrokeLineJoin="Round" Data="M2 1L8 7L2 13" VerticalAlignment="Center"/>
                     </Grid>
-                    <Grid MinHeight="43" Background="Transparent">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <Path Fill="{DynamicResource PanelAccent}" VerticalAlignment="Center" Data="M1 1H8V8H1Z M10 1H17V8H10Z M1 10H8V17H1Z M10 10H17V17H10Z"/>
-                        <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,3,10,3">
-                            <TextBlock Text="{DynamicResource CBMenuLabel}" TextWrapping="Wrap"/>
-                            <TextBlock x:Name="MenuResult" Visibility="Collapsed" Foreground="{DynamicResource PanelSubtle}" FontSize="13" TextWrapping="Wrap"/>
-                        </StackPanel>
-                        <CheckBox x:Name="FollowMenu" Grid.Column="2" VerticalAlignment="Center" Cursor="Hand"
-                                  AutomationProperties.Name="{DynamicResource CBMenuLabel}" Template="{DynamicResource Switch}"/>
-                    </Grid>
-                    <Border Height="1" Background="{DynamicResource PanelLine}" Margin="0,4,0,0"/>
-                </StackPanel>
+                </Button>
                 <Grid Height="43" x:Name="LoginRow">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
@@ -1111,6 +1212,22 @@
                     </StackPanel>
                     <CheckBox x:Name="RestartOnCrash" AutomationProperties.Name="{DynamicResource CBRestart}" HorizontalAlignment="Right" VerticalAlignment="Center" Cursor="Hand" Template="{DynamicResource Switch}" ToolTip="{DynamicResource CBCrashHint}"/>
                 </Grid>
+                <Border Height="1" Background="{DynamicResource PanelLine}"/>
+                <DockPanel MinHeight="43">
+                    <CheckBox x:Name="HideTrayIcon" DockPanel.Dock="Right" AutomationProperties.Name="{DynamicResource CBHideTrayIcon}" VerticalAlignment="Center" Margin="9,0,0,0" Cursor="Hand" Template="{DynamicResource Switch}"/>
+                    <TextBlock DockPanel.Dock="Left" FontFamily="Segoe MDL2 Assets" Text="&#xED1A;" Foreground="{DynamicResource PanelAccent}" FontSize="17" Margin="0,2,9,0" VerticalAlignment="Center"/>
+                    <TextBlock Text="{DynamicResource CBHideTrayIcon}" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                </DockPanel>
+                <TextBlock Text="{DynamicResource CBHiddenTrayHint}" FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource PanelSubtle}" Margin="0,0,0,7">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsChecked,ElementName=HideTrayIcon}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
                 <Border Height="1" Background="{DynamicResource PanelLine}"/>
                 <Grid x:Name="AlertsRow" Height="43">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
@@ -1191,6 +1308,75 @@
                 </UniformGrid>
             </StackPanel>
         </Border>
+        </ScrollViewer>
+        <!-- 与控制台共用页眉、页脚和当前屏幕，原生通道才显示入口。 -->
+        <ScrollViewer x:Name="ShellPage" Visibility="Collapsed" Style="{StaticResource Slim}" Padding="0,0,8,0" Margin="-8,-8,-16,-8"
+                      VerticalAlignment="Top" TextElement.Foreground="{DynamicResource PanelInk}" TextElement.FontSize="17">
+            <Border x:Name="ShellCard" Margin="8" Padding="18,17,18,12" CornerRadius="20" BorderThickness="1"
+                    Background="{DynamicResource CardFace}" BorderBrush="{DynamicResource ConsoleRim}">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,14">
+                        <Border DockPanel.Dock="Right" Background="{DynamicResource PanelChip}" CornerRadius="14" Padding="10,4"
+                                Margin="8,0,0,0" VerticalAlignment="Center" Visibility="{Binding Visibility,ElementName=DisplayRow}">
+                            <TextBlock Text="{Binding Text,ElementName=DisplayTitle}" MaxWidth="142" TextTrimming="CharacterEllipsis" FontSize="14"/>
+                        </Border>
+                        <TextBlock Text="{DynamicResource CBShellTitle}" FontWeight="Bold" FontSize="21" TextWrapping="Wrap"/>
+                    </DockPanel>
+                    <Button x:Name="StartSettings" Style="{StaticResource Keycap}" AutomationProperties.Name="{DynamicResource CBStartTitle}"
+                            Background="{DynamicResource PanelControl}" Foreground="{DynamicResource PanelInk}" Margin="0,0,0,9" Padding="12,11">
+                        <Grid Width="346">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="33"/><ColumnDefinition/><ColumnDefinition Width="14"/></Grid.ColumnDefinitions>
+                            <Path Fill="{DynamicResource PanelAccent}" VerticalAlignment="Center" Data="M0 0H9V9H0Z M11 0H20V9H11Z M0 11H9V20H0Z M11 11H20V20H11Z"/>
+                            <StackPanel Grid.Column="1" Margin="0,0,8,0">
+                                <TextBlock FontWeight="DemiBold" FontSize="17" TextWrapping="Wrap" Text="{DynamicResource CBStartTitle}"/>
+                                <TextBlock Margin="0,3,0,0" FontSize="14" TextWrapping="Wrap" Foreground="{DynamicResource PanelSubtle}" Text="{DynamicResource CBStartSummary}"/>
+                            </StackPanel>
+                            <Path Grid.Column="2" Stroke="{DynamicResource PanelAccent}" StrokeThickness="1.8" StrokeLineJoin="Round" Data="M2 1L8 7L2 13" VerticalAlignment="Center"/>
+                        </Grid>
+                    </Button>
+                    <Grid Height="43" x:Name="NativeRow" ToolTip="{DynamicResource CBNativeHint}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="&#xE7F4;" Foreground="{DynamicResource PanelAccent}" FontSize="17" Margin="0,2,9,0"/>
+                            <TextBlock Text="{DynamicResource CBNativeLabel}" x:Name="NativeLabel"/>
+                        </StackPanel>
+                        <TextBlock Grid.Column="1" x:Name="Renderer" Text="{DynamicResource CBComposite}" FontSize="14" Foreground="{DynamicResource PanelSubtle}" Margin="8,0,10,0" VerticalAlignment="Center"/>
+                        <CheckBox Grid.Column="2" x:Name="Native" AutomationProperties.Name="{DynamicResource CBNativeLabel}" VerticalAlignment="Center" Cursor="Hand" Template="{DynamicResource Switch}"/>
+                    </Grid>
+                    <Border x:Name="NativeDivider" Height="1" Background="{DynamicResource PanelLine}"/>
+                    <StackPanel x:Name="FlyoutSettings" Visibility="Collapsed" Margin="0,12,0,0">
+                        <TextBlock Text="{DynamicResource CBFlyoutTitle}" Foreground="{DynamicResource PanelAccent}" FontSize="15" FontWeight="DemiBold" TextWrapping="Wrap" Margin="0,0,0,4"/>
+                        <TextBlock x:Name="FlyoutGuide" Text="{DynamicResource CBFlyoutGuide}" Foreground="{DynamicResource PanelSubtle}"
+                                   FontSize="14" TextWrapping="Wrap" Margin="0,1,0,9"/>
+                        <Grid MinHeight="52" Background="Transparent">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <Path Stroke="{DynamicResource PanelAccent}" StrokeThickness="1.7" StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                  StrokeLineJoin="Round" VerticalAlignment="Center" Data="M2 12L9 5L16 12"/>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,3,10,3">
+                                <TextBlock Text="{DynamicResource CBOverflowLabel}" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="OverflowResult" Text="{DynamicResource CBSystem}" Margin="0,3,0,0" Foreground="{DynamicResource PanelSubtle}" FontSize="14" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <CheckBox x:Name="FollowOverflow" Grid.Column="2" VerticalAlignment="Center" Cursor="Hand"
+                                      AutomationProperties.Name="{DynamicResource CBOverflowLabel}" Template="{DynamicResource Switch}"/>
+                        </Grid>
+                        <Border Height="1" Margin="26,4,0,4" Background="{DynamicResource PanelLine}"/>
+                        <Grid MinHeight="52" Background="Transparent">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="26"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <Path Fill="{DynamicResource PanelAccent}" VerticalAlignment="Center" Data="M1 1H8V8H1Z M10 1H17V8H10Z M1 10H8V17H1Z M10 10H17V17H10Z"/>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,3,10,3">
+                                <TextBlock Text="{DynamicResource CBMenuLabel}" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="MenuResult" Text="{DynamicResource CBSystem}" Margin="0,3,0,0" Foreground="{DynamicResource PanelSubtle}" FontSize="14" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <CheckBox x:Name="FollowMenu" Grid.Column="2" VerticalAlignment="Center" Cursor="Hand"
+                                      AutomationProperties.Name="{DynamicResource CBMenuLabel}" Template="{DynamicResource Switch}"/>
+                        </Grid>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
         </ScrollViewer>
         <Border x:Name="AboutPage" Visibility="Collapsed" VerticalAlignment="Center" CornerRadius="22" Background="{DynamicResource PanelSheet}" Padding="23">
             <StackPanel>
@@ -1361,36 +1547,33 @@
             <Button x:Name="Hide" Style="{StaticResource Keycap}" MaxWidth="175" HorizontalAlignment="Right" Background="{DynamicResource PanelPrimary}" Foreground="{DynamicResource PanelPrimaryText}" FontWeight="DemiBold" Padding="18,8" Content="{DynamicResource CBTray}"/>
         </Grid>
     </Grid>
-    <Grid x:Name="StartEditor" TextElement.Foreground="{DynamicResource PanelInk}" Visibility="Collapsed" Background="#68203652" FocusManager.IsFocusScope="True" KeyboardNavigation.TabNavigation="Cycle">
-        <Border x:Name="StartPanel" Width="412" CornerRadius="23" Background="{DynamicResource PanelSheet}" BorderBrush="#76FFFFFF" BorderThickness="1" Padding="18" VerticalAlignment="Center" Margin="0,12">
+    <Grid x:Name="StartEditor" TextElement.Foreground="{DynamicResource PanelInk}" Visibility="Collapsed" Background="Transparent" FocusManager.IsFocusScope="True" KeyboardNavigation.TabNavigation="Cycle">
+        <Border x:Name="StartPanel" Width="420" CornerRadius="20" Background="{DynamicResource PanelSheet}" BorderBrush="{DynamicResource ConsoleRim}" BorderThickness="1" Padding="18" VerticalAlignment="Top" Margin="0,64,0,70">
             <!-- 阴影在视口内绘制。借用卡片内边距，给按键四边各留 10 像素，正文位置和滚动裁剪不变。 -->
             <ScrollViewer x:Name="StartScroll" Style="{StaticResource Slim}" Padding="0,0,7,0" Margin="-10,-10,-17,-10" Focusable="False">
                 <StackPanel Margin="10">
                     <DockPanel>
                         <CheckBox x:Name="StartEnable" DockPanel.Dock="Right" Template="{DynamicResource Switch}" AutomationProperties.Name="{DynamicResource CBStartTitle}" Cursor="Hand" VerticalAlignment="Center" Margin="8,0,0,0"/>
-                        <TextBlock Text="{DynamicResource CBStartTitle}" FontWeight="DemiBold" FontSize="18" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                        <TextBlock Text="{DynamicResource CBStartTitle}" FontWeight="Bold" FontSize="21" TextWrapping="Wrap" VerticalAlignment="Center"/>
                     </DockPanel>
                     <TextBlock Text="{DynamicResource CBStartHint}" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource PanelSubtle}" Margin="0,9,0,16"/>
-                    <Border Padding="8,14" CornerRadius="16">
-                        <Border.Background><LinearGradientBrush StartPoint="0,0" EndPoint="1,.35">
-                            <GradientStop Color="#082541"/><GradientStop Offset=".30" Color="#1C79AC"/>
-                            <GradientStop Offset=".56" Color="#224E9A"/><GradientStop Offset="1" Color="#291F59"/>
-                        </LinearGradientBrush></Border.Background>
+                    <Border x:Name="StartSketch" Padding="8,14" CornerRadius="16" Background="{DynamicResource PanelControl}"
+                            BorderBrush="{DynamicResource PanelLine}" BorderThickness="1">
                         <Viewbox Stretch="Uniform">
                             <Canvas Width="356" Height="38">
-                                <Border x:Name="SketchLeft" Width="40" Height="38" Background="#253BD9FF" BorderBrush="#757FF7FF" BorderThickness="1" CornerRadius="13"/>
-                                <Border x:Name="SketchCenter" Width="116" Canvas.Left="120" Height="38" Background="#36FFFFFF" CornerRadius="10"/>
-                                <Border Canvas.Left="279" Width="77" Height="38" Background="#36FFFFFF" CornerRadius="10"/>
+                                <Border x:Name="SketchLeft" Width="40" Height="38" Background="{DynamicResource PanelChip}" BorderBrush="{DynamicResource PanelAccent}" BorderThickness="1" CornerRadius="13"/>
+                                <Border x:Name="SketchCenter" Width="116" Canvas.Left="120" Height="38" Background="{DynamicResource PanelChip}" CornerRadius="10"/>
+                                <Border Canvas.Left="279" Width="77" Height="38" Background="{DynamicResource PanelChip}" CornerRadius="10"/>
                                 <Image x:Name="SketchGlyph" Width="21" Height="21" Canvas.Left="9" Canvas.Top="8.5"/>
                                 <Canvas x:Name="SketchApps" Canvas.Left="138" Canvas.Top="9">
-                                    <Path Stroke="White" StrokeThickness="2.2" Data="M13,13L20,20 M15,8A7,7 0 1 1 1,8A7,7 0 1 1 15,8"/>
+                                    <Path Stroke="{DynamicResource PanelInk}" StrokeThickness="2.2" Data="M13,13L20,20 M15,8A7,7 0 1 1 1,8A7,7 0 1 1 15,8"/>
                                     <Path Canvas.Left="29" Fill="#FFD76B" Data="M0,1H9L12,4H22V19H0Z"/>
                                     <Rectangle Canvas.Left="29" Canvas.Top="8" Width="22" Height="11" RadiusX="2" RadiusY="2" Fill="#FFBD37"/>
                                     <Ellipse Canvas.Left="60" Width="20" Height="20" Fill="#16CDB3"/>
                                     <Path Fill="#007AFF" Data="M60,10Q70,1 80,11Q72,10 68,14Q74,18 79,14C75,24 61,21 60,10"/>
                                 </Canvas>
-                                <Path Canvas.Top="17" Canvas.Left="289" Stroke="#F0FAFF" StrokeThickness="1.6" Data="M0,5L5,0L10,5"/>
-                                <TextBlock Text="10:16" FontSize="14" Canvas.Left="308" Canvas.Top="9" Foreground="White"/>
+                                <Path Canvas.Top="17" Canvas.Left="289" Stroke="{DynamicResource PanelInk}" StrokeThickness="1.6" Data="M0,5L5,0L10,5"/>
+                                <TextBlock Text="10:16" FontSize="14" Canvas.Left="308" Canvas.Top="9" Foreground="{DynamicResource PanelInk}"/>
                             </Canvas>
                         </Viewbox>
                     </Border>
@@ -1399,11 +1582,18 @@
                         <TextBlock Text="{DynamicResource CBStartLeft}" VerticalAlignment="Center" TextWrapping="Wrap"/>
                     </DockPanel>
                     <UniformGrid Rows="1" Columns="4" x:Name="StartPresets"/>
+                    <StackPanel x:Name="StartLibrary" Visibility="Collapsed" Margin="0,10,0,0">
+                        <TextBlock Text="{DynamicResource CBStartImports}" FontWeight="DemiBold" FontSize="15" Margin="0,0,0,4"/>
+                        <ScrollViewer x:Name="StartHistoryScroll" Style="{StaticResource Slim}" MaxHeight="132" Focusable="False">
+                            <UniformGrid x:Name="StartHistory" Columns="2" Margin="0,0,5,0"/>
+                        </ScrollViewer>
+                    </StackPanel>
+                    <TextBlock x:Name="StartMissing" Visibility="Collapsed" TextWrapping="Wrap" Foreground="{DynamicResource PanelWarn}" FontSize="14" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
                     <Button x:Name="StartBrowse" Style="{StaticResource Keycap}" Foreground="{DynamicResource PanelAccent}" Background="{DynamicResource PanelControl}" Margin="0,11,0,0" Padding="10,9">
                         <TextBlock x:Name="StartFile" MaxWidth="300" TextTrimming="CharacterEllipsis"/>
                     </Button>
                     <TextBlock Text="{DynamicResource CBMediaLocal}" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource PanelSubtle}" Margin="0,8,0,0"/>
-                    <TextBlock x:Name="StartIssue" TextWrapping="Wrap" Foreground="{DynamicResource PanelWarn}" FontSize="14" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
+                    <TextBlock x:Name="StartIssue" TextWrapping="Wrap" Foreground="{DynamicResource PanelSubtle}" FontSize="14" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
                     <UniformGrid Columns="2" Margin="0,13,0,0">
                         <Button x:Name="StartDismiss" Style="{StaticResource Keycap}" Content="{DynamicResource CBClose}" Background="{DynamicResource PanelControl}" Foreground="{DynamicResource PanelInk}" Margin="0,0,7,0"/>
                         <Button x:Name="StartAccept" Style="{StaticResource Keycap}" Content="{DynamicResource CBStartSave}" Background="{DynamicResource PanelPrimary}" Foreground="{DynamicResource PanelPrimaryText}" FontWeight="DemiBold" Margin="7,0,0,0"/>

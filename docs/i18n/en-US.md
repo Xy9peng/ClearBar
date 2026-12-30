@@ -32,9 +32,9 @@
 
 <br>
 
-<img src="en-US/panel-1.0.20261229.18.png" width="31%" alt="Home with a clear primary taskbar"> <img src="en-US/displays-1.0.20261229.18.png" width="31%" alt="Display map with Clear and Acrylic on different screens"> <img src="en-US/console-1.0.20261229.18.png" width="31%" alt="Neumorphic console with hardware acceleration on">
+<img src="en-US/panel-1.0.20261230.21.png" width="31%" alt="Home with a clear primary taskbar"> <img src="en-US/displays-1.0.20261230.21.png" width="31%" alt="Display map with Clear and Acrylic on different screens"> <img src="en-US/menus-1.0.20261230.21.png" width="31%" alt="Taskbar and menus · Match taskbar material · Experimental">
 
-[**Interface preview · 1.0.20261229.18**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261229.18)<br>
+[**Interface preview · 1.0.20261230.21**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261230.21)<br>
 Use Clear on the main display and Acrylic on the other. Select a screen on the map to edit it. ★ marks the main display.
 
 </div>
@@ -47,9 +47,11 @@ Use Clear on the main display and Acrylic on the other. Select a screen on the m
 - **Untinted acrylic** · Turn this on to blur the background without adding a color tint. Turn it off to use your saved tint and transparency again.
 - **Window rules** · On Home, choose a taskbar style for maximized windows. Each of the eight normal modes remembers its own choice.
 - **Fullscreen** · One rule applies to all modes, including when an app runs in borderless fullscreen. Keep effects running, pause rendering to keep your playback position, or stop rendering to free resources.
-- **Taskbar colors** · Choose the system color, black, or white separately for text and system icons. Choose a clear or acrylic background separately for images and animations.
-- **Experimental Start button** · Change the Start icon or center the app group with Start on the left. On a vertical taskbar, Start moves to the top.
-- **Panel themes** · Adjust transparency in Simple or depth in Neumorphic. Hardware acceleration is on by default. Turn it off if you see rendering problems.
+- **Taskbar colors** · Choose black, white, or the system color independently for the tray arrow, input indicator, system icons, and taskbar text. Choose a clear or acrylic background separately for images and animations.
+- **Start button** · Change the Start icon or center the app group with Start on the left. On a vertical taskbar, Start moves to the top. Reuse imported PNG or ICO icons from the list. Keep the original files in place.
+- **Match taskbar material · Experimental** · Let Start and the hidden icons panel match the taskbar on their display independently. Images and animations share only their base color. Requires native XAML and Windows transparency effects.
+- **Panel themes** · Adjust transparency in Simple or depth in Neumorphic. Liquid Glass refracts the live view behind the panel. Hardware acceleration is on by default. Turn it off if you see rendering problems.
+- **Hide ClearBar tray icon** · ClearBar keeps running in the background. Use the shortcut or run ClearBar.exe again to reopen the panel.
 - **Multiple displays** · Displays share settings by default. Turn on **Per display** to choose a mode, image, animation, size, position, and maximized window style for each screen. The selector hides on one display and remembers your settings when you reconnect.
 - **Update source** · ClearBar tries a regional mirror first in mainland China and uses GitHub elsewhere. If the mirror is unreachable or its signed feed is invalid or expired, ClearBar checks GitHub.
 - **12 interface languages** · Choose your language in **Console → Language**. You can also adjust panel transparency, launch at sign-in, and restart after a crash.
@@ -73,7 +75,7 @@ Closing the panel leaves ClearBar running in the system tray. Before a manual up
 
 ### Two effects on the same background
 
-[Built-in preview · 1.0.20261229.18](../../src/UI/GlassPreview.cs) · Apply Liquid Glass or Gaussian blur to the whole taskbar or to individual segments.
+[Built-in preview · 1.0.20261230.21](../../src/UI/GlassPreview.cs) · Apply Liquid Glass or Gaussian blur to the whole taskbar or to individual segments.
 
 | Liquid Glass · Edge refraction | Gaussian blur · Even softening |
 | :---: | :---: |

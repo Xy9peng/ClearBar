@@ -1,3 +1,8 @@
+// 2026/12/30 16:57:40  Xy9peng  核对四项选色的控件顺序、列位置和本地化标题。
+// 2026/12/30 16:40:00  Xy9peng  逐语言实测长短选色项与标题对齐、下拉符号留白及同行高度。
+// 2026/12/30 16:20:00  Xy9peng  核对弹窗说明、已生效材质和开始按钮编辑卡的三种主题。
+// 2026/12/30 16:07:00  Xy9peng  校验输入法与箭头选项的兼容读取、键盘、翻译和原生传输。
+// 2026/12/30 15:17:00  Xy9peng  验证开始按钮历史迁移、缩略图和移除，核对隐藏与恢复托盘入口。
 // 2026/12/29 17:40:26  Xy9peng  测量十二种语言的加速提示、悬停模板切换和星空雪景独立动画。
 // 2026/12/29 16:17:14  Xy9peng  覆盖图标选色、旧组件协商、有限重试和十二种语言的三档选择。
 using System;
@@ -70,6 +75,42 @@ partial class Tests
     }
 
     // 2026/12/29 10:04:26  Xy9peng  按钮预览、旧接口保存、仅图标与布局失败后的单次回退。
+    static void CheckTrayAndIconHistory()
+    {
+        var saved=Engine.Encode(Engine.Displays.Shared.Normal,Engine.RestartOnCrash);
+        try
+        {
+            Engine.Decode(new string[0]);
+            Assert(!Engine.HideTrayIcon && Engine.RecentMedia.Icons.Length==0,"legacy preferences keep resident tray entry");
+            Engine.Editing.Start=new StartOptions(true,false,4,@"C:\icons\first.ico");
+            Engine.Source=DeliveryMode.PreferCloud;
+            var legacy=Engine.Encode(0,true);
+            Engine.Decode(legacy);
+            var history=Engine.RecentMedia;
+            Assert(history.Icons.Length==1 && history.Icons[0]==Engine.Editing.Start.FileName,
+                "recover current Start import on first upgrade without probing the drive");
+            history.RememberIcon(@"D:\other\first.ico");
+            history.RememberIcon(@"C:\icons\FIRST.ico");
+            Assert(history.Icons.Length==2 && history.Icons[0].EndsWith("FIRST.ico") &&
+                !history.RememberIcon(@"\\remote\file.png") && !history.RememberIcon(@"C:\file.jpg") &&
+                !history.RememberIcon("D:\\a.png\nhide-tray-v1|1"),"local icon paths deduplicate without mixing folders or accepting invalid entries");
+            Engine.HideTrayIcon=true;
+            Engine.Decode(Engine.Encode(0,true));
+            Assert(Engine.HideTrayIcon && Engine.Source==DeliveryMode.PreferCloud && Engine.RestartOnCrash &&
+                history.Icons.Length==2 && history.Count(true)==0 && history.Count(false)==0,"hidden tray and Start imports survive restart independently of media and delivery");
+            foreach(string path in history.Icons)history.ForgetIcon(path);
+            Engine.HideTrayIcon=false;
+            Engine.Decode(Engine.Encode(0,true));
+            Assert(history.Icons.Length==0 && Engine.Editing.Start.Style==4 && !Engine.HideTrayIcon,
+                "empty history stays empty without changing active Start or resurrecting hidden tray");
+            for(int i=0;i<MediaHistory.Limit+2;i++)history.RememberIcon(@"C:\icons\"+i+".png");
+            Engine.Decode(Engine.Encode(0,true));
+            Assert(history.Icons.Length==MediaHistory.Limit && history.Icons[MediaHistory.Limit-1]==@"C:\icons\2.png",
+                "icon history is bounded with newest-first ordering");
+        }
+        finally { Engine.Decode(saved); }
+    }
+
     static void CheckStartSettings()
     {
         var map=new DisplayMap();
@@ -120,6 +161,19 @@ partial class Tests
         var restored=new DisplayMap();
         restored.Read(encoded);
         Assert(restored.Shared.IconMode==2 && restored.Shared.LetterMode==0,"icons alone persist in unified mode");
+        Assert(restored.Shared.InputMode==0 && restored.Shared.ArrowMode==0,"legacy colors leave tray controls at system defaults");
+        var tray=new DisplayMap();
+        tray.Shared.ArrowMode=2;
+        tray.Shared.InputMode=1;
+        var copyTray=new DisplayMap();
+        copyTray.Read(tray.Append(new string[32]));
+        var invalidTray=new string[35];
+        invalidTray[32]="tray-colors-v1|shared|2|3";
+        invalidTray[33]="tray-colors-v1|shared|-1|1";
+        invalidTray[34]="tray-colors-v1|shared|2";
+        copyTray.Read(invalidTray);
+        Assert(copyTray.Shared.InputMode==1 && copyTray.Shared.ArrowMode==2 && copyTray.Shared.LetterMode==0 &&
+            copyTray.Shared.IconMode==0,"tray-only unified profile round trips and ignores invalid records");
         var broken=new string[36];
         broken[32]="system-icons-v1|shared|3";
         broken[33]="system-icons-v1|shared|1|2";
@@ -172,11 +226,22 @@ partial class Tests
         api.Appearance=0x43490003;
         Assert(native.Apply(client,Engine.Split,0,null,colors)==NativeResult.Active && api.Current[first]==0x80004 &&
             !native.LegacyIcons && !native.MissingIcons,"shell change rechecks capability, icons alone in split");
+        colors.IconMode=0;
+        colors.InputMode=1;
+        Assert(native.Apply(client,Engine.Split,0,null,colors)==NativeResult.Active && api.Current[first]==0x100004,
+            "split input alone requests its own foreground");
+        colors.InputMode=0;
+        colors.ArrowMode=2;
+        Assert(native.Apply(client,Engine.Split,0,null,colors)==NativeResult.Active && api.Current[first]==0x800004,
+            "split arrow alone restores the input choice");
+        colors.IconMode=2;
+        colors.InputMode=2;
+        colors.ArrowMode=1;
         colors.LetterMode=1;
         colors.Start=new StartOptions(true,true,0,"");
-        Assert(native.Apply(client,1,35,null,colors)==NativeResult.Active && api.Current[first]==0x94102 &&
-            native.StartMoved && api.StartFlags==1,"separate icon and text bits coexist with acrylic and layout packet");
-        colors.IconMode=0;
+        Assert(native.Apply(client,1,35,null,colors)==NativeResult.Active && api.Current[first]==0x694102 &&
+            native.StartMoved && api.StartFlags==1,"independent colors coexist with acrylic and layout packet");
+        colors.IconMode=colors.InputMode=colors.ArrowMode=0;
         Assert(native.Apply(client,1,35,null,colors)==NativeResult.Active && api.Current[first]==0x14102 &&
             native.StartMoved,"restore icon selection independently from clock and Start");
         colors.IconMode=1;
@@ -224,11 +289,67 @@ partial class Tests
                 return true;
             },delegate{return supports;});
             editor.Open();
+            if(Locale.Index==0)RunPanelTask(async delegate
+            {
+                string fileName=Path.Combine(Path.GetTempPath(),"StartTest-"+Guid.NewGuid().ToString("N")+".ico");
+                string other=Path.ChangeExtension(fileName,".png");
+                var history=Engine.RecentMedia;
+                try
+                {
+                    using(var f=File.Create(fileName))System.Drawing.SystemIcons.Information.Save(f);
+                    using(var f=File.Create(other))
+                    {
+                        var encoder=new PngBitmapEncoder();
+                        encoder.Frames.Add(BitmapFrame.Create(StartOptions.Off.Preview()));
+                        encoder.Save(f);
+                    }
+                    editor.Import(fileName);
+                    editor.Import(other);
+                    editor.Close();
+                    editor.Open();
+                    await editor.Loading;
+                    var list=(System.Windows.Controls.Primitives.UniformGrid)panel.FindName("StartHistory");
+                    var previous=(Button)((DockPanel)list.Children[1]).Children[1];
+                    Assert(list.Children.Count==2 && ((Image)((DockPanel)previous.Content).Children[0]).Source!=null &&
+                        !current.Start.Requested,"two imported thumbnails reopen after cancel without changing live Start");
+                    previous.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert(((TextBlock)panel.FindName("StartFile")).Text.EndsWith(Path.GetFileName(fileName)) &&
+                        !current.Start.Requested,"selecting an earlier icon only updates the preview");
+                    if(!SystemParameters.HighContrast)
+                    {
+                        ((Button)panel.FindName("StartAccept")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                        Assert(current.Start.FileName==fileName && !editor.IsOpen,"saved selection reuses prior ICO");
+                        current.Start=StartOptions.Off;
+                    }
+                    editor.Close();
+                    File.WriteAllText(other,"damaged");
+                    File.Delete(fileName);
+                    editor.Open();
+                    await editor.Loading;
+                    Assert(history.Icons.Length==1 && history.Icons[0]==other && list.Children.Count==1 &&
+                        ((TextBlock)panel.FindName("StartMissing")).Visibility==Visibility.Visible,
+                        "missing ICO removed with notice, damaged PNG kept");
+                    ((Button)((DockPanel)list.Children[0]).Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert(history.Icons.Length==0 && File.Exists(other),"removing a Start record leaves original file alone");
+                }
+                finally
+                {
+                    editor.Close();
+                    history.ForgetIcon(fileName);
+                    history.ForgetIcon(other);
+                    File.Delete(fileName);
+                    File.Delete(other);
+                    editor.Open();
+                }
+            });
             var left=(CheckBox)panel.FindName("StartLeft");
             var enabled=(CheckBox)panel.FindName("StartEnable");
             var accept=(Button)panel.FindName("StartAccept");
             var presets=(System.Windows.Controls.Primitives.UniformGrid)panel.FindName("StartPresets");
             var glyph=(Image)panel.FindName("SketchGlyph");
+            Assert(((Border)panel.FindName("ShellCard")).Visibility==Visibility.Hidden &&
+                ((TextBlock)panel.FindName("StartIssue")).Foreground==((TextBlock)panel.FindName("StartIssue")).FindResource("PanelSubtle"),
+                "draft clears the previous card and shows a neutral preview hint "+Locale.Codes[Locale.Index]);
             Assert(enabled.IsChecked==false && presets.Children.Count==4 && glyph.Source!=null &&
                 (((Button)panel.FindName("StartSettings")).Visibility==Visibility.Visible)==NativeTransport.Included,
                 "start editor defaults and channel "+Locale.Codes[Locale.Index]);
@@ -240,6 +361,7 @@ partial class Tests
             left.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert(Canvas.GetLeft(glyph)==9 && enabled.IsChecked==true && !current.Start.Requested,"layout draft has no live effects");
             editor.Close();
+            Assert(((Border)panel.FindName("ShellCard")).Visibility==Visibility.Visible,"dismiss restores the original shell card");
             supports=false;
             editor.Open();
             ((RadioButton)presets.Children[1]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -356,7 +478,7 @@ partial class Tests
     {
         var panel=(Grid)System.Windows.Markup.XamlReader.Parse(template);
         Locale.Typography(panel);
-        PanelTheme.Apply(panel,true);
+        PanelTheme.Apply(panel,PanelLook.Soft);
         ((Grid)panel.FindName("HomePage")).Visibility=Visibility.Collapsed;
         var console=(ScrollViewer)panel.FindName("ConsolePage");
         var sheet=(Border)panel.FindName("ConsoleCard");
@@ -384,6 +506,19 @@ partial class Tests
             Assert(Math.Abs(console.VerticalOffset-target)<1 && viewport.OpacityMask==mask &&
                 Math.Abs(top-Math.Min(target,30))<1 && Math.Abs(bottom-Math.Min(console.ScrollableHeight-target,30))<1 &&
                 footer.TranslatePoint(new Point(),panel)==fixedAt,"scroll fade tracks remaining distance "+target);
+        }
+        // 2026/12/30 14:42:00  Xy9peng  从中部切换三种主题，检查视口和任务栏偏好均未发生变化。
+        var saved=Engine.Encode(2,true);
+        console.ScrollToVerticalOffset(70);
+        panel.UpdateLayout();
+        var face=(PanelTheme.Relief)sheet.Child;
+        foreach(var look in new[]{PanelLook.Liquid,PanelLook.Simple,PanelLook.Liquid,PanelLook.Soft})
+        {
+            PanelTheme.Apply(panel,look,true);
+            panel.UpdateLayout();
+            Assert(sheet.Child==face && face.Glass==(look==PanelLook.Liquid) && Math.Abs(console.VerticalOffset-70)<1 &&
+                footer.TranslatePoint(new Point(),panel)==fixedAt && System.Linq.Enumerable.SequenceEqual(saved,Engine.Encode(2,true)),
+                "theme preserves scrolled console and does not write taskbar settings "+look);
         }
         sheet.MinHeight=0;
         sheet.MaxHeight=300;
@@ -419,7 +554,7 @@ partial class Tests
             Assert(card.Child is PanelTheme.Relief && ((SolidColorBrush)card.Background).Color==Color.FromRgb(230,235,242),
                 "soft page uses theme sheet "+name);
         }
-        PanelTheme.Apply(panel,false);
+        PanelTheme.Apply(panel,PanelLook.Simple);
         panel.UpdateLayout();
         Assert(VisualTreeHelper.GetContentBounds(news.Child).IsEmpty &&
             ((Border)panel.FindName("Veil")).Visibility==Visibility.Visible,"simple theme removes the raised surface");
@@ -475,7 +610,18 @@ partial class Tests
     {
         var popups=(FrameworkElement)panel.FindName("FlyoutSettings");
         Assert(popups.Visibility==Visibility.Collapsed,"no popup settings until native channel is bound "+locale);
-        popups.Visibility=Visibility.Visible;
+        var console=(ScrollViewer)panel.FindName("ConsolePage");
+        var shell=(ScrollViewer)panel.FindName("ShellPage");
+        var link=(Button)panel.FindName("ShellLink");
+        var start=(Button)panel.FindName("StartSettings");
+        var renderer=(TextBlock)panel.FindName("Renderer");
+        var nativeLabel=(TextBlock)panel.FindName("NativeLabel");
+        Assert(link.Visibility==Visibility.Collapsed && shell.Visibility==Visibility.Collapsed &&
+            AutomationProperties.GetHelpText(link)==Locale.Text("ShellHint") && link.Focusable && link.IsTabStop &&
+            ToolTipService.GetInitialShowDelay(link)==500,"native settings link is localized and hidden until available "+locale);
+        var initial=start.Visibility;
+        link.Visibility=start.Visibility=popups.Visibility=Visibility.Visible;
+        renderer.Text=Locale.Text("NativePending");
         foreach(string key in new[]{"OverflowResult","MenuResult"})
         {
             var status=(TextBlock)panel.FindName(key);
@@ -490,19 +636,42 @@ partial class Tests
         var quick=(CheckBox)panel.FindName("QuickLogin");
         var originalPosition=navigation.TranslatePoint(new Point(),panel);
         var exitPosition=quit.TranslatePoint(new Point(),panel);
-        foreach(bool soft in new[]{true,false})
+        foreach(var look in new[]{PanelLook.Soft,PanelLook.Liquid,PanelLook.Simple})
         {
-            PanelTheme.Apply(panel,soft);
+            bool soft=look==PanelLook.Soft;
+            bool glass=look==PanelLook.Liquid;
+            combo.SelectedIndex=(int)look;
+            PanelTheme.Apply(panel,look);
             panel.UpdateLayout();
             var text=new TextBlock{FontFamily=combo.FontFamily,FontSize=combo.FontSize,
-                FontWeight=combo.FontWeight,Text=Locale.Text(soft?"ThemeSoft":"ThemeSimple")};
+                FontWeight=combo.FontWeight,Text=Locale.Text(soft?"ThemeSoft":glass?"Liquid":"ThemeSimple")};
             text.Measure(new Size(double.PositiveInfinity,double.PositiveInfinity));
             Assert(text.DesiredSize.Width+34<=combo.ActualWidth && combo.ActualHeight>=28 &&
                 title.Text==Locale.Text("PanelTheme") &&
                 title.TranslatePoint(new Point(title.ActualWidth,0),panel).X+4<=combo.TranslatePoint(new Point(),panel).X,
-                "theme labels fit the rendered console "+locale+" "+soft);
+                "theme labels fit the rendered console "+locale+" "+look);
 
             var accelerator=(CheckBox)panel.FindName("HardwareAcceleration");
+            Assert(link.ActualHeight>=28 && console.IsAncestorOf(link) && !console.IsAncestorOf(start) &&
+                AutomationProperties.GetName(link)==Locale.Text("ShellTitle"),"compact console opens shell settings "+locale+" "+look);
+            console.Visibility=Visibility.Collapsed;
+            shell.Visibility=Visibility.Visible;
+            panel.UpdateLayout();
+            Assert(shell.IsAncestorOf(start) && shell.IsAncestorOf(popups) && shell.IsAncestorOf(native) &&
+                start.ActualHeight>=46 && start.Focusable && start.IsTabStop && AutomationProperties.GetName(start)==Locale.Text("StartTitle") &&
+                nativeLabel.TranslatePoint(new Point(nativeLabel.ActualWidth,0),panel).X<=renderer.TranslatePoint(new Point(),panel).X &&
+                native.ActualWidth>=48 && native.ActualHeight>=28 && (native.Template.FindName("Dial",native)!=null)==soft,
+                "dedicated Start and flyout page keeps native control reachable "+locale+" "+look);
+            var guide=(TextBlock)panel.FindName("FlyoutGuide");
+            var sheet=(Border)panel.FindName("StartPanel");
+            var sketch=(Border)panel.FindName("StartSketch");
+            var surface=(PanelTheme.Relief)sheet.Child;
+            Assert(guide.Text==Locale.Text("FlyoutGuide") && guide.ActualHeight>12 && guide.ActualWidth>200 &&
+                FlyoutMaterial.Caption(5)==Locale.Text("Gaussian") && FlyoutMaterial.Caption(0xff02)==Locale.Text("Acrylic") &&
+                FlyoutMaterial.Caption(0)==Locale.Text("System") && FlyoutMaterial.Caption(4)==Locale.Text("Liquid"),
+                "popup guide and actual material names "+locale+" "+look);
+            Assert(surface.Glass==glass && surface.Enabled==soft && sketch.Background==sketch.FindResource("PanelControl") &&
+                sheet.Background==sheet.FindResource(glass?"CardFace":"PanelSheet"),"Start editor shares theme and preview brushes "+locale+" "+look);
             foreach(string key in new[]{"FollowMenu","FollowOverflow"})
             {
                 var toggle=(CheckBox)panel.FindName(key);
@@ -512,8 +681,11 @@ partial class Tests
                     (toggle.Template.FindName("Dial",toggle)!=null)==soft &&
                     textArea.TranslatePoint(new Point(textArea.ActualWidth,0),row).X+6<=toggle.TranslatePoint(new Point(),row).X &&
                     textArea.ActualHeight<=row.ActualHeight && row.ActualHeight>=43,
-                    "flyout status wraps without touching the switch "+key+" "+locale+" "+soft);
+                    "flyout status wraps without touching the switch "+key+" "+locale+" "+look);
             }
+            shell.Visibility=Visibility.Collapsed;
+            console.Visibility=Visibility.Visible;
+            panel.UpdateLayout();
             var advice=(TextBlock)panel.FindName("AccelerationAdvice");
             var gpuLabel=(TextBlock)panel.FindName("AccelerationLabel");
             Assert(accelerator.Focusable && accelerator.IsTabStop && accelerator.ActualWidth>=48 && accelerator.ActualHeight>=28 &&
@@ -524,7 +696,7 @@ partial class Tests
                 gpuLabel.Text==Locale.Text("Acceleration") && advice.Text==Locale.Text("AccelerationAdvice") &&
                 advice.TextWrapping==TextWrapping.Wrap && advice.ActualHeight>=12 &&
                 advice.TranslatePoint(new Point(advice.ActualWidth,0),panel).X+4<=accelerator.TranslatePoint(new Point(),panel).X,
-                "accessible acceleration switch and visible advice "+locale+" "+soft);
+                "accessible acceleration switch and visible advice "+locale+" "+look);
 
             // 提示独立于面板可视树。验证自动创建的悬停窗也能找到共享底板，退回简洁后移除样式。
             var tip=new ToolTip{Content=accelerator.ToolTip,PlacementTarget=accelerator};
@@ -534,16 +706,18 @@ partial class Tests
             var face=tip.Template==null?null:tip.Template.FindName("TipFace",tip) as Control;
             Assert(soft?tip.Style==panel.Resources["SoftTip"] && face!=null && !face.IsHitTestVisible &&
                 face.Template!=null && face.Template==((ResourceDictionary)panel.Resources["SoftPalette"])["Raised"] && tip.ActualWidth<=365 && tip.ActualHeight>=36:
-                face==null && !Application.Current.Resources.Contains("ClearBarTipFace"),
-                "independent hover follows theme without retaining the previous template "+locale+" "+soft);
+                face==null && !Application.Current.Resources.Contains("ClearBarTipFace") &&
+                (glass?tip.Style==panel.Resources["LiquidTip"] && tip.ActualHeight>=36 && tip.ActualWidth<=365:
+                !Application.Current.Resources.Contains(typeof(ToolTip))),
+                "independent hover follows theme without retaining the previous template "+locale+" "+look);
             tip.Content=null;
 
             var slider=(Slider)panel.FindName("PanelSlider");
             Assert(AutomationProperties.GetName(slider)==Locale.Text(soft?"Depth":"Panel") &&
                 AutomationProperties.GetHelpText(slider)==Locale.Text(soft?"DepthHint":"PanelHint") &&
                 ((TextBlock)panel.FindName("PanelLabel")).Text==AutomationProperties.GetName(slider) &&
-                slider.Value==(soft?Engine.PanelDepth:Engine.PanelTransparency),
-                "per-theme slider label, help and value "+locale+" "+soft);
+                slider.Value==Engine.PanelLevel(look),
+                "per-theme slider label, help and value "+locale+" "+look);
 
             // 同产品切页入口一样只换内容，分别量两个标签和旁边的操作键。
             foreach(string label in new[]{"CBHome","CBConsole"})
@@ -554,15 +728,15 @@ partial class Tests
                     navigation.TranslatePoint(new Point(),panel)==originalPosition &&
                     quit.TranslatePoint(new Point(),panel)==exitPosition &&
                     (string)navigation.Content==(string)panel.FindResource(label),
-                    "footer remains stationary "+locale+" "+label+" "+soft);
+                    "footer remains stationary "+locale+" "+label+" "+look);
             }
             // 退回简洁后也要有实际模板，避免仍可聚焦但文字或拨钮已经消失。
-            Assert(native.ActualWidth>=48 && native.ActualHeight>=28 &&
-                (native.Template.FindName("Dial",native)!=null)==soft &&
-                quick.ActualWidth>16 && quick.ActualHeight>=12 && quick.FocusVisualStyle!=null,
-                "switch and quick startup stay usable "+locale+" "+soft);
+            Assert(quick.ActualWidth>16 && quick.ActualHeight>=12 && quick.FocusVisualStyle!=null,
+                "switch and quick startup stay usable "+locale+" "+look);
         }
-        popups.Visibility=Visibility.Collapsed;
+        start.Visibility=initial;
+        popups.Visibility=link.Visibility=Visibility.Collapsed;
+        panel.UpdateLayout();
     }
 
     static void CheckHelp(Grid panel,string template)
@@ -590,14 +764,26 @@ partial class Tests
             count++;
         }
         Assert(count>=65,"500 ms localized hover and accessibility help for "+count+" controls "+locale);
-        // 2026/12/29 14:17:08  Xy9peng  两项主题使用本机语言名称、可访问提示和足够的键盘操作宽度。
+        // 2026/12/30 14:38:00  Xy9peng  三项主题使用本机语言名称、可访问提示和足够的键盘操作宽度。
         var theme=(ComboBox)panel.FindName("ThemeChoice");
-        Assert(theme.Items.Count==2 && theme.Focusable && theme.MinHeight>=28 &&
+        Assert(theme.Items.Count==3 && theme.Focusable && theme.MinHeight>=28 &&
             (string)((ComboBoxItem)theme.Items[0]).Content==Locale.Text("ThemeSimple") &&
             (string)((ComboBoxItem)theme.Items[1]).Content==Locale.Text("ThemeSoft") &&
+            (string)((ComboBoxItem)theme.Items[2]).Content==Locale.Text("Liquid") &&
             AutomationProperties.GetName(theme)==Locale.Text("PanelTheme") &&
             AutomationProperties.GetHelpText(theme)==Locale.Text("PanelThemeHint"),
-            "localized two-theme choice and help "+locale);
+            "localized three-theme choice and help "+locale);
+        var hideTray=(CheckBox)panel.FindName("HideTrayIcon");
+        var hide=(Button)panel.FindName("Hide");
+        HelpTips.TrayActions(panel,true);
+        Assert(AutomationProperties.GetName(hideTray)==Locale.Text("HideTrayIcon") && hideTray.Focusable &&
+            AutomationProperties.GetHelpText(hideTray)==Locale.Text("HiddenTrayHint") && ToolTipService.GetInitialShowDelay(hideTray)==500 &&
+            (string)hide.Content==Locale.Text("HidePanel") && AutomationProperties.GetHelpText(hide)==Locale.Text("HiddenTrayHint") &&
+            AutomationProperties.GetName((Button)panel.FindName("ClosePanel"))==Locale.Text("HidePanel"),
+            "hidden tray describes shortcut and executable recovery "+locale);
+        HelpTips.TrayActions(panel,false);
+        Assert((string)hide.Content==Locale.Text("Tray") && AutomationProperties.GetHelpText(hide)==Locale.Text("TrayHint"),
+            "visible tray restores original action "+locale);
         var iconChoice=(ComboBox)panel.FindName("SystemIcons");
         Assert(iconChoice.Items.Count==3 && AutomationProperties.GetName(iconChoice)==Locale.Text("SystemIcons") &&
             AutomationProperties.GetHelpText(iconChoice)==Locale.Text("SystemIconsHint") &&
@@ -605,6 +791,40 @@ partial class Tests
             (string)((ComboBoxItem)iconChoice.Items[1]).Content==Locale.Text("White") &&
             (string)((ComboBoxItem)iconChoice.Items[2]).Content==Locale.Text("Black"),
             "localized system icon color control "+locale);
+        foreach(string id in new[]{"InputIndicator","TrayArrow"})
+        {
+            var choice=(ComboBox)panel.FindName(id);
+            Assert(choice.Items.Count==3 && AutomationProperties.GetName(choice)==Locale.Text(id) &&
+                AutomationProperties.GetHelpText(choice)==Locale.Text(id+"Hint") && ToolTipService.GetInitialShowDelay(choice)==500 &&
+                (string)((ComboBoxItem)choice.Items[0]).Content==Locale.Text("FollowSystem") &&
+                (string)((ComboBoxItem)choice.Items[1]).Content==Locale.Text("White") &&
+                (string)((ComboBoxItem)choice.Items[2]).Content==Locale.Text("Black"),"localized independent color "+id+" "+locale);
+        }
+        // 在同一行混排长短选项，检查真实文字中线，不能仅比较下拉框宽度。
+        var colors=new[]{"TrayArrow","InputIndicator","SystemIcons","Letters"};
+        double rowY=0,width=0,previousRight=0;
+        for(int i=0;i<colors.Length;i++)
+        {
+            var box=(ComboBox)panel.FindName(colors[i]);
+            int saved=box.SelectedIndex;
+            box.SelectedIndex=i%3;
+            panel.UpdateLayout();
+            var value=(ContentPresenter)box.Template.FindName("SelectedValue",box);
+            var title=(Viewbox)((Grid)box.Parent).Children[0];
+            double center=box.ActualWidth/2;
+            var point=value.TranslatePoint(new Point(value.ActualWidth/2,value.ActualHeight/2),box);
+            double y=box.TranslatePoint(point,panel).Y;
+            double x=box.TranslatePoint(new Point(),panel).X;
+            var columns=(System.Windows.Controls.Primitives.UniformGrid)((Grid)box.Parent).Parent;
+            Assert(columns.Children[i]==box.Parent && x>=previousRight && ((TextBlock)title.Child).Text==AutomationProperties.GetName(box),
+                "foreground column order and caption "+colors[i]+" "+locale);
+            previousRight=x+box.ActualWidth;
+            if(i==0) { rowY=y; width=box.ActualWidth; }
+            Assert(Math.Abs(point.X-center)<=1 && Math.Abs(title.TranslatePoint(new Point(title.ActualWidth/2,0),box).X-center)<=1 &&
+                Math.Abs(rowY-y)<=1 && Math.Abs(width-box.ActualWidth)<=1 && value.ActualWidth>0 &&
+                value.ActualWidth<=box.ActualWidth-31,"aligned foreground value and label "+colors[i]+" "+locale);
+            box.SelectedIndex=saved;
+        }
         // 只构造菜单项并检查本地化，不显示菜单、不创建托盘图标。
         using(var menu=new System.Windows.Forms.ContextMenuStrip())
         {
@@ -623,14 +843,14 @@ partial class Tests
         }
         bool focus=true;
         var style=(Style)panel.Resources["KeyboardFocus"];
-        foreach(string name in new[]{"Navigate","Style1","Native","Letters","SystemIcons","SizeSlider","Hide","Refresh"})
+        foreach(string name in new[]{"Navigate","Style1","Native","Letters","SystemIcons","InputIndicator","TrayArrow","SizeSlider","Hide","Refresh"})
         {
             var control=(Control)panel.FindName(name);
             focus&=control.Focusable && control.FocusVisualStyle==style && control.IsTabStop;
         }
         // 2026/12/29 11:48:29  Xy9peng  非编辑控件拿到焦点时不启用输入法，真正的文本框仍能接受输入。
         bool input=true;
-        foreach(string name in new[]{"HomeScroll","ConsolePage","PanelSlider","SizeSlider","Letters","SystemIcons","Language"})
+        foreach(string name in new[]{"HomeScroll","ConsolePage","PanelSlider","SizeSlider","Letters","SystemIcons","InputIndicator","TrayArrow","Language"})
         {
             var control=(Control)panel.FindName(name);
             input&=control.Focusable && !System.Windows.Input.InputMethod.GetIsInputMethodEnabled(control);

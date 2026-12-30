@@ -1,6 +1,10 @@
+// 2026/12/30 16:20:00  Xy9peng  编辑开始按钮时保留真实面板底色并隔离上一层文字。
+// 2026/12/30 15:17:00  Xy9peng  导入记录独立于各屏草稿，切换样式后仍能按缩略图重新选择。
 // 2026/12/29 10:03:07  Xy9peng  图标和布局选择只启用草稿，明确区分当场应用与旧组件等待登录。
 // 2026/12/28 19:41:00  Xy9peng  先预览开始按钮，保存时核验当前显示器，取消不改变正在运行的外观。
 using System;
+using System.IO;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -13,9 +17,14 @@ namespace ClearBar
     internal sealed class StartEditor
     {
         readonly Grid panel,overlay,face;
+        readonly Border shellCard;
         readonly Button open,accept,browse;
         readonly CheckBox enabled,left;
-        readonly TextBlock issue;
+        readonly TextBlock issue,missing;
+        readonly UniformGrid entries;
+        readonly Action historyChanged;
+        int revision;
+        internal Task Loading {get;private set;}
         readonly RadioButton[] presets=new RadioButton[4];
         readonly Func<DisplayProfile,StartOptions,bool> save;
         readonly Func<bool?> support;
@@ -24,12 +33,16 @@ namespace ClearBar
         StartOptions icon;
         internal bool IsOpen {get{return overlay.Visibility==Visibility.Visible;}}
 
-        internal StartEditor(Grid panel,Func<DisplayProfile,StartOptions,bool> save,Func<bool?> support=null)
+        internal StartEditor(Grid panel,Func<DisplayProfile,StartOptions,bool> save,Func<bool?> support=null,Action historyChanged=null)
         {
             this.panel=panel;
             this.save=save;
             this.support=support;
+            this.historyChanged=historyChanged;
+            entries=(UniformGrid)panel.FindName("StartHistory");
+            missing=(TextBlock)panel.FindName("StartMissing");
             face=(Grid)panel.FindName("Interface");
+            shellCard=(Border)panel.FindName("ShellCard");
             overlay=(Grid)panel.FindName("StartEditor");
             open=(Button)panel.FindName("StartSettings");
             open.Visibility=NativeTransport.Included?Visibility.Visible:Visibility.Collapsed;
@@ -50,8 +63,8 @@ namespace ClearBar
             {
                 if(!accept.IsEnabled)return;
                 var next=new StartOptions(enabled.IsChecked==true,left.IsChecked==true,icon.Style,icon.FileName);
-                if(next.Requested && (icon.Style==4 && next.Preview()==null)){issue.Text=Locale.Text("FileError");return;}
-                if(target!=Engine.Editing || !save(target,next)){issue.Text=Locale.Text("Error");return;}
+                if(next.Requested && (icon.Style==4 && next.Preview()==null)){ShowIssue("FileError",true);return;}
+                if(target!=Engine.Editing || !save(target,next)){ShowIssue("Error",true);return;}
                 Close();
             };
             browse.Click+=delegate
@@ -71,11 +84,121 @@ namespace ClearBar
 
         internal void Import(string path)
         {
+            if(!IsOpen)return;
             var next=new StartOptions(true,false,4,path);
-            if(next.Preview()==null){issue.Text=Locale.Text("FileError");return;}
+            if(next.Preview()==null){ShowIssue("FileError",true);return;}
+            if(Engine.RecentMedia.RememberIcon(path))
+            {
+                if(historyChanged!=null)historyChanged();
+                missing.Visibility=Visibility.Collapsed;
+                ShowHistory();
+            }
             icon=next;
             enabled.IsChecked=true;
             Draw();
+        }
+
+        /// <summary>在开始按钮弹层内列出已导入的图标。选择只改变预览，移除只更新历史。</summary>
+        void ShowHistory()
+        {
+            int stamp=++revision;
+            var paths=Engine.RecentMedia.Icons;
+            entries.Children.Clear();
+            ((StackPanel)panel.FindName("StartLibrary")).Visibility=paths.Length==0?Visibility.Collapsed:Visibility.Visible;
+            ((ScrollViewer)panel.FindName("StartHistoryScroll")).ScrollToTop();
+            foreach(string file in paths)
+            {
+                string path=file;
+                string name=Path.GetFileName(path);
+                var row=new DockPanel{Tag=path,Margin=new Thickness(2,2,2,3),Height=43};
+                var remove=new Button{Content="×",Width=28,Height=30,Padding=new Thickness(0),FontSize=18};
+                AutomationProperties.SetName(remove,Locale.Text("ForgetMedia")+" · "+name);
+                HelpTips.Set(remove,"ForgetMedia");
+                DockPanel.SetDock(remove,Dock.Right);
+                remove.Click+=delegate
+                {
+                    if(Engine.RecentMedia.ForgetIcon(path) && historyChanged!=null)historyChanged();
+                    ShowHistory();
+                    Draw();
+                    browse.Focus();
+                };
+                row.Children.Add(remove);
+                var content=new DockPanel{Width=124};
+                content.Children.Add(new Image{Width=26,Height=26,Margin=new Thickness(0,0,7,0)});
+                content.Children.Add(new TextBlock{Text=name,FontSize=14,TextTrimming=TextTrimming.CharacterEllipsis,
+                    VerticalAlignment=VerticalAlignment.Center});
+                var select=new Button{Content=content,Padding=new Thickness(5,0,5,0)};
+                AutomationProperties.SetName(select,Locale.Text("UseMedia")+" · "+name);
+                HelpTips.Show(select,Locale.Text("UseMedia")+"\n"+path);
+                select.Click+=delegate
+                {
+                    var choice=new StartOptions(true,false,4,path);
+                    if(choice.Preview()==null)
+                    {
+                        ShowIssue("MediaUnavailable",true);
+                        ShowHistory();
+                        MarkSelection();
+                        return;
+                    }
+                    icon=choice;
+                    enabled.IsChecked=true;
+                    Draw();
+                };
+                row.Children.Add(select);
+                entries.Children.Add(row);
+            }
+            Loading=LoadHistory(paths,stamp);
+        }
+
+        /// <summary>后台逐张生成冻结缩略图，关闭或再次导入后丢弃旧批次。仅删除本地磁盘已确认丢失的路径。</summary>
+        async Task LoadHistory(string[] paths,int stamp)
+        {
+            string absent="";
+            int index=0;
+            foreach(string path in paths)
+            {
+                var state=MediaHistory.State.Unavailable;
+                var source=await Task.Run(delegate
+                {
+                    state=MediaHistory.Inspect(path,true,false,true);
+                    return state==MediaHistory.State.Ready?new StartOptions(true,false,4,path).Preview():null;
+                });
+                if(stamp!=revision)return;
+                var row=(DockPanel)entries.Children[index];
+                if(state==MediaHistory.State.Missing)
+                {
+                    if(Engine.RecentMedia.ForgetIcon(path) && historyChanged!=null)historyChanged();
+                    entries.Children.RemoveAt(index);
+                    if(entries.Children.Count==0)((StackPanel)panel.FindName("StartLibrary")).Visibility=Visibility.Collapsed;
+                    absent+=(absent.Length==0?"":" · ")+Path.GetFileName(path);
+                    missing.Text=Locale.Text("MediaRemoved")+" "+absent;
+                    missing.Visibility=Visibility.Visible;
+                    continue;
+                }
+                var select=(Button)row.Children[1];
+                ((Image)((DockPanel)select.Content).Children[0]).Source=source;
+                if(source==null)HelpTips.Show(select,Locale.Text("MediaUnavailable")+"\n"+path);
+                index++;
+            }
+        }
+
+        /// <summary>按草稿路径更新选中状态，不重新解码列表。</summary>
+        void MarkSelection()
+        {
+            foreach(DockPanel row in entries.Children)
+            {
+                bool selected=icon.Style==4 && string.Equals((string)row.Tag,icon.FileName,StringComparison.OrdinalIgnoreCase);
+                var select=(Button)row.Children[1];
+                select.SetResourceReference(Control.BackgroundProperty,selected?"PanelPrimary":"PanelControl");
+                select.SetResourceReference(Control.ForegroundProperty,selected?"PanelPrimaryText":"PanelInk");
+            }
+        }
+
+        /// <summary>仅错误或需处理的状态使用警示色，正常的关闭和预览说明跟随当前主题。</summary>
+        void ShowIssue(string key,bool warning)
+        {
+            issue.SetResourceReference(TextBlock.ForegroundProperty,warning?"PanelWarn":"PanelSubtle");
+            issue.Text=Locale.Text(key);
         }
 
         internal void Open()
@@ -104,8 +227,12 @@ namespace ClearBar
                 presets[i]=item;
                 list.Children.Add(item);
             }
+            // 玻璃主题下隐藏上一张卡片的文字，保留原有滚动位置、页眉和真实桌面背景。
+            shellCard.Visibility=Visibility.Hidden;
             face.IsEnabled=false;
             overlay.Visibility=Visibility.Visible;
+            ((ScrollViewer)panel.FindName("StartScroll")).ScrollToTop();
+            ShowHistory();
             Draw();
             enabled.Focus();
         }
@@ -113,6 +240,7 @@ namespace ClearBar
         void Draw()
         {
             for(int i=0;i<presets.Length;i++)presets[i].IsChecked=i==icon.Style;
+            MarkSelection();
             bool moved=left.IsChecked==true;
             var glyph=(Image)panel.FindName("SketchGlyph");
             glyph.Source=icon.Preview()??StartOptions.Off.Preview();
@@ -123,7 +251,7 @@ namespace ClearBar
             center.Width=moved?116:144;
             Canvas.SetLeft(center,moved?120:106);
             var label=(TextBlock)panel.FindName("StartFile");
-            label.Text=icon.Style==4?System.IO.Path.GetFileName(icon.FileName):Locale.Text("Browse")+"  ·  PNG / ICO";
+            label.Text=Locale.Text("ImportMedia")+"  ·  "+(icon.Style==4?Path.GetFileName(icon.FileName):"PNG / ICO");
             AutomationProperties.SetName(browse,Locale.Text("Browse")+" PNG / ICO");
             bool invalid=icon.Style==4 && icon.Preview()==null;
             bool unavailable=!Engine.NativePreferred || SystemParameters.HighContrast;
@@ -131,8 +259,8 @@ namespace ClearBar
             bool empty=!moved && icon.Style==0;
             // 旧的任务栏组件会一直驻留到用户下次登录。允许明确保存，不能把保存等同于已应用。
             accept.Content=Locale.Text(on && !older && !unavailable?"StartApply":"StartSave");
-            issue.Text=Locale.Text(!on?"StartPreview":invalid?"FileError":unavailable?"StartFallback":
-                empty?"StartChoose":older?"StartLegacy":"StartApplyHint");
+            ShowIssue(!on?"StartPreview":invalid?"FileError":unavailable?"StartFallback":
+                empty?"StartChoose":older?"StartLegacy":"StartApplyHint",on && (invalid || unavailable || empty || older));
             accept.IsEnabled=!on || (!invalid && !unavailable && !empty);
             accept.Opacity=accept.IsEnabled?1:.52;
         }
@@ -140,10 +268,15 @@ namespace ClearBar
         internal void Close()
         {
             if(!IsOpen)return;
+            revision++;
+            entries.Children.Clear();
+            missing.Text="";
+            missing.Visibility=Visibility.Collapsed;
             overlay.Visibility=Visibility.Collapsed;
             ((UniformGrid)panel.FindName("StartPresets")).Children.Clear();
             ((Image)panel.FindName("SketchGlyph")).Source=null;
             ((TextBlock)panel.FindName("StartFile")).Text="";
+            shellCard.Visibility=Visibility.Visible;
             face.IsEnabled=true;
             target=null;
             icon=null;

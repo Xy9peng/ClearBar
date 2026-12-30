@@ -1,3 +1,4 @@
+// 2026/12/30 16:07:00  Xy9peng  切屏时同步回填输入指示器和托盘箭头的独立颜色。
 // 2026/12/29 16:10:09  Xy9peng  选择屏幕时同时读回系统图标颜色，不回写其它屏幕。
 // 2026/12/28 15:06:28  Xy9peng  按当前桌面源数量收起分屏入口，保留已断开屏幕的独立设置。
 // 2026/12/28 13:50:42  Xy9peng  用实际桌面位置呈现可展开的图形选屏，切换配置按方向平移。
@@ -302,6 +303,8 @@ namespace ClearBar
                 ((ComboBox)panel.FindName("SplitBase")).SelectedIndex=Engine.Editing.SplitIndex;
                 ((ComboBox)panel.FindName("Letters")).SelectedIndex=Engine.LetterMode;
                 ((ComboBox)panel.FindName("SystemIcons")).SelectedIndex=Engine.IconMode;
+                ((ComboBox)panel.FindName("InputIndicator")).SelectedIndex=Engine.Editing.InputMode;
+                ((ComboBox)panel.FindName("TrayArrow")).SelectedIndex=Engine.Editing.ArrowMode;
                 ((CheckBox)panel.FindName("Untinted")).IsChecked=Engine.AutoAcrylic;
                 windowSettings.SelectMode(normalStyle);
                 Highlight();

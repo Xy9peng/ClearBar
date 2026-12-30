@@ -43,7 +43,7 @@ namespace ClearBar
             return new StartOptions(fields[2]=="1",fields[3]=="1",style,fields[5]);
         }
 
-        static bool Supported(string path)
+        internal static bool Supported(string path)
         {
             return path!=null && path.Length>4 &&
                 (path.EndsWith(".png",StringComparison.OrdinalIgnoreCase) || path.EndsWith(".ico",StringComparison.OrdinalIgnoreCase)) &&
