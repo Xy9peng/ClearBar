@@ -35,7 +35,7 @@ static void holdBrush(clearbar::anim::Storyboard const& group,clearbar::Border c
 }
 // 两个独立的测试弹窗与任务栏共用消息循环，分别核对背景、图标与失联还原。
 struct TestPopup {
-    HWND window{},previous{},legacy{},heldLegacy{},previousGlass{},archivedGlass{},earlyDocked{},dockedGlass{},parkedGlass{},delayedGlass{},steppedGlass{},visibleOnly{},firstShared{},fullBlur{},fullMenu{};
+    HWND window{},previous{},legacy{},heldLegacy{},previousGlass{},archivedGlass{},earlyDocked{},dockedGlass{},parkedGlass{},delayedGlass{},steppedGlass{},visibleOnly{},firstShared{},fullBlur{},fullMenu{},polledMenu{},stagedMenu{};
     clearbar::Source source;
     clearbar::Border border,icon;
     clearbar::media::SolidColorBrush original{clearbar::Color{255,11,23,48}};
@@ -109,6 +109,14 @@ struct TestPopup {
         winrt::check_bool(RegisterClassW(&cls) || GetLastError()==ERROR_CLASS_ALREADY_EXISTS);
         fullMenu=CreateWindowExW(0,cls.lpszClassName,title,0,0,0,0,0,HWND_MESSAGE,nullptr,cls.hInstance,nullptr);
         winrt::check_bool(fullMenu!=nullptr);
+        cls.lpszClassName=L"ClearBar.Flyout.v16";
+        winrt::check_bool(RegisterClassW(&cls) || GetLastError()==ERROR_CLASS_ALREADY_EXISTS);
+        polledMenu=CreateWindowExW(0,cls.lpszClassName,title,0,0,0,0,0,HWND_MESSAGE,nullptr,cls.hInstance,nullptr);
+        winrt::check_bool(polledMenu!=nullptr);
+        cls.lpszClassName=L"ClearBar.Flyout.v17";
+        winrt::check_bool(RegisterClassW(&cls) || GetLastError()==ERROR_CLASS_ALREADY_EXISTS);
+        stagedMenu=CreateWindowExW(0,cls.lpszClassName,title,0,0,0,0,0,HWND_MESSAGE,nullptr,cls.hInstance,nullptr);
+        winrt::check_bool(stagedMenu!=nullptr);
         HWND bridge{};
         auto native=source.as<IDesktopWindowXamlSourceNative>();
         winrt::check_hresult(native->AttachToWindow(window));
@@ -146,7 +154,7 @@ struct TestPopup {
             plate.ActualHeight()==border.ActualHeight() &&
             xaml::Hosting::ElementCompositionPreview::GetElementChildVisual(plate).try_as<comp::ContainerVisual>();
     }
-    ~TestPopup(){if(state)state.Stop();source.Close();DestroyWindow(fullMenu);DestroyWindow(fullBlur);DestroyWindow(firstShared);DestroyWindow(visibleOnly);DestroyWindow(steppedGlass);DestroyWindow(delayedGlass);DestroyWindow(parkedGlass);DestroyWindow(dockedGlass);DestroyWindow(earlyDocked);DestroyWindow(archivedGlass);DestroyWindow(previousGlass);DestroyWindow(heldLegacy);DestroyWindow(legacy);DestroyWindow(previous);DestroyWindow(window);}
+    ~TestPopup(){if(state)state.Stop();source.Close();DestroyWindow(stagedMenu);DestroyWindow(polledMenu);DestroyWindow(fullMenu);DestroyWindow(fullBlur);DestroyWindow(firstShared);DestroyWindow(visibleOnly);DestroyWindow(steppedGlass);DestroyWindow(delayedGlass);DestroyWindow(parkedGlass);DestroyWindow(dockedGlass);DestroyWindow(earlyDocked);DestroyWindow(archivedGlass);DestroyWindow(previousGlass);DestroyWindow(heldLegacy);DestroyWindow(legacy);DestroyWindow(previous);DestroyWindow(window);}
 };
 // A second process with a hidden island, used only by the opt-in diagnostics test.
 static int serveFixture() {
@@ -782,7 +790,7 @@ static void checkFlyouts() {
         verify(strips==12,"only two strips per side and four corner patches are needed at first display");
         using Preview=xaml::Hosting::ElementCompositionPreview;
         auto surface=[&]() { return root.Children().GetAt(0).as<Border>(); };
-        auto settle=[&](UINT_PTR value) {
+        auto settle=[&](UINT_PTR value,bool shellOverlay=false) {
             auto start=GetTickCount64();
             for(;;) {
                 if(!brush.apply(host,kind,value)) {
@@ -794,13 +802,51 @@ static void checkFlyouts() {
                 }
                 if(!brush.pending())return true;
                 if (border.Background()!=original || border.BorderBrush()!=original ||
-                    overlay.Background()!=original || overlay.BorderBrush()!=original)
+                    overlay.Background()!=(shellOverlay?updated:original) || overlay.BorderBrush()!=original)
                     throw std::runtime_error("The old brushes disappeared during compilation");
                 popup_test::pump(start);
             }
         };
         verify(brush.apply(host,kind,4) && brush.restore() && border.Background()==original &&
             border.BorderBrush()==original && !brush.pending(),"popup releases canceled glass during preparation");
+        if (menu) {
+            verify(brush.apply(host,kind,4,nullptr,true),"hidden Start can prepare its glass independently");
+            auto plate=surface();
+            if (brush.pending()) {
+                verify(brush.waitingForStart(host) && plate!=border && !plate.IsHitTestVisible() && plate.Opacity()==0 &&
+                    border.Opacity()==1 && border.Background()==original && overlay.Background()==original &&
+                    Preview::GetElementChildVisual(plate).try_as<comp::ContainerVisual>(),
+                    "pending Start prelinks its invisible lens and keeps the original background and inputs");
+                auto radius=border.CornerRadius();
+                border.CornerRadius({1,2,3,4});
+                verify(!brush.waitingForStart(host),"a changed template cannot consume the prior Start completion");
+                border.CornerRadius(radius);
+            }
+            verify(brush.restore() && surface()==border && border.Opacity()==1 && border.Background()==original &&
+                !Preview::GetElementChildVisual(plate) && !brush.waitingForStart(host),
+                "canceling a hidden Start request detaches its lens and plate");
+            // 在画刷编译期间模拟系统接管和释放遮罩，折射树应保持原对象。
+            for (bool held:{false,true}) {
+                anim::Storyboard system;
+                holdBrush(system,overlay,L"Background",updated);
+                if (held) { system.Begin(); system.SkipToFill(); }
+                verify(brush.apply(host,kind,4,nullptr,true),"Start stages before the shell changes the overlay");
+                auto staged=surface();
+                auto lens=Preview::GetElementChildVisual(staged);
+                if (brush.pending()) {
+                    if (held)system.Stop();
+                    else { system.Begin(); system.SkipToFill(); }
+                    verify(settle(4,!held) && staged==surface() && lens && Preview::GetElementChildVisual(staged)==lens &&
+                        staged.Opacity()==1 && border.Opacity()==0 && icon.Background()==original &&
+                        (held ? overlay.Opacity()==1 && overlay.Background()!=original :
+                                overlay.Opacity()==0 && overlay.Background()==updated),
+                        "Start reuses its prelinked lens and respects the latest shell overlay state");
+                }
+                verify(brush.restore() && !Preview::GetElementChildVisual(staged) && overlay.Opacity()==1 &&
+                    border.Opacity()==1 && surface()==border,"Start restores both decorations after a staged reveal");
+                system.Stop();
+            }
+        }
         verify(settle(4) && surface()!=border && !surface().IsHitTestVisible() &&
             surface().BorderBrush().try_as<media::LinearGradientBrush>() &&
             Preview::GetElementChildVisual(surface()).try_as<comp::ContainerVisual>() &&

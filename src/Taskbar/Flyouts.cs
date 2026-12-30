@@ -43,7 +43,7 @@ namespace ClearBar
     internal sealed class FlyoutService : IDisposable
     {
         const string Overflow="TopLevelWindowForOverflowXamlIsland",Menu="Windows.UI.Core.CoreWindow";
-        const string Channel="ClearBar.Flyout.v16";
+        const string Channel="ClearBar.Flyout.v18";
         const uint Request=0x8380,Readiness=0x8381,Park=0x8382,Shared=0x8383,Stage=0x8384;
         readonly NativeTransport transport=new NativeTransport();
         static readonly Probe windows=new Probe();

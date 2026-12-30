@@ -22,12 +22,13 @@ inline bool localStartHost() noexcept {
 // 应用关闭、失联、目标消失或控制器切换时停止动画，系统继续接管绑定与主题。
 class FlyoutHost {
     // 旧组件仍可驻留到注销，材质实现改变时隔离接收端，避免仍调用旧的背景画刷。
-    static constexpr wchar_t channel[]=L"ClearBar.Flyout.v16";
+    static constexpr wchar_t channel[]=L"ClearBar.Flyout.v18";
     static constexpr UINT request=WM_APP+0x380;
     static constexpr UINT readiness=WM_APP+0x381;
     static constexpr UINT park=WM_APP+0x382;
     // 仅在所有屏幕都跟随同一材质时允许收起后继续挂载，普通请求仍限可见窗口。
     static constexpr UINT shared=WM_APP+0x383,stage=WM_APP+0x384;
+    static constexpr UINT committed=WM_APP+0x385;
     static constexpr LRESULT accepted=0x4346;
     static constexpr LRESULT preparing=0x4347;
     static constexpr UINT_PTR watchdog=0x4346;
@@ -39,6 +40,8 @@ class FlyoutHost {
     FlyoutBrush effect;
     FlyoutCache cache;
     ULONGLONG refreshed{};
+    comp::CompositionCommitBatch submission{nullptr};
+    winrt::event_token completed{};
     bool updating{},keepHidden{};
 
     static bool local(HWND window,FlyoutKind which) noexcept {
@@ -60,7 +63,14 @@ class FlyoutHost {
         return controller && GetWindowThreadProcessId(controller,&pid) && pid==owner &&
             GetTickCount64()-refreshed<5000;
     }
+    void unwatch() noexcept {
+        if (submission) {
+            submission.Completed(completed);
+            submission=nullptr;
+        }
+    }
     bool release(HWND receiver,bool reuse=false) noexcept {
+        unwatch();
         if (!effect.restore(reuse?&cache:nullptr))return false;
         KillTimer(receiver,watchdog);
         // 收起时撤销全部外观，短时间复用离屏图层。到期、失联和主动停用均清空。
@@ -94,6 +104,25 @@ class FlyoutHost {
             return match.inspect(rootElement(),kind);
         } catch (...) { return FlyoutReadiness::Error; }
     }
+    // 监听本次效果批次，避免把提交完成误当成画刷就绪；只唤醒接收窗口。
+    void watch(HWND receiver,comp::CompositionCommitBatch const& batch) noexcept {
+        unwatch();
+        try {
+            completed=batch.Completed([receiver](auto const&,auto const&) noexcept {
+                if (owns(receiver))PostMessageW(receiver,committed,0,0);
+            });
+            submission=batch;
+        } catch (...) { /* 保留控制端重试。 */ }
+    }
+    void finish(HWND receiver) {
+        if (!submission || !keepHidden || kind!=FlyoutKind::Start || !effect.pending())return;
+        if (!valid() || !alive() || !contrastAllowed()) { release(receiver); return; }
+        // 已排队的旧消息不代表当前批次完成。核实每个画刷，不延长失联保护。
+        if (!effect.startReady())return;
+        unwatch();
+        const auto root=rootElement();
+        if (!effect.waitingForStart(root) || !effect.apply(root,kind,4,nullptr,true))release(receiver);
+    }
     LRESULT apply(HWND receiver,HWND sender,UINT_PTR value,UINT message) {
         if (controller && controller!=sender && alive())return 0;
         if (!value)return release(receiver,message==park && controller==sender && alive())?accepted:0;
@@ -111,7 +140,12 @@ class FlyoutHost {
         keepHidden=message==shared || message==stage;
         refreshed=GetTickCount64();
         auto saved=std::move(cache);
-        if (effect.apply(root,kind,value,&saved,message==stage))return effect.pending()?preparing:accepted;
+        comp::CompositionCommitBatch batch{nullptr};
+        if (effect.apply(root,kind,value,&saved,message==stage,&batch)) {
+            if (batch)watch(receiver,batch);
+            else if (!keepHidden || value!=4 || !effect.pending())unwatch();
+            return effect.pending()?preparing:accepted;
+        }
         auto reason=effect.reason();
         release(receiver);
         return static_cast<LRESULT>(reason);
@@ -120,14 +154,23 @@ class FlyoutHost {
         auto self=reinterpret_cast<FlyoutHost*>(GetWindowLongPtrW(receiver,GWLP_USERDATA));
         if (self && msg==WM_NCDESTROY) {
             SetWindowLongPtrW(receiver,GWLP_USERDATA,0);
+            self->unwatch();
             delete self;
             --winrt::get_module_lock();
-        } else if (self && (msg==request || msg==park || msg==shared || msg==stage || msg==readiness || (msg==WM_TIMER && wp==watchdog) || msg==WM_CLOSE)) {
+        } else if (self && (msg==request || msg==park || msg==shared || msg==stage || msg==committed ||
+                            msg==readiness || (msg==WM_TIMER && wp==watchdog) || msg==WM_CLOSE)) {
             if (self->updating)return 0;
             if (msg==WM_CLOSE)return DefWindowProcW(receiver,msg,wp,lp);
             struct Scope {bool& flag; ~Scope(){flag=false;}} scope{self->updating};
             self->updating=true;
             if (msg==readiness)return (wp || lp)?0:static_cast<LRESULT>(self->inspect());
+            if (msg==committed) {
+                if (!wp && !lp) {
+                    try { self->finish(receiver); }
+                    catch (...) { self->release(receiver); }
+                }
+                return 0;
+            }
             if (msg==WM_TIMER) {
                 if (!self->valid() || !self->alive() || (!self->keepHidden && !IsWindowVisible(self->host)))
                     self->release(receiver);

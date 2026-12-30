@@ -401,7 +401,7 @@ class FlyoutBrush {
     using Canvas=xaml::Controls::Canvas;
     using Preview=xaml::Hosting::ElementCompositionPreview;
     comp::ContainerVisual lens{nullptr};
-    anim::Storyboard group{nullptr};
+    anim::Storyboard group{nullptr},staged{nullptr};
     Border target{nullptr},layer{nullptr};
     Border surface{nullptr};
     bool fadedOverlay{};
@@ -423,12 +423,25 @@ class FlyoutBrush {
     }
     // 在原背景下方放置不接受输入的同格底板。原 Border 及其绑定、动画、命中区域均留在原位。
     // 不调用 ClearValue，不缓存或回写旧主题画刷。还原时只移除本次创建的对象。
-    bool place() {
+    bool place(bool staging=false) {
         if (!FlyoutTargets::decorative(target,true) || target.Visibility()!=xaml::Visibility::Visible ||
             target.Opacity()<=0 || target.ActualWidth()<=0 || target.ActualHeight()<=0)return false;
         auto grid=media::VisualTreeHelper::GetParent(target).as<Grid>();
         unsigned index{};
         if (!grid.Children().IndexOf(target,index))return false;
+        // 隐藏期间已接好透明底板和折射树。确认布局与归属后才让它显示。
+        if (surface) {
+            if (staging || !index || grid.Children().GetAt(index-1)!=surface || surface.Opacity()!=0)return false;
+            if (!aligned()) {
+                grid.UpdateLayout();
+                if (!aligned() || glass!=FlyoutGlass::measure(target,FlyoutKind::Start) ||
+                    !FlyoutTargets::decorative(target,true))return false;
+            }
+            if (Preview::GetElementChildVisual(surface)!=lens)return false;
+            surface.Opacity(target.Opacity());
+            if (!staged)hold(target,L"Opacity",winrt::box_value(0.0));
+            return true;
+        }
         surface=Border();
         surface.IsHitTestVisible(false);
         xaml::Automation::AutomationProperties::SetAccessibilityView(surface,xaml::Automation::Peers::AccessibilityView::Raw);
@@ -449,11 +462,16 @@ class FlyoutBrush {
         surface.CornerRadius(target.CornerRadius());
         surface.BorderThickness(target.BorderThickness());
         surface.BackgroundSizing(target.BackgroundSizing());
-        surface.Opacity(target.Opacity());
+        surface.Opacity(staging?0:target.Opacity());
         surface.Background(fill);
         surface.BorderBrush(rim?rim:target.BorderBrush());
         auto width=target.ActualWidth(),height=target.ActualHeight();
         grid.Children().InsertAt(index,surface);
+        if (staging) {
+            // 预接到自己的透明底板，系统背景与遮罩仍由 Windows 控制。
+            Preview::SetElementChildVisual(surface,lens);
+            return true;
+        }
         grid.UpdateLayout();
         if (target.ActualWidth()!=width || target.ActualHeight()!=height || !aligned() ||
             !FlyoutTargets::decorative(target,true))return false;
@@ -552,6 +570,13 @@ class FlyoutBrush {
     }
 public:
     bool pending() const { return command && !group; }
+    // 画刷未就绪时无需重新遍历菜单模板。
+    bool startReady() { return pending() && surface && lens && glass.menu && graph.ready(true); }
+    // 完成通知只可接续仍属于原模板、尺寸与主题不变的预置请求。
+    bool waitingForStart(xaml::UIElement const& root) const {
+        return pending() && surface && lens && glass.menu && target && root && root.XamlRoot() &&
+            root.XamlRoot()==target.XamlRoot() && glass==FlyoutGlass::measure(target,FlyoutKind::Start);
+    }
     FlyoutReadiness reason() const { return failure; }
     bool restore(FlyoutCache* cache=nullptr) noexcept {
         try {
@@ -577,6 +602,7 @@ public:
             if (cache && group && command && lens) *cache={std::move(lens),glass};
             lens=nullptr;
             fadedOverlay=false;
+            staged=nullptr;
             group=nullptr;
             target=layer=nullptr;
             clear=fill=rim=nullptr;
@@ -586,7 +612,8 @@ public:
             return true;
         } catch (...) { return false; }
     }
-    bool apply(xaml::UIElement const& root,FlyoutKind kind,UINT_PTR value,FlyoutCache* cache=nullptr,bool hidden=false) noexcept {
+    bool apply(xaml::UIElement const& root,FlyoutKind kind,UINT_PTR value,FlyoutCache* cache=nullptr,bool hidden=false,
+               comp::CompositionCommitBatch* submission=nullptr) noexcept {
         failure=FlyoutReadiness::Error;
         try {
             FlyoutStyle style(value);
@@ -595,6 +622,12 @@ public:
                 (style.kind!=4 || glass==FlyoutGlass::measure(target,kind));
             if (same && current())return true;
             bool resume=same && pending();
+            // 隐藏期间或刚唤醒时，尚在编译的同一棵树无需反复扫描系统模板。
+            // 就绪后仍按下方流程核对控件身份与系统动画，再启动预置的动画。
+            if (resume && staged) {
+                failure=FlyoutReadiness::Graph;
+                if (!graph.ready(hidden))return true;
+            }
             if (!resume && !restore())return false;
             // 编译期间可能关闭、换主题或换模板。再次确认归属后才替换背景。
             FlyoutTargets match;
@@ -615,20 +648,50 @@ public:
                 // 首次预置只请求一次异步提交，不阻塞 XAML 线程。系统可延后处理，
                 // 挂载前仍逐项核对工厂状态，绝不以提交请求本身作为成功回执。
                 if (hidden && !resume) {
-                    try { (void)graph.factories.front().Compositor().RequestCommitAsync(); }
+                    // 仅对允许提前准备的开始菜单插入不可见、不可命中的底板。
+                    // 未就绪前不接管系统画刷或遮罩，也不强制隐藏窗口立即执行布局。
+                    if (kind==FlyoutKind::Start && lens) {
+                        if (!place(true)) {
+                            failure=FlyoutReadiness::Animated;
+                            restore();
+                            return false;
+                        }
+                        // 只构造零时长动画，不启动。首次展开前复核遮罩的系统动画状态。
+                        group=anim::Storyboard();
+                        hold(target,L"Opacity",winrt::box_value(0.0));
+                        if (layer && !attach(layer,true)) { restore(); return false; }
+                        staged=std::move(group);
+                    }
+                    try {
+                        auto c=graph.factories.front().Compositor();
+                        if (submission && staged) {
+                            try { *submission=c.GetCommitBatch(comp::CompositionBatchTypes::Effect); }
+                            catch (winrt::hresult_error const&) { /* 仍请求提交，由控制端复核。 */ }
+                        }
+                        (void)c.RequestCommitAsync();
+                    }
                     catch (winrt::hresult_error const&) { /* 等宿主下一次自然提交。 */ }
                 }
                 return true;
             }
             failure=FlyoutReadiness::Error;
             command=0;
-            group=anim::Storyboard();
-            if (attach(target,false) && (!layer || attach(layer,true))) {
-                command=value;
-                group.Begin();
-                group.SkipToFill();
-                if (current())return true;
+            // 遮罩可能刚由系统接管或释放，此时按最新状态重新选择隐藏方式。
+            if (staged && layer && fadedOverlay!=FlyoutTargets::held(layer,true)) {
+                staged=nullptr;
+                fadedOverlay=false;
             }
+            if (staged) {
+                if (!place()) { failure=FlyoutReadiness::Animated; restore(); return false; }
+                group=std::move(staged);
+            } else {
+                group=anim::Storyboard();
+                if (!attach(target,false) || (layer && !attach(layer,true))) { restore(); return false; }
+            }
+            command=value;
+            group.Begin();
+            group.SkipToFill();
+            if (current())return true;
         } catch (...) {}
         restore();
         return false;

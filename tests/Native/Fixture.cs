@@ -99,7 +99,9 @@ static class Fixture
                             IntPtr firstShared=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v13",title);
                             IntPtr fullBlur=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v14",title);
                             IntPtr fullMenu=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v15",title);
-                            IntPtr current=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v16",title);
+                            IntPtr polledMenu=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v16",title);
+                            IntPtr stagedMenu=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v17",title);
+                            IntPtr current=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v18",title);
                             if(previous==IntPtr.Zero || probe.Owner(previous)!=child.Id || previous==current ||
                                 legacy==IntPtr.Zero || probe.Owner(legacy)!=child.Id || legacy==current ||
                                 held==IntPtr.Zero || probe.Owner(held)!=child.Id || held==current ||
@@ -113,10 +115,12 @@ static class Fixture
                                 visibleOnly==IntPtr.Zero || probe.Owner(visibleOnly)!=child.Id || visibleOnly==current ||
                                 firstShared==IntPtr.Zero || probe.Owner(firstShared)!=child.Id || firstShared==current ||
                                 fullBlur==IntPtr.Zero || probe.Owner(fullBlur)!=child.Id || fullBlur==current ||
-                                fullMenu==IntPtr.Zero || probe.Owner(fullMenu)!=child.Id || fullMenu==current || current==IntPtr.Zero ||
+                                fullMenu==IntPtr.Zero || probe.Owner(fullMenu)!=child.Id || fullMenu==current ||
+                                polledMenu==IntPtr.Zero || probe.Owner(polledMenu)!=child.Id || polledMenu==current ||
+                                stagedMenu==IntPtr.Zero || probe.Owner(stagedMenu)!=child.Id || stagedMenu==current || current==IntPtr.Zero ||
                                 current!=FlyoutService.Endpoint(popup,(uint)child.Id))return 46;
                         }
-                        Console.WriteLine("OK flyout v16 ignores v2 through v15 receivers still present");
+                        Console.WriteLine("OK flyout v18 ignores v2 through v17 receivers still present");
                         if(NativeTransport.IsStartWindowOwner(0) || NativeTransport.IsStartWindowOwner((uint)child.Id))return 59;
                         Console.WriteLine("OK popup discovery rejects a non-system Start owner");
                         if(!FlyoutService.KeepAttached(0,1600,false) || !FlyoutService.KeepAttached(449,2999,true) ||
@@ -179,9 +183,19 @@ static class Fixture
                         Console.WriteLine("OK both popups release on hide and reopen in one request");
                         if(!SetPopups(child,bar,false,"system") || IsWindowVisible(overflow) || IsWindowVisible(menu) ||
                             FlyoutService.Send(trayTarget,client.Handle,4) || FlyoutService.Send(menuTarget,client.Handle,4))return 55;
-                        if(!Glass(trayTarget,client.Handle,true) || !Glass(menuTarget,client.Handle,true))return 56;
-                        // 超过一次看门狗检查后，在控制端重新提交前就应看见原有图层。
+                        // 单次预置后立即撤销。迟到的合成回调不能让已关闭的样式重新挂上。
+                        FlyoutReadiness pendingReason;
+                        if(FlyoutService.Submit(menuTarget,client.Handle,4,true,true,out pendingReason)==FlyoutReply.Failed ||
+                            !FlyoutService.Send(menuTarget,client.Handle,0))return 62;
+                        Thread.Sleep(100);
+                        if(!SetPopups(child,bar,false,"system"))return 63;
+                        Console.WriteLine("OK canceled Start preparation cannot reattach after its commit");
+                        // 只发一次开始菜单预置请求，之后只检查测试窗口，不再用控制端驱动编译。
+                        if(!Glass(trayTarget,client.Handle,true) ||
+                            FlyoutService.Submit(menuTarget,client.Handle,4,true,true,out pendingReason)==FlyoutReply.Failed)return 56;
                         Thread.Sleep(650);
+                        if(!SetPopups(child,bar,false,"glass"))return 64;
+                        Console.WriteLine("OK a single hidden Start request finishes without controller retries");
                         for(int n=0;n<3;n++)
                         {
                             if(!SetPopups(child,bar,true,"glass") || !SetPopups(child,bar,false,"glass"))return 57;
