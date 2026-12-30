@@ -114,6 +114,18 @@
 
 ![任务栏实录 · 图片](docs/media/picture.png)
 
+## 💬 澄栏 QQ 交流群
+
+<div align="center">
+
+用手机 QQ 扫描下方二维码，或搜索群号 `139354205` 加入交流群。
+
+<a href="docs/media/clearbar-qq-group.jpg"><img src="docs/media/clearbar-qq-group.jpg" width="288" alt="澄栏 ClearBar QQ 交流群二维码，群号 139354205"></a>
+
+</div>
+
+---
+
 <div align="center">
 
 [更新与公告](docs/RELEASING.md)　·　[更新记录](https://github.com/Xy9peng/ClearBar/releases)　·　[安全策略](SECURITY.md)　·　[联系维护者](https://github.com/Xy9peng)
