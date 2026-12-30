@@ -54,7 +54,7 @@ static class LiveGlass
         v.Size=new Vector2(w,h);v.Offset=new Vector3(x,y,0);v.Brush=brush;
         parent.Children.InsertAtTop(v);return v;
     }
-    static byte[] Read(Direct3D11CaptureFramePool pool,int timeout)
+    static byte[] Read(Direct3D11CaptureFramePool pool,int timeout,int width=W,int height=H)
     {
         var timer=Stopwatch.StartNew();
         while(timer.ElapsedMilliseconds<timeout)
@@ -65,8 +65,8 @@ static class LiveGlass
                 Wait(op);
                 using(var b=op.GetResults())
                 {
-                    if(b.PixelWidth!=W || b.PixelHeight!=H)throw new Exception("dimensions");
-                    byte[] m=new byte[W*H*4];
+                    if(b.PixelWidth!=width || b.PixelHeight!=height)throw new Exception("dimensions");
+                    byte[] m=new byte[width*height*4];
                     var buf=new Windows.Storage.Streams.Buffer((uint)m.Length);
                     b.CopyToBuffer(buf);
                     using(var reader=DataReader.FromBuffer(buf))reader.ReadBytes(m);
@@ -124,13 +124,9 @@ static class LiveGlass
         return weighted/(double)total;
     }
 
-    // 玻璃外留出原色条作同帧参照。先把折射后的重心还原到背景坐标，
-    // 再检查整条曲线的时序，避免把设计中的弧度误报成一帧的拖尾。
+    // 移动竖线穿过任务栏时，原来的曲面只改变纵坐标。任何横向错位都属于时序误差。
     static void Motion(Compositor c,Direct3D11CaptureFramePool pool,SpriteVisual stripe)
     {
-        var bands=new ClearBar.Refraction.Band[Bottom-Top+1];
-        foreach(var band in ClearBar.Refraction.Bands(W,bands.Length))
-            for(int i=band.First;i<band.End;i++)bands[i]=band;
         using(var move=c.CreateScalarKeyFrameAnimation())
         using(var linear=c.CreateLinearEasingFunction())
         {
@@ -149,13 +145,13 @@ static class LiveGlass
                 byte[] p=Read(pool,2000);
                 double x=Position(p,3);
                 double center=Position(p,Center);
-                for(int i=0;i<bands.Length;i++)
+                for(int i=0;i<48;i++)
                 {
                     double at=Position(p,Top+i);
-                    double diff=Math.Abs((at+.5)*bands[i].Scale+bands[i].Offset-.5-x);
+                    double diff=Math.Abs(at-x);
                     worst=Math.Max(diff,worst);
                     arc=Math.Max(arc,Math.Abs(at-center));
-                    Require(diff<=1.05,"Position error "+diff+" px at "+i+" input "+x+" actual "+at);
+                    Require(diff<.5,"Position error "+diff+" px at "+i+" input "+x+" actual "+at);
                 }
                 if(n!=0 && x<previous-2)left++;
                 if(n!=0 && x>previous+2)right++;
@@ -166,8 +162,8 @@ static class LiveGlass
             }while(timer.ElapsedMilliseconds<3500 && (n<32 || left<5 || right<5 || hi-lo<480));
             stripe.StopAnimation("Offset.X");
             Require(n>=24 && left>=5 && right>=5 && hi-lo>=480,"Insufficient horizontal animation sample");
-            Require(arc>8 && arc<14,"Motion did not pass through a curved lens");
-            Console.WriteLine("OK live glass both directions, {0} frames, {1:F1}px travel, {2:F2}px bend, max timing error {3:F3}px",n,hi-lo,arc,worst);
+            Require(arc<.5,"Rows moved out of sync");
+            Console.WriteLine("OK live glass both directions, {0} frames, {1:F1}px travel, max timing error {2:F3}px",n,hi-lo,worst);
         }
     }
 
@@ -199,14 +195,13 @@ static class LiveGlass
                         Require(p[px+3]==color.A,"Wrong opacity at "+y+" expected "+color.A+" found "+p[px+3]);
                         if(y>Top)step=Math.Max(step,Difference(p,px,px-4*W));
                         if(color.A==0)continue;
-                        int rgb=color.R<<16|color.G<<8|color.B;
-                        int expected=ClearBar.GlassPreview.Glaze(rgb,ClearBar.Refraction.Sheen,(y-Top+.5)/48);
+                        int expected=color.R<<16|color.G<<8|color.B;
                         for(int k=0;k<3;k++)worst=Math.Max(worst,Math.Abs(p[px+k]-((expected>>(k*8))&255)));
                     }
                 break;
             }
         }
-        Require(worst<=5 && step<=7,"Stale colors or seams after a cut");
+        Require(worst<=1 && step<=1,"Stale colors or seams after a cut");
         Console.WriteLine("OK live glass survives scene cuts and an empty frame, max color error {0}/255, row step {1}/255",worst,step);
     }
 
@@ -214,7 +209,7 @@ static class LiveGlass
         SpriteVisual stripe,CompositionColorBrush background)
     {
         var layout=new ClearBar.Segments.Layout{Width=W,Height=48,Start=130,End=265,SecondStart=590,SecondEnd=738};
-        using(var pieces=new ClearBar.EdgeProjection(c,glass,W,48,layout))
+        using(var pieces=new ClearBar.LiveEdges(c,glass,W,48,layout))
         {
             background.Color=Rgb(15,11,81);
             stripe.Size=new Vector2(W,38);
@@ -234,8 +229,7 @@ static class LiveGlass
         }
     }
 
-    // 测量 48 像素栏的等效取色位移。两个相反方向的灰阶抵消底色，
-    // 另外使用中央的一像素竖线，防止只有两条边带在绘制。
+    // 用正反两条灰阶检查每行取色，中央的一像素竖线应保留原对比度。
     static void Profile(Compositor c,Direct3D11CaptureFramePool pool,SpriteVisual field,SpriteVisual stripe)
     {
         var saved=field.Brush;
@@ -275,29 +269,69 @@ static class LiveGlass
         var image=Read(pool,2000);
         int core=image[Pixel(x,Center)+2]-image[Pixel(x+16,Center)+2];
         double response=0,mirror=0;
-        // 正反灰阶消去反光的加色分量，再补偿光泽渐变造成的少量对比度变化。
+        var offsets=ClearBar.Refraction.RowOffsets(48);
         for(int i=0;i<48;i++)
         {
-            double v=(i+.5)/48;
-            double span=(ClearBar.GlassPreview.Glaze(0xffffff,ClearBar.Refraction.Sheen,v)&255)-
-                (ClearBar.GlassPreview.Glaze(0,ClearBar.Refraction.Sheen,v)&255);
-            values[i]*=255/span;
+            response=Math.Max(response,Math.Abs(values[i]-(i+.5+offsets[i]-24)));
+            mirror=Math.Max(mirror,Math.Abs(values[i]+values[47-i]));
         }
-        foreach(var band in ClearBar.Refraction.Bands(W,48))
-            for(int i=band.First;i<band.End;i++)
-            {
-                response=Math.Max(response,Math.Abs(values[i]-(i+.5+band.Delta-24)));
-                mirror=Math.Max(mirror,Math.Abs(values[i]+values[47-i]));
-                if(i>0)Require(values[i]>=values[i-1]-.32 && values[i]-values[i-1]<1.5,
-                    "Reversed or discontinuous lens profile at row "+i);
-            }
         double bend=(47+values[0]-values[47])*.5;
         double inner=(23+values[12]-values[35])*.5;
         Console.WriteLine("Lens response {0:F2}px edge, {1:F2}px at quarter, central line {2}/219, error {3:F2}px, symmetry {4:F2}px",
             bend,inner,core,response,mirror);
-        Require(bend>9 && bend<11 && inner>2 && inner<4 && core>110 && core<170 && response<.85 && mirror<.6,
+        Require(Math.Abs(bend-26)<.4 && Math.Abs(inner-3)<.4 && core>=218 && response<.35 && mirror<.4,
             "Check edge displacement, symmetry and one-pixel detail");
         Console.WriteLine("OK full-depth refraction preserves fine detail and follows the geometric curve");
+    }
+
+    // 竖栏使用物理像素验证转置。只点亮三段中央的取样区，四边应折入同一色块。
+    static void Vertical(Compositor c,IDirect3DDevice device)
+    {
+        var layout=new ClearBar.Segments.Layout{Width=48,Height=W,Start=130,End=265,SecondStart=590,SecondEnd=738};
+        using(var root=c.CreateContainerVisual())
+        using(var glass=c.CreateContainerVisual())
+        using(var key=c.CreateColorBrush(Rgb(54,82,67)))
+        using(var dark=c.CreateColorBrush(Rgb(15,11,81)))
+        {
+            root.Size=new Vector2(H,W);
+            Create(c,root,0,0,H,W,dark);
+            foreach(var pane in ClearBar.Refraction.Panes(48,W,layout))
+                Create(c,root,Top+14,pane.Left+4,20,pane.Right-pane.Left-8,key);
+            glass.Offset=new Vector3(Top,0,0);
+            glass.Size=new Vector2(48,W);
+            root.Children.InsertAtTop(glass);
+            using(var edges=new ClearBar.LiveEdges(c,glass,48,W,layout))
+            using(var pool=Direct3D11CaptureFramePool.CreateFreeThreaded(device,
+                DirectXPixelFormat.B8G8R8A8UIntNormalized,2,new SizeInt32{Width=H,Height=W}))
+            using(var session=pool.CreateCaptureSession(GraphicsCaptureItem.CreateFromVisual(root)))
+            {
+                Publish(c);
+                while(edges.Pending && edges.Healthy){Thread.Sleep(10);Publish(c);}
+                Require(edges.Healthy && !edges.Pending,"Vertical graph failed");
+                session.StartCapture();
+                key.Color=Rgb(208,82,67);
+                Publish(c);
+                byte[] pixels;
+                var timer=Stopwatch.StartNew();
+                do
+                {
+                    pixels=Read(pool,2000,H,W);
+                    Require(timer.ElapsedMilliseconds<2000,"No vertical reference");
+                }while(pixels[(70*H+Center)*4+2]!=208);
+                Func<int,int,int> red=(x,y)=>pixels[(y*H+x)*4+2];
+                foreach(var pane in ClearBar.Refraction.Panes(48,W,layout))
+                {
+                    int middle=(pane.Left+pane.Right)/2;
+                    for(int x=Top;x<=Bottom;x++)Require(red(x,middle)==208,"Missing vertical long edge");
+                    for(int y=pane.Left;y<pane.Right;y++)Require(red(Center,y)==208,"Missing vertical end cap");
+                    Require(red(Top,pane.Left)==15 && red(Bottom,pane.Right-1)==15,"Square corner leak");
+                    Require(red(Top-1,middle)==15 && red(Bottom+1,middle)==15,"Outside vertical glass");
+                }
+                for(int y=0;y<W;y++)if(layout.ContainsGap(y))
+                    for(int x=Top;x<=Bottom;x++)Require(red(x,y)==15,"Painted a vertical gap");
+                Console.WriteLine("OK vertical live glass preserves end caps, corners and both gaps");
+            }
+        }
     }
 
     static void Verify(Compositor c)
@@ -320,7 +354,7 @@ static class LiveGlass
                     DirectXPixelFormat.B8G8R8A8UIntNormalized,2,new SizeInt32{Width=W,Height=H}))
                 using(var session=pool.CreateCaptureSession(target))
                 {
-                    using(var layer=new ClearBar.EdgeProjection(c,glass,W,48,null))
+                    using(var layer=new ClearBar.LiveEdges(c,glass,W,48,null))
                     {
                         Publish(c);
                         while(layer.Pending && layer.Healthy){Thread.Sleep(10);Publish(c);}
@@ -336,8 +370,8 @@ static class LiveGlass
             }
             Require(glass.Children.Count==0,"Leaked visual");
             // 取消后立即重建，旧图层不得迟到或继续显示。
-            using(var canceled=new ClearBar.EdgeProjection(c,glass,W,48,null)){}
-            using(var layer=new ClearBar.EdgeProjection(c,glass,W,48,null))
+            using(var canceled=new ClearBar.LiveEdges(c,glass,W,48,null)){}
+            using(var layer=new ClearBar.LiveEdges(c,glass,W,48,null))
             {
                 Publish(c);
                 while(layer.Pending && layer.Healthy){Thread.Sleep(15);Publish(c);}
@@ -345,6 +379,7 @@ static class LiveGlass
             }
             Require(glass.Children.Count==0,"Leaked rebuilt visual");
             Console.WriteLine("OK live glass cancels, reapplies and detaches");
+            Vertical(c,device);
         }
     }
 

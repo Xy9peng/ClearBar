@@ -35,7 +35,7 @@ static void holdBrush(clearbar::anim::Storyboard const& group,clearbar::Border c
 }
 // 两个独立的测试弹窗与任务栏共用消息循环，分别核对背景、图标与失联还原。
 struct TestPopup {
-    HWND window{},previous{},legacy{},heldLegacy{};
+    HWND window{},previous{},legacy{},heldLegacy{},previousGlass{};
     clearbar::Source source;
     clearbar::Border border,icon;
     clearbar::media::SolidColorBrush original{clearbar::Color{255,11,23,48}};
@@ -65,6 +65,10 @@ struct TestPopup {
         winrt::check_bool(RegisterClassW(&cls) || GetLastError()==ERROR_CLASS_ALREADY_EXISTS);
         heldLegacy=CreateWindowExW(0,cls.lpszClassName,title,0,0,0,0,0,HWND_MESSAGE,nullptr,cls.hInstance,nullptr);
         winrt::check_bool(heldLegacy!=nullptr);
+        cls.lpszClassName=L"ClearBar.Flyout.v5";
+        winrt::check_bool(RegisterClassW(&cls) || GetLastError()==ERROR_CLASS_ALREADY_EXISTS);
+        previousGlass=CreateWindowExW(0,cls.lpszClassName,title,0,0,0,0,0,HWND_MESSAGE,nullptr,cls.hInstance,nullptr);
+        winrt::check_bool(previousGlass!=nullptr);
         HWND bridge{};
         auto native=source.as<IDesktopWindowXamlSourceNative>();
         winrt::check_hresult(native->AttachToWindow(window));
@@ -93,7 +97,7 @@ struct TestPopup {
         return border.Background()==original && border.BorderBrush()==original && icon.Background()==original &&
             border.Opacity()==1 && source.Content().as<clearbar::xaml::Controls::Grid>().Children().Size()==2;
     }
-    ~TestPopup(){if(state)state.Stop();source.Close();DestroyWindow(heldLegacy);DestroyWindow(legacy);DestroyWindow(previous);DestroyWindow(window);}
+    ~TestPopup(){if(state)state.Stop();source.Close();DestroyWindow(previousGlass);DestroyWindow(heldLegacy);DestroyWindow(legacy);DestroyWindow(previous);DestroyWindow(window);}
 };
 // A second process with a hidden island, used only by the opt-in diagnostics test.
 static int serveFixture() {
@@ -591,7 +595,9 @@ static void checkFlyoutStates(clearbar::Source const& island,clearbar::FlyoutKin
     border.Margin({4,7,2,5});
     root.UpdateLayout();
     verify(test(4) && root.Children().Size()==count+1 &&
-        root.Children().GetAt(0).as<Border>().ActualWidth()==183 && !surface.Parent() &&
+        // XAML 按物理像素对齐，150% 下的 183 DIP 会排成 275 像素。底板仍须与目标等宽。
+        root.Children().GetAt(0).as<Border>().ActualWidth()==border.ActualWidth() &&
+        std::abs(border.ActualWidth()-183)*border.XamlRoot().RasterizationScale()<=.501 && !surface.Parent() &&
         !xaml::Hosting::ElementCompositionPreview::GetElementChildVisual(surface),
         "resizing the held background replaces just its own material");
     verify(test(0x21354d0003ULL) && root.Children().Size()==count+1 &&
@@ -690,7 +696,7 @@ static void checkFlyouts() {
         auto size=FlyoutGlass::measure(border,kind);
         FlyoutGraph graph;
         auto optical=graph.liquid(compositor,size);
-        verify(optical.Effect() && optical.Children().Count()==1+4*size.bend(0) &&
+        verify(optical.Effect() && optical.Children().Count()==1+4*size.level(0) &&
             optical.Children().Count()<=65 && size.tint().A>0 && size.tint().A<128,
             "popup shares the lens between four edges and keeps tint translucent");
         using Preview=xaml::Hosting::ElementCompositionPreview;

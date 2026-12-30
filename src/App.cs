@@ -1752,8 +1752,7 @@ namespace ClearBar {
         [STAThread] static void Main(string[] args)
         {
             if(args.Length>0 && args[0]=="--failure-report"){FailureReport.Run(args);return;}
-            // 旧版助手的迟到请求不能唤醒面板。液态玻璃现由每屏材质窗直接绘制。
-            if(args.Length==1 && args[0]=="--glass-edge")return;
+            if(args.Length==1 && args[0]=="--glass-edge"){EdgeWorker.Run();return;}
             // 必须先于单实例唤醒、偏好读取和任何窗口创建。未运行时退出命令不启动应用。
             if(args.Length>0 && args[0]=="--exit")
             {

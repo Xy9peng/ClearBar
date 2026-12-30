@@ -81,13 +81,15 @@ static class Fixture
                             IntPtr previous=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v2",title);
                             IntPtr legacy=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v3",title);
                             IntPtr held=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v4",title);
-                            IntPtr current=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v5",title);
+                            IntPtr glass=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v5",title);
+                            IntPtr current=Probe.FindWindowEx(new IntPtr(-3),IntPtr.Zero,"ClearBar.Flyout.v6",title);
                             if(previous==IntPtr.Zero || probe.Owner(previous)!=child.Id || previous==current ||
                                 legacy==IntPtr.Zero || probe.Owner(legacy)!=child.Id || legacy==current ||
                                 held==IntPtr.Zero || probe.Owner(held)!=child.Id || held==current ||
+                                glass==IntPtr.Zero || probe.Owner(glass)!=child.Id || glass==current || current==IntPtr.Zero ||
                                 current!=FlyoutService.Endpoint(popup,(uint)child.Id))return 46;
                         }
-                        Console.WriteLine("OK flyout v5 ignores v2, v3 and v4 receivers still present");
+                        Console.WriteLine("OK flyout v6 ignores v2, v3, v4 and v5 receivers still present");
                         if(!FlyoutService.Initializing(FlyoutReadiness.NoSize,0) ||
                             !FlyoutService.Initializing(FlyoutReadiness.Animated,959) ||
                             FlyoutService.Initializing(FlyoutReadiness.OverlayAnimated,960) ||

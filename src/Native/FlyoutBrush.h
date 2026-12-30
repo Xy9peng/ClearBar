@@ -95,16 +95,18 @@ struct FlyoutGlass {
         return scale>=.5f && scale<=8 && width>=16 && height>=16 &&
             width*scale<=16384 && height*scale<=16384;
     }
-    float band() const { return std::min(menu?30.f:22.f,.28f*std::min(width,height)); }
-    // 从外向内逐渐回到原位，斜率小于 1，跨入下一圈时不会跳过或翻转背景。
-    int bend(int row) const {
-        float span=band()*scale;
-        float p=std::max(0.f,1-(row+.5f)/span);
-        return int(std::round(std::min(16.f,.56f*span)*std::pow(p,1.46f)));
+    // 紧凑面板至少留出短边的六成给内容，防止弯折伸到图标下方。
+    float band() const { return std::min(menu?30.f:22.f,.20f*std::min(width,height)); }
+    // 位移跟随 XAML 缩放。各圈共用四边的矩阵，高 DPI 下仍至多编译 16 个变换。
+    float depth() const { return std::min(16.f,.56f*band())*scale; }
+    int level(int row) const {
+        float p=std::max(0.f,1-(row+.5f)/(band()*scale));
+        return int(std::round(std::min(16.f,depth())*std::pow(p,1.46f)));
     }
+    float bend(int row) const { return level(row)*std::max(1.f,depth()/16); }
     Color tint() const {
-        if (light)return Color{BYTE(menu?116:64),234,244,253};
-        return Color{BYTE(menu?104:54),10,24,44};
+        if (light)return Color{BYTE(menu?124:84),241,246,251};
+        return Color{BYTE(menu?114:74),16,24,35};
     }
 };
 
@@ -156,10 +158,13 @@ struct FlyoutGraph {
         part.Size(size);
         part.Effect(warp);
         float sx=1-2*inset/size.x,sy=1-2*inset/size.y;
-        float x=std::floor(left*sx+inset),y=std::floor(top*sy+inset);
+        // 插值多留一个相邻像素，输出仍按原环带裁剪。避免高缩放时采到透明边界。
+        float x=std::max(0.f,std::floor(left*sx+inset)-1);
+        float y=std::max(0.f,std::floor(top*sy+inset)-1);
         auto source=c.CreateSpriteVisual();
         source.Offset({x,y,0});
-        source.Size({std::ceil(right*sx+inset)-x,std::ceil(bottom*sy+inset)-y});
+        source.Size({std::min(size.x,std::ceil(right*sx+inset)+1)-x,
+                     std::min(size.y,std::ceil(bottom*sy+inset)+1)-y});
         source.Brush(scene);
         part.Children().InsertAtTop(source);
         cut.Children().InsertAtTop(part);
@@ -178,22 +183,22 @@ struct FlyoutGraph {
         auto put=[&](float at,Color color){stops.Append(c.CreateColorGradientStop(at,color));};
         if (focus) {
             put(0,Color{});
-            put(.25f*band,Color{40,255,255,255});
-            put(.88f*band,Color{255,255,255,255});
-            put(1-.88f*band,Color{255,255,255,255});
-            put(1-.25f*band,Color{40,255,255,255});
+            put(.18f*band,Color{32,255,255,255});
+            put(.76f*band,Color{255,255,255,255});
+            put(1-.76f*band,Color{255,255,255,255});
+            put(1-.18f*band,Color{32,255,255,255});
             put(1,Color{});
         } else {
-            put(0,Color{6,191,234,255});
-            put(.08f*band,Color{BYTE(across?18:27),211,241,255});
-            put(.24f*band,Color{8,174,222,255});
-            put(.52f*band,Color{9,5,24,50});
-            put(.86f*band,Color{});
-            put(1-.9f*band,Color{});
-            put(1-.42f*band,Color{BYTE(across?10:16),4,18,46});
-            put(1-.17f*band,Color{3,43,82,115});
-            put(1-.055f*band,Color{BYTE(across?14:20),208,231,254});
-            put(1,Color{4,203,231,255});
+            put(0,Color{3,224,241,255});
+            put(.10f*band,Color{BYTE(across?7:10),226,243,255});
+            put(.29f*band,Color{2,208,233,255});
+            put(.56f*band,Color{5,12,25,44});
+            put(.84f*band,Color{});
+            put(1-.84f*band,Color{});
+            put(1-.45f*band,Color{BYTE(across?6:8),9,21,38});
+            put(1-.18f*band,Color{});
+            put(1-.08f*band,Color{BYTE(across?5:7),220,235,252});
+            put(1,Color{2,217,238,255});
         }
         return brush;
     }
@@ -210,8 +215,10 @@ struct FlyoutGraph {
         center.SetSourceParameter(L"Y",profile(c,size,false,true));
         // 两个独立的参数节点指向同一个已折射的图层。SourceAtop 保留原始透明度，
         // 全屏切换期间的空背景不会被处理成实色遮罩。
-        auto clear=diffuse(Parameter(L"Backdrop"),.84f*size.scale);
-        auto soft=diffuse(Parameter(L"Backdrop"),(size.menu?3.33f:2.20f)*size.scale);
+        auto clear=diffuse(Parameter(L"Backdrop"),.90f*size.scale);
+        // 紧凑面板限制散射宽度，避免中心细节被边带拖偏，同时限制高缩放下的采样半径。
+        float sigma=std::min(size.menu?5.6f:3.8f,.05f*std::min(size.width,size.height));
+        auto soft=diffuse(Parameter(L"Backdrop"),std::min(16.f,sigma*size.scale));
         auto body=effect(mask,{soft.as<Source>(),Parameter(L"Focus")});
         auto glass=effect(composite,{clear.as<Source>(),body.as<Source>()},{Property::CreateUInt32(6)});
         auto result=build(c,effect(composite,{glass.as<Source>(),Parameter(L"Veil")},{Property::CreateUInt32(6)}));
@@ -241,9 +248,9 @@ struct FlyoutGraph {
         scene.SetSourceParameter(L"Scene",c.CreateBackdropBrush());
         // 按位移合并相邻像素。先画外沿，内部取色不会读到已经折过的外沿。
         for (int row=0;;) {
-            int depth=size.bend(row);
+            int level=size.level(row);
             float a=float(row);
-            if (!depth) {
+            if (!level) {
                 auto center=c.CreateSpriteVisual();
                 center.Size({w-2*a,h-2*a});
                 center.Offset({a,a,0});
@@ -251,8 +258,9 @@ struct FlyoutGraph {
                 panel.Children().InsertAtTop(center);
                 break;
             }
-            do { ++row; } while (size.bend(row)==depth);
-            float b=float(row),d=float(depth);
+            float d=size.bend(row);
+            do { ++row; } while (size.level(row)==level);
+            float b=float(row);
             // 逆矩阵以面板中心为原点，四边向内取色，中心保留原比例。
             float x=w/(w-2*d),y=h/(h-2*d);
             float transform[]={x,0,0,y,-d*x,-d*y};

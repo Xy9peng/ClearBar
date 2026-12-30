@@ -113,36 +113,38 @@ namespace ClearBar
             return Blend(color,Blend((int)a,(int)b,fraction),alpha);
         }
 
+        // 以 48 像素高的任务栏作示例。投影行、侧边、色标共用桌面实现，只对缩放后的坐标做插值。
         const int ReferenceHeight=48;
-
-        // 静态样张与桌面共用取景坐标。先在各自段内映射，再统一处理抗锯齿与反光。
-        internal static void LensPane(int[] source,int[] scratch,int[] dest,int w,int left,int right,int top,int depth)
+        static readonly int[] rows=Refraction.RowOffsets(ReferenceHeight);
+        static readonly Refraction.Band[] sides=new System.Collections.Generic.List<Refraction.Band>(
+            Refraction.Sides(ReferenceHeight)).ToArray();
+        static double SmoothShift(int row)
         {
-            int length=right-left;
-            foreach(var band in Refraction.Bands(length,depth))
-            {
-                for(int y=band.First;y<band.End;y++)
-                {
-                    int src=(top+y+band.Delta)*w+left;
-                    for(int x=0;x<length;x++)
-                    {
-                        double u=Math.Max(0,Math.Min(length-1,(x+.5)*band.Scale+band.Offset-.5));
-                        int i=(int)u;
-                        scratch[y*length+x]=Blend(source[src+i],source[src+Math.Min(i+1,length-1)],u-i);
-                    }
-                }
-            }
-            var smooth=Blur(scratch,length,depth,Refraction.Antialias);
-            for(int y=0;y<depth;y++)
-                for(int x=0;x<length;x++)
-                    dest[(top+y)*w+left+x]=Glaze(smooth[y*length+x],Refraction.Sheen,(y+.5)/depth);
+            // 放大显示时对取样位置做三点插值，避免把单个物理像素放大成台阶。
+            if(row==0 || row==ReferenceHeight-1)return rows[row];
+            return (rows[row-1]+2*rows[row]+rows[row+1])*.25;
         }
-
-        static int Glints(int value,int x,int y,int left,int right,int top,int depth,double d,
+        static int Lens(int[] src,int w,int h,int x,int y,int left,int right,int top,int depth,double d,
             Dictionary<int,Refraction.Stop[]> lights)
         {
             double scale=depth/(double)ReferenceHeight;
-            double py=(y+.5-top)/depth;
+            double px=(x+.5-left)/(right-left),py=(y+.5-top)/depth;
+            double row=Math.Max(0,Math.Min(ReferenceHeight-1.001,py*ReferenceHeight-.5));
+            int iy=(int)row;
+            double dy=SmoothShift(iy)*(1+iy-row)+SmoothShift(iy+1)*(row-iy),dx=0;
+            double fromSide=Math.Min(x+.5-left,right-x-.5)/scale;
+            // 示例图高于物理任务栏，在采样列的中心之间插值，避免放大离散的台阶。
+            var edge=sides[0];
+            double column=Math.Max(0,fromSide/edge.Width-.5);
+            if(column<sides.Length)
+            {
+                int i=(int)column;
+                double next=i+1<sides.Length?sides[i+1].DX:0;
+                double shift=sides[i].DX*(1+i-column)+next*(column-i);
+                double weight=Math.Min(row-edge.Y+1,edge.Y+edge.Height-row);
+                dx=(px<.5?shift:-shift)*Math.Max(0,Math.Min(1,weight));
+            }
+            int value=dx==0 && dy==0?src[y*w+x]:Sample(src,w,h,x+dx*scale,y+dy*scale);
             double dist=d/scale;
             if(dist<Refraction.ShadowWidth)value=Glaze(value,Refraction.Shadow,py);
             if(dist<Refraction.LightWidth)
@@ -164,18 +166,7 @@ namespace ClearBar
             int top=floating?106:h-depth;
             var pixels=new int[w*h];
             for(int y=0;y<h;y++)for(int x=0;x<w;x++)pixels[y*w+x]=Pixel(x,y,w,h,night);
-            var input=liquid?new int[pixels.Length]:Diffuse(pixels,w,h,depth);
-            if(liquid)
-            {
-                var intermediate=new int[w*depth];
-                if(split)
-                {
-                    LensPane(pixels,intermediate,input,w,0,moved?112:268,top,depth);
-                    if(moved)LensPane(pixels,intermediate,input,w,338,504,top,depth);
-                    LensPane(pixels,intermediate,input,w,646,w,top,depth);
-                }
-                else LensPane(pixels,intermediate,input,w,floating?216:0,floating?w-216:w,top,depth);
-            }
+            var input=liquid?(int[])pixels.Clone():Diffuse(pixels,w,h,depth);
             var lights=liquid?new Dictionary<int,Refraction.Stop[]>():null;
             for(int y=0;y<h;y++)for(int x=0;x<w;x++)
             {
@@ -207,7 +198,7 @@ namespace ClearBar
                     pixels[dest]=Sample(input,w/4,h/4,(x-1.5)/4,(y-1.5)/4);
                     continue;
                 }
-                pixels[dest]=Glints(input[dest],x,y,l,r,top,depth,distance,lights);
+                pixels[dest]=Lens(input,w,h,x,y,l,r,top,depth,distance,lights);
             }
             var result=BitmapSource.Create(w,h,192,192,PixelFormats.Bgra32,null,pixels,w*4);
             result.Freeze();

@@ -46,8 +46,110 @@ partial class Tests
         Assert(!Engine.SplitGlass && Engine.Editing.SplitIndex==0,"transparent split ignores stale material");
         Engine.Decode(new string[0]);
 
-        CheckLiveGlass();
+        // 2026/12/29 10:37:26  Xy9peng  负坐标、混合缩放、反向屏序和超大桌面下都不能取到相邻画面。
+        var mainBar=new System.Drawing.Rectangle(-3072,1848,3072,72);
+        var sideBar=new System.Drawing.Rectangle(0,1589,1920,48);
+        var union=System.Drawing.Rectangle.Union(mainBar,sideBar);
+        Assert(EdgeWorker.CanShare(mainBar,sideBar) && EdgeWorker.CanShare(sideBar,mainBar) &&
+            union.Width==4992 && union.Height==331,"dual bar source accepts adjoining mixed DPI in either order");
+        Assert(!EdgeWorker.CanShare(mainBar,mainBar) &&
+            !EdgeWorker.CanShare(mainBar,new System.Drawing.Rectangle(4,1848,1920,48)) &&
+            !EdgeWorker.CanShare(mainBar,new System.Drawing.Rectangle(0,300,1920,48)) &&
+            !EdgeWorker.CanShare(mainBar,new System.Drawing.Rectangle(0,1848,6144,48)) &&
+            !EdgeWorker.CanShare(sideBar,new System.Drawing.Rectangle(1920,int.MaxValue,1000,48)) &&
+            !EdgeWorker.CanShare(mainBar,new System.Drawing.Rectangle(0,int.MinValue,1000,48)),
+            "cloned, gapped, tall, oversized or invalid rectangles keep separate sources");
+        foreach(var bar in new[]{mainBar,sideBar})
+        {
+            var ranges=new Segments.Layout{Width=bar.Width,Height=bar.Height,Start=200,End=620,SecondStart=990,SecondEnd=1270};
+            foreach(var layout in new[]{null,ranges})
+            {
+                var slices=Refraction.Bands(bar.Width,bar.Height,layout);
+                var original=slices.ToArray();
+                bool exact=slices.Count>0 && Refraction.Offset(slices,bar,union);
+                for(int i=0;i<slices.Count;i++)
+                {
+                    var band=slices[i];
+                    var source=new EdgeProjection.SourceRect(band);
+                    exact&=source.Left+union.Left==bar.Left+original[i].X+original[i].DX &&
+                        source.Top+union.Top==bar.Top+original[i].Y+original[i].DY &&
+                        source.Right+union.Left<=bar.Right && source.Bottom+union.Top<=bar.Bottom &&
+                        band.X==original[i].X && band.Y==original[i].Y;
+                }
+                Assert(exact,"shared bands confined to one physical bar "+bar.Height+" split="+(layout!=null));
+            }
+        }
+        var unsafeBands=Refraction.Bands(mainBar.Width,mainBar.Height,null);
+        unsafeBands.Add(new Refraction.Band(0,0,1,1,-1,0));
+        Assert(!Refraction.Offset(unsafeBands,mainBar,union),"deny sampling outside the bar before showing any pixels");
 
+        foreach(int h in new[]{28,48,60,72,96,180})
+        {
+            int w=40*h;
+            var split=new Segments.Layout{Width=w,Height=h,Start=3*h,End=14*h,SecondStart=25*h,SecondEnd=34*h};
+            bool safe=true;
+            var bands=Refraction.Bands(w,h,split);
+            foreach(var part in bands)
+            {
+                int x=part.X+part.DX,y=part.Y+part.DY;
+                safe&=x>=0 && y>=0 && x+part.Width<=w && y+part.Height<=h && part.Width>0 && part.Height>0;
+                if(part.DX!=0) safe&=!split.ContainsGap(x) && !split.ContainsGap(x+part.Width-1);
+            }
+            var upright=new Segments.Layout{Width=h,Height=w,Start=split.Start,End=split.End,
+                SecondStart=split.SecondStart,SecondEnd=split.SecondEnd};
+            var sideBands=Refraction.Bands(h,w,upright);
+            bool transposed=sideBands.Count==bands.Count && sideBands.Count>0;
+            for(int i=0;transposed && i<bands.Count;i++)
+            {
+                var a=bands[i];
+                var b=sideBands[i];
+                transposed=b.X==a.Y && b.Y==a.X && b.Width==a.Height && b.Height==a.Width &&
+                    b.DX==a.DY && b.DY==a.DX && b.X+b.DX>=0 && b.X+b.DX+b.Width<=h &&
+                    b.Y+b.DY>=0 && b.Y+b.DY+b.Height<=w;
+            }
+            Assert(transposed,"vertical refraction keeps bands and samples on the same monitor "+h);
+            var plain=Refraction.Bands(w,h,null);
+            int[] shifts=Refraction.RowOffsets(h);
+            foreach(var b in plain)
+                for(int y=b.Y;y<b.Y+b.Height;y++)safe&=b.DY==shifts[y];
+            for(int y=1;y<h/2;y++)safe&=Math.Abs((y+shifts[y])-(y-1+shifts[y-1]))<=3;
+            for(int y=0;y<h/2;y++)
+                safe&=shifts[y]==-shifts[h-1-y] && shifts[y]>=shifts[y+1] && (y<h*3/8 || shifts[y]==0);
+            Assert(safe && shifts[0]>0 && shifts[Math.Min(16,h/4)]>0 && bands.Count==plain.Count+16 &&
+                plain.Count>=8 && bands.Count<=64,
+                "liquid bounded edge bands with left start at height "+h);
+            foreach(bool square in new[]{false,true})
+            {
+                upright.Square=square;
+                IntPtr sideShape=Refraction.Outline(h,w,upright);
+                IntPtr sideEdge=Refraction.EdgeRegion(h,w,upright,sideBands);
+                try
+                {
+                    Assert(sideShape!=IntPtr.Zero && sideEdge!=IntPtr.Zero &&
+                        PtInRegion(sideShape,h/2,h) && !PtInRegion(sideShape,h/2,5*h) &&
+                        !PtInRegion(sideEdge,h/2,h) && PtInRegion(sideEdge,0,h) && !PtInRegion(sideEdge,0,5*h),
+                        "side glass preserves middle and both gaps "+square+" @"+h);
+                }
+                finally
+                {
+                    if(sideShape!=IntPtr.Zero){DeleteObject(sideShape);}
+                    if(sideEdge!=IntPtr.Zero){DeleteObject(sideEdge);}
+                }
+                split.Square=square;
+                IntPtr shape=Refraction.Outline(w,h,split);
+                try
+                {
+                    bool valid=shape!=IntPtr.Zero && PtInRegion(shape,0,0)==square &&
+                        PtInRegion(shape,split.End,0)==square && !PtInRegion(shape,w,h/2);
+                    for(int x=0;x<w;x++)
+                        valid&=PtInRegion(shape,x,h/2)!=split.ContainsGap(x);
+                    Assert(valid,"projection follows the material at both gaps "+square+" @"+h);
+                }
+                finally{DeleteObject(shape);}
+            }
+            split.SecondStart=split.End;
+            Assert(Refraction.Bands(w,h,split).Count==0,"reject overlapping gaps at height "+h);
+        }
         // 2026/12/29 09:48:51  Xy9peng  测量灰阶阶跃的 10% 到 90% 扩散宽度，确保高斯明显宽于亚克力。
         foreach(int height in new[]{48,72,96,180})
         {
@@ -62,6 +164,36 @@ partial class Tests
             Assert(transition>=Math.Min(216,2.8*height) && sigma<=88 &&
                 (diffuse[275]&255)==((diffuse[275]>>8)&255) && (diffuse[275]&255)==((diffuse[275]>>16)&255),
                 "wide color-neutral gaussian step response, bounded on high DPI @"+height);
+        }
+        bool bounded=true;
+        for(int h=28;h<=180;h++)
+        {
+            var rows=Refraction.RowOffsets(h);
+            var split=new Segments.Layout{Width=h*12,Height=h,Start=h,End=3*h,SecondStart=5*h,SecondEnd=11*h};
+            var bands=Refraction.Bands(split.Width,h,split);
+            bounded&=bands.Count<=64;
+            foreach(var band in bands)
+            {
+                var source=new EdgeProjection.SourceRect(band);
+                bounded&=source.Left>=0 && source.Right<=split.Width && source.Top>=0 && source.Bottom<=h &&
+                    source.Left-band.DX==band.X && source.Right-band.DX==band.X+band.Width &&
+                    source.Top-band.DY==band.Y && source.Bottom-band.DY==band.Y+band.Height;
+                // 2026/12/29 09:22:30  Xy9peng  边带不能采到自身，否则实机会出现整行近黑的横带。
+                if(band.DY!=0)
+                {
+                    bounded&=rows[(int)source.Top]==0 && rows[(int)source.Bottom-1]==0;
+                }
+                bounded&=band.Width>0 && band.Height>0 && band.Y+band.DY>=0 && band.Y+band.DY+band.Height<=h;
+                if(band.DX==0)continue;
+                bounded&=rows[band.Y]==0 && rows[band.Y+band.Height-1]==0 &&
+                    !split.ContainsGap(band.X+band.DX) && !split.ContainsGap(band.X+band.DX+band.Width-1);
+            }
+        }
+        Assert(bounded,"projection stays in bounds and separates side from row samples across all heights");
+        // 覆盖双屏实际高度和侧边加宽的高缩放场景。
+        foreach(int height in new[]{48,72,96})
+        {
+            CheckSharedEdges(height);
         }
 
         // 用实际任务栏宽高检查反光覆盖面积。超宽屏和每段自己的长边都应有透明区。
@@ -104,160 +236,61 @@ partial class Tests
         }
     }
 
-    // 从 28 到 180 像素逐行检查可见区与取样区。每行只画一次，来源单调不反转。
-    static void CheckLiveGlass()
+    /// <summary>用任务栏物理高度 h 检查四种投影遮罩和取样范围，断言失败时报告布局，使用后释放区域句柄。</summary>
+    static void CheckSharedEdges(int h)
     {
-        bool ordered=true,contained=true;
-        for(int h=28;h<=180;h++)
+        const int w=2560;
+        Assert(Refraction.Overlaps(-w,-h,w,h,-400,-32,300,24) &&
+            !Refraction.Overlaps(-w,-h,w,h,0,-32,300,24) &&
+            !Refraction.Overlaps(-w,-h,w,h,-400,-300,-2,-h) &&
+            !Refraction.Overlaps(0,0,w,h,150,12,150,16),
+            "background movement observes physical overlap on negative-coordinate monitors");
+        IntPtr moving=new IntPtr(3),last=IntPtr.Zero;
+        Assert(!Refraction.AffectsSource(ref last,moving,false) &&
+            Refraction.AffectsSource(ref last,moving,true) && Refraction.AffectsSource(ref last,moving,true) &&
+            !Refraction.AffectsSource(ref last,new IntPtr(4),false) &&
+            Refraction.AffectsSource(ref last,moving,false) && !Refraction.AffectsSource(ref last,moving,false),
+            "refresh while moving under glass and once after leaving the taskbar");
+
+        foreach(var clip in new Segments.Layout[]{null,
+            new Segments.Layout{Width=w,Height=h,Start=338,End=1978},
+            new Segments.Layout{Width=w,Height=h,Start=116,End=710,SecondStart=1180,SecondEnd=2030},
+            new Segments.Layout{Width=w,Height=h,Start=116,End=710,SecondStart=1180,SecondEnd=2030,Square=true}})
         {
-            foreach(int length in new[]{h,2*h,40*h,65535})
+            var bands=Refraction.Bands(w,h,clip);
+            var region=Refraction.EdgeRegion(w,h,clip,bands);
+            var counts=new byte[w*h];
+            bool clear=region!=IntPtr.Zero;
+            try
             {
-                var source=new int[h];
-                var seen=new bool[h];
-                int count=0;
-                foreach(var band in Refraction.Bands(length,h))
+                foreach(var band in bands)
                 {
-                    count++;
-                    ordered&=band.End>band.First && band.First>=0 && band.End<=h;
-                    contained&=band.Scale>=.719 && band.Scale<1 && band.Offset>0 &&
-                        length*band.Scale+band.Offset<length;
-                    for(int y=band.First;y<band.End;y++)
-                    {
-                        ordered&=!seen[y];
-                        seen[y]=true;
-                        source[y]=y+band.Delta;
-                    }
-                }
-                ordered&=count<=41 && source[0]>=Math.Min(18,h*.18) &&
-                    source[h/4]>h/4 && source[h/2]==h/2;
-                for(int y=0;y<h;y++)
-                {
-                    ordered&=seen[y] && source[y]+source[h-1-y]==h-1 &&
-                        (y==0 || (source[y]>=source[y-1] && source[y]-source[y-1]<=1));
-                    contained&=source[y]>=0 && source[y]<h;
-                }
-            }
-        }
-        Assert(ordered,"all scales cover the lens exactly once, bend at quarter depth and never reverse HUD text");
-        Assert(contained,"magnification stays inside every segment, including the shortest and widest panes");
-        foreach(int h in new[]{28,48,60,72,96,180})
-        {
-            int w=40*h;
-            foreach(bool side in new[]{false,true})
-            {
-                var layout=new Segments.Layout{Width=side?h:w,Height=side?w:h,Left=-w,Top=-h,
-                    Start=3*h,End=14*h,SecondStart=25*h,SecondEnd=34*h};
-                var axes=layout.Axes;
-                foreach(bool square in new[]{false,true})
-                {
-                    layout.Square=square;
-                    bool exact=true;
-                    int count=0;
-                    var present=new bool[w];
-                    foreach(var pane in Refraction.Panes(layout.Width,layout.Height,layout))
-                    {
-                        var rect=axes.Slice(pane.Left,pane.Right);
-                        exact&=pane.Radius==(square?0:Refraction.Radius(h,true)) &&
-                            rect.Left>=0 && rect.Right<=layout.Width && rect.Top>=0 && rect.Bottom<=layout.Height &&
-                            (side?rect.Width:rect.Height)==h;
-                        for(int j=pane.Left;j<pane.Right;j++)
+                    var source=new EdgeProjection.SourceRect(band);
+                    for(int sy=(int)source.Top;sy<source.Bottom;sy++)
+                        for(int sx=(int)source.Left;sx<source.Right;sx++)
                         {
-                            exact&=!present[j];
-                            present[j]=true;
+                            int x=sx-band.DX,y=sy-band.DY;
+                            if(!PtInRegion(region,x,y))continue;
+                            clear&=!PtInRegion(region,sx,sy) && ++counts[y*w+x]==1 && (clip==null || (!clip.ContainsGap(x) && !clip.ContainsGap(sx)));
                         }
-                        count++;
-                    }
-                    for(int j=0;j<w;j++)exact&=present[j]!=layout.ContainsGap(j);
-                    Assert(count==3 && exact,"independent glass pieces preserve both gaps and radii @"+h+
-                        " side="+side+" square="+square);
                 }
-                layout.SecondStart=layout.SecondEnd=0;
-                var pair=new System.Collections.Generic.List<Refraction.Pane>(Refraction.Panes(layout.Width,layout.Height,layout));
-                Assert(pair.Count==2 && pair[0].Left==0 && pair[0].Right==layout.Start &&
-                    pair[1].Left==layout.End && pair[1].Right==w,"two glass pieces follow local axes @"+h+" side="+side);
-                layout.SecondStart=layout.End;
-                layout.SecondEnd=34*h;
-                Assert(!HasGlass(layout.Width,layout.Height,layout) && !HasGlass(layout.Height,layout.Width,layout),
-                    "invalid glass layout is never drawn @"+h+" side="+side);
-            }
-        }
-        Assert(!HasGlass(100,48,null) && !HasGlass(2560,0,null) && HasGlass(2560,48,null) &&
-            HasGlass(72,3072,null),"glass validates full bars independently on mixed DPI displays");
-        CheckGlassPixels();
-    }
-
-    static bool HasGlass(int w,int h,Segments.Layout layout)
-    {
-        foreach(var piece in Refraction.Panes(w,h,layout))return true;
-        return false;
-    }
-
-    // 连续复用缓冲区。检查画面折返、换色时的边缘位置、轮廓对比度和残影。
-    static void CheckGlassPixels()
-    {
-        const int w=360,h=48;
-        int dark=unchecked((int)0xff0f0b51),light=unchecked((int)0xffea3633);
-        var scene=new int[w*h];
-        var scratch=new int[scene.Length];
-        var output=new int[scene.Length];
-        bool tracking=true;
-        double bend=0;
-        foreach(int x in new[]{25,170,286,145,148,25,274})
-        {
-            for(int y=0;y<h;y++)
-                for(int j=0;j<w;j++)
-                    scene[y*w+j]=y>=5 && y<h-5 && j>=x && j<x+36?light:dark;
-            GlassPreview.LensPane(scene,scratch,output,w,0,w,0,h);
-            foreach(var band in Refraction.Bands(w,h))
-                for(int y=band.First;y<band.End;y++)
+                var rows=Refraction.RowOffsets(h);
+                foreach(var pane in Refraction.Panes(w,h,clip))
                 {
-                    int background=(GlassPreview.Glaze(dark,Refraction.Sheen,(y+.5)/h)>>16)&255;
-                    double weight=0,center=0;
-                    int sharp=0;
-                    for(int j=0;j<w;j++)
-                    {
-                        int red=((output[y*w+j]>>16)&255)-background;
-                        double u=(j+.5)*band.Scale+band.Offset;
-                        if(u<x-4 || u>x+40)tracking&=red==0;
-                        if(red>=180)sharp++;
-                        if(red>0){weight+=red;center+=red*(j+.5);}
-                    }
-                    tracking&=weight>6100 && sharp>=32 && sharp<44 &&
-                        Math.Abs(center/weight*band.Scale+band.Offset-(x+18))<.65;
-                    if(y==0)bend=Math.Max(bend,Math.Abs(center/weight-(x+18)));
+                    int middle=(pane.Left+pane.Right)/2;
+                    for(int y=0;y<h;y++)
+                        clear&=counts[y*w+middle]==(rows[y]==0?0:1) &&
+                            PtInRegion(region,middle,y)==(rows[y]!=0);
+                    clear&=counts[h/2*w+pane.Left]==1 && counts[h/2*w+pane.Right-1]==1;
                 }
-        }
-        Assert(tracking && bend>9,"preview bends a moving strip without blurring away its outline or leaving a second strip");
-        foreach(int color in new[]{unchecked((int)0xffc17c39),unchecked((int)0xff888889),dark,light})
-        {
-            for(int i=0;i<scene.Length;i++)scene[i]=color;
-            GlassPreview.LensPane(scene,scratch,output,w,0,w,0,h);
-            bool flat=true;
-            for(int i=0;i<scene.Length;i++)
-                flat&=output[i]==GlassPreview.Glaze(color,Refraction.Sheen,(i/w+.5)/h);
-            Assert(flat,"uniform cut removes the previous scene with only the intended highlights "+color);
-        }
-        for(int i=0;i<scene.Length;i++)scene[i]=(i/w==21 || i/w==26)?light:dark;
-        GlassPreview.LensPane(scene,scratch,output,w,0,w,0,h);
-        bool clear=true;
-        for(int x=0;x<w;x++)
-        {
-            foreach(int row in new[]{21,26})
-            {
-                int middle=(output[row*w+x]>>16)&255;
-                clear&=middle>125 && middle<175;
+                for(int x=0;x<w;x++)
+                    if(clip!=null && clip.ContainsGap(x))
+                        for(int y=0;y<h;y++)clear&=!PtInRegion(region,x,y);
             }
-            foreach(int row in new[]{0,1,46,47})
-                clear&=output[row*w+x]==GlassPreview.Glaze(dark,Refraction.Sheen,(row+.5)/h);
+            finally{if(region!=IntPtr.Zero)DeleteObject(region);}
+            Assert(clear,"edge samples avoid projected pixels, center and gaps remain clear @"+h+" "+
+                (clip==null?"whole":clip.SecondStart==0?"two":clip.Square?"square three":"round three"));
         }
-        Assert(clear,"one-pixel central HUD rules stay distinct and do not repeat at the rim");
-        for(int i=0;i<scene.Length;i++)scene[i]=output[i]=i%w<108?dark:(i%w>=222?light:0);
-        GlassPreview.LensPane(scene,scratch,output,w,0,108,0,h);
-        GlassPreview.LensPane(scene,scratch,output,w,222,w,0,h);
-        clear=true;
-        for(int i=0;i<scene.Length;i++)
-            clear&=output[i]==(scene[i]==0?0:GlassPreview.Glaze(scene[i],Refraction.Sheen,(i/w+.5)/h));
-        Assert(clear,"glass edges do not import adjacent colors or bridge a transparent gap");
     }
 
     static int[] ScenePixels(BitmapSource image)
@@ -485,23 +518,16 @@ partial class Tests
         foreach(bool night in new[]{false,true})
         {
             var lens=ScenePixels(GlassPreview.Create(true,night,false,false,false));
-            int changed=0,curved=0,change=0;
+            bool clear=true;
+            int curved=0;
             for(int x=270;x<570;x++)
             {
                 for(int y=150;y<178;y++)
-                {
-                    int pixel=lens[y*840+x],raw=GlassPreview.Pixel(x,y,840,284,night);
-                    int difference=0;
-                    for(int bit=0;bit<=16;bit+=8)
-                        difference=Math.Max(difference,Math.Abs(((pixel>>bit)&255)-((raw>>bit)&255)));
-                    if(difference>=4)changed++;
-                    change+=difference;
-                }
+                    clear&=lens[y*840+x]==GlassPreview.Pixel(x,y,840,284,night);
                 for(int y=115;y<125;y++)
                     if(lens[y*840+x]!=GlassPreview.Pixel(x,y,840,284,night))curved++;
             }
-            Assert(changed>500 && change<8400*24 && curved>1000,
-                "preview changes central detail without losing the scene or bevel, night="+night);
+            Assert(clear && curved>1000,"clear center and refracted background inside bevel, night="+night);
         }
         int[] impulse=new int[33*33];
         impulse[544]=0xffffff;

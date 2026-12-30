@@ -35,7 +35,6 @@ namespace ClearBar
     sealed class GlassEffect : IGraphicsEffect, IGraphicsEffectSource, IEffectInterop
     {
         static readonly Guid Gaussian=new Guid("1feb6d69-2fe6-4ac9-8c58-1d7f93e7a6a5");
-        static readonly Guid Composite=new Guid("48fc9f51-f6ac-48f1-8b58-3b28ac46f76d");
         static readonly Guid ColorMatrix=new Guid("921f03d6-641c-47df-852d-b4bb6153ae11");
         static readonly Guid Affine=new Guid("6aa97485-6354-4cfc-908c-e4a74f62c96c");
 
@@ -91,21 +90,11 @@ namespace ClearBar
                 new float[]{1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1, 0,0,0,0},1u,false);
         }
 
-        internal static GlassEffect Warp(Refraction.Band band,bool vertical)
+        // 每个方向使用固定的整数平移，同一位移在各段之间共用画刷。
+        internal static GlassEffect Shift(float x,float y)
         {
-            // Direct2D 需要从源到目标的逆向矩阵。只在长轴缩放，短轴整像素平移。
-            float scale=1/band.Scale,shift=-band.Offset*scale;
-            float[] transform=vertical?new float[]{1,0,0,scale,-band.Delta,shift}:
-                new float[]{scale,0,0,1,shift,-band.Delta};
-            return new GlassEffect(Affine,"Warp",new[]{Input("Backdrop")},1u,1u,transform,0f);
-        }
-
-        internal static GlassEffect Finish()
-        {
-            // 先拼好所有行再做亚像素抗锯齿。SourceAtop 保持原 alpha，
-            // 全屏切换中若系统暂时没有背景，不留下有色的空条。
-            var surface=Diffuse(Input("Backdrop"),Refraction.Antialias);
-            return new GlassEffect(Composite,"Surface",new IGraphicsEffectSource[]{surface,Input("Light")},6u);
+            return new GlassEffect(Affine,"Shift",new[]{Input("Backdrop")},
+                1u,1u,new float[]{1,0,0,1,x,y},0f);
         }
 
         // 2026/12/29 09:48:51  Xy9peng  实测原高斯与无色亚克力的扩散宽度接近，单独加宽无色高斯。

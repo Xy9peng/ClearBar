@@ -125,7 +125,7 @@ inline void cuts(Scene& s,comp::CompositionColorBrush const& fill,FlyoutGlass co
     }
     printf("Popup %s %s cuts, center %d, edge %d, corner %d, step %d\n",size.menu?"Start":"overflow",
            size.light?"light":"dark",worst,edge,corner,step);
-    verify(worst<=4 && edge<=32 && corner<=47 && step<=16,"popup pure colors and missing backdrops stay clean");
+    verify(worst<=4 && edge<=14 && corner<=21 && step<=8,"popup pure colors and missing backdrops stay clean");
 }
 
 // 在玻璃外留一截原色条。只读到同一帧的原始位置后才检查四边与中心，
@@ -242,6 +242,9 @@ inline void scaleTest() {
         s.root.Children().InsertAtTop(slot);
         FlyoutGlass size{width/scale,height/scale,true,false,scale,{12,12,12,12}};
         FlyoutGraph graph;
+        FlyoutGlass regular{360,420,true,false,scale};
+        verify(std::abs(regular.bend(0)/scale-16.f)<=1.1f && regular.level(0)<=16,
+               "popup maintains lens depth without multiplying layers at high DPI");
         auto lens=graph.liquid(c,size);
         slot.Children().InsertAtTop(lens);
         s.start();
@@ -266,10 +269,33 @@ inline void scaleTest() {
         double ref=pos(cy),up=pos(top+3),down=pos(bottom-3);
         printf("Popup %.2fx outside %d, corner %d, inside %d, step %d, peak %d, centroid %.3f, top %.3f, bottom %.3f\n",
             scale,before,corner,inside,step,peak,ref,up,down);
-        verify(corner>=206 && before==208 && abs(inside-127)<=3 && step<=12 && peak<20 &&
+        verify(corner>=206 && before==208 && abs(inside-122)<=3 && step<=8 && peak<13 &&
             std::abs(ref-84.5)<1 && ref-up>5 && std::abs(up-down)<1,
             "popup preserves physical bounds, round corners and a symmetric lens under DPI scaling");
     }
+}
+
+// 用单像素亮线模拟图标下方的文字笔画。校正主题底色后，测量中央残留的对比度。
+inline void detail(Scene& s,comp::SpriteVisual const& stripe,FlyoutGlass const& size) {
+    auto saved=stripe.Brush();
+    stripe.Brush(s.compositor.CreateColorBrush(Color{255,237,237,237}));
+    stripe.Size({1,S::h});
+    stripe.Offset({cx,0,0});
+    wait(s.compositor.RequestCommitAsync());
+    auto start=GetTickCount64();
+    Frame frame;
+    do {
+        frame=s.read();
+        if(channel(frame,cx,3)==237 && channel(frame,cx-1,3)==17)break;
+        pump(start);
+    } while(true);
+    int line=channel(frame,cx,cy)-channel(frame,cx-32,cy);
+    int edge=channel(frame,cx,top+2)-channel(frame,cx-32,top+2);
+    double contrast=line*255./((237-14)*(255-size.tint().A));
+    printf("Popup %s text residual %.3f, edge %d, center %d\n",size.menu?"Start":"overflow",contrast,edge,line);
+    verify(line>0 && edge>2*line && contrast<(size.menu?.09:.125),
+           "popup softens background text behind icons more than the refracting edge");
+    stripe.Brush(saved);
 }
 
 inline void check() {
@@ -298,6 +324,7 @@ inline void check() {
         printf("Popup %s red at distance 3: %d\n",menu?"Start":"overflow",low);
         verify(low>72 && channel(p,cx,top-1)==17,"popup lens brings inset colors to all four edges");
         motion(s,stripe,size);
+        detail(s,stripe,size);
         stripe.Opacity(0);
         cuts(s,fill,size);
         ramp(s,base,size);
