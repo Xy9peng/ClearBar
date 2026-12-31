@@ -45,6 +45,7 @@ Package.StoreAssociation.xml
 /handoff-pilot/
 /checkpoints/
 Feedback.url
+FeedbackCN.url
 Count.url
 participation.txt
 *.exe.sha256

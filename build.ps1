@@ -76,7 +76,7 @@ try {
     $endpoint=@()
     $tempFiles=@()
     try {
-        $resources=@{'Feedback.url'=$settings.feedbackUrl}
+        $resources=@{'Feedback.url'=$settings.feedbackUrl;'FeedbackCN.url'=$settings['feedbackChinaUrl']}
         if($settings.delivery){$resources['Delivery.public']=$settings.delivery}
         if(!$Msix){$resources['Count.url']=$settings.countUrl}
         foreach($item in $resources.GetEnumerator()){
@@ -85,6 +85,24 @@ try {
             $tempFiles+=$file
             [IO.File]::WriteAllText($file,$item.Value)
             $endpoint+="/resource:$obj\$($item.Key),$($item.Key)"
+        }
+        if(!$Msix){
+            # 同版号的独立诊断入口，不依赖面板启动、原生任务栏组件或主进程。
+            $appSource=[IO.File]::ReadAllText("$PSScriptRoot\src\App.cs")
+            $product=[regex]::Match($appSource,'(?m)^\[assembly: AssemblyInformationalVersion\("([^"]+)"\)\]').Groups[1].Value
+            $assembly=[regex]::Match($appSource,'(?m)^\[assembly: AssemblyVersion\("(\d+\.\d+\.\d+\.\d+)"\)\]').Groups[1].Value
+            if(!$assembly -or $product -cnotmatch '^\d+\.\d+\.\d{8}\.\d+$'){throw 'Invalid report tool version'}
+            [IO.File]::WriteAllLines("$PSScriptRoot\$obj\QuickVersion.cs",[string[]]@(
+                '[assembly:System.Reflection.AssemblyVersion("'+$assembly+'")]'
+                '[assembly:System.Reflection.AssemblyInformationalVersion("'+$product+'")]'
+            ))
+            $quick="$bin\特殊情况日志上传反馈点这个.exe"
+            $routes=@($endpoint | Where-Object {$_ -match ',Feedback(CN)?\.url$'})
+            & $csc /nologo /codepage:65001 /utf8output /lib:$wpf $desktop @composition /target:winexe /platform:x64 /optimize+ "/out:$quick" "/win32icon:$obj\ClearBar.ico" /win32manifest:src\app.manifest @routes @shared "$obj\QuickVersion.cs" src\Feedback\QuickReport.cs
+            if($LASTEXITCODE){throw 'ClearBar quick report build failed'}
+            # 将本次工具的摘要绑定在桌面主程序中，降级时只移走自己随包安装的文件。
+            [IO.File]::WriteAllText("$PSScriptRoot\$obj\QuickReport.sha256",(Get-FileHash -LiteralPath $quick -Algorithm SHA256).Hash)
+            $endpoint+="/resource:$obj\QuickReport.sha256,QuickReport.sha256"
         }
         & $csc /nologo /codepage:65001 /utf8output $flavor /lib:$wpf $desktop @composition @renderer "/resource:$obj\Fonts.resources,ClearBar.g.resources" /target:winexe /platform:x64 /optimize+ "/out:$bin\ClearBar.exe" "/win32icon:$obj\ClearBar.ico" /win32manifest:src\app.manifest @ui @endpoint @shared
         if($LASTEXITCODE){throw 'ClearBar build failed'}

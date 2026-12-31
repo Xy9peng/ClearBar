@@ -1,3 +1,4 @@
+; 2026/12/31 10:50:00  Xy9peng  同卷准备和校验，原位覆盖失败时配对还原主程序与反馈工具。
 ; 2026/12/25 10:21:02  Xy9peng  卸载前说明影响并再次确认。只在实际卸载期间授权清理偏好，安装目录为空时才移除。
 ; 2026/12/25 09:43:43  Xy9peng  按安装脚本所在目录定位候选文件、图标和发行许可。
 ; 2026/12/24 14:26:06  Xy9peng  安装版补桌面入口，首次交互安装提供可取消的普通及快速启动。
@@ -5,6 +6,10 @@
 ; 2026/12/23 18:18:21  Xy9peng  安装向导复用编译器提供的本地语言，程序内可独立切换十二种界面。
 ; 2026/12/23 15:00:08  Xy9peng  澄栏首发安装包，仅安装到当前用户，沿用主程序版本和图标。
 #define Program AddBackslash(SourcePath) + "..\artifacts\github\bin\ClearBar.exe"
+#define ReporterName "特殊情况日志上传反馈点这个.exe"
+#define Reporter AddBackslash(SourcePath) + "..\artifacts\github\bin\" + ReporterName
+#define MainHash GetSHA256OfFile(Program)
+#define ReportHash GetSHA256OfFile(Reporter)
 #define ReleaseVersion GetStringFileInfo(Program, "ProductVersion")
 #define BuildVersion GetVersionNumbersString(Program)
 
@@ -32,6 +37,7 @@ VersionInfoProductTextVersion={#ReleaseVersion}
 VersionInfoDescription=澄栏 ClearBar 安装程序
 OutputDir=..\artifacts\github\bin
 OutputBaseFilename=ClearBar-{#ReleaseVersion}-win-x64-Setup
+SetupMutex=Local\ClearBar.Setup.BD54A542
 CloseApplications=no
 RestartApplications=no
 Uninstallable=not PortableUpdate
@@ -56,6 +62,15 @@ ko.StopClearBar=시스템 트레이에서 ClearBar를 종료한 후 다시 시�
 ru.StopClearBar=Закройте ClearBar в области уведомлений и повторите попытку.
 de.StopClearBar=Beenden Sie ClearBar im Infobereich und versuchen Sie es erneut.
 pl.StopClearBar=Zamknij ClearBar w zasobniku systemowym i spróbuj ponownie.
+
+en.InstallBusy=ClearBar could not replace its files. Close ClearBar and its log uploader, check folder permissions, then retry.
+zhcn.InstallBusy=无法替换澄栏文件。请关闭澄栏和日志上传工具，确认安装目录可写后重试。
+zht.InstallBusy=無法替換澄欄檔案。請關閉澄欄和記錄上傳工具，確認安裝目錄可寫入後重試。
+ja.InstallBusy=ファイルを更新できません。澄欄とログ送信ツールを閉じ、フォルダーの書き込み権限を確認して再試行してください。
+ko.InstallBusy=파일을 교체할 수 없습니다. ClearBar와 로그 업로드 도구를 닫고 폴더 쓰기 권한을 확인한 후 다시 시도하세요.
+ru.InstallBusy=Не удалось заменить файлы. Закройте ClearBar и отправку журналов, проверьте права записи и повторите попытку.
+de.InstallBusy=Schließen Sie ClearBar und den Protokollversand, prüfen Sie die Schreibrechte und versuchen Sie es erneut.
+pl.InstallBusy=Nie można zastąpić plików. Zamknij ClearBar i narzędzie przesyłania dzienników, sprawdź prawa zapisu i spróbuj ponownie.
 
 en.StartLogin=Start ClearBar when I sign in
 en.TryQuick=Try fast start once (uses a logon task)
@@ -89,9 +104,9 @@ Name: "login"; Description: "{cm:StartLogin}"; Flags: checkablealone; Check: Fre
 Name: "login\quick"; Description: "{cm:TryQuick}"; Check: FreshInstall
 
 [Files]
-; 交互安装失败时从本次安装包解出报告入口，不运行目标目录中的残留文件。
-Source: "{#Program}"; DestName: "ClearBar.Failure.exe"; Flags: dontcopy
-Source: "{#Program}"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: ProgramCopied
+; 由 PrepareToInstall 统一提交，避免 Inno 先删除同名旧文件。
+Source: "{#Program}"; Flags: dontcopy noencryption
+Source: "{#Reporter}"; Flags: dontcopy noencryption
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion; Check: not KeepFolderLicense
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "ClearBar.LICENSE.txt"; Flags: ignoreversion; Check: KeepFolderLicense
 
@@ -109,22 +124,211 @@ Filename: "{app}\ClearBar.exe"; Description: "{cm:LaunchProgram,ClearBar}"; Flag
 Filename: "{app}\ClearBar.exe"; Parameters: "--remove-login"; Flags: runhidden waituntilterminated skipifdoesntexist; RunOnceId: "ClearBarLogin"
 
 [UninstallDelete]
+Type: files; Name: "{app}\ClearBar.exe"
+Type: files; Name: "{app}\{#ReporterName}"
 Type: dirifempty; Name: "{app}"
 
 [Code]
+type
+    TInstallFile = record
+        Dest, Staged, Backup, BeforeHash, AfterHash: String;
+        Changed: Boolean;
+    end;
+
 var
     NewProfile: Boolean;
     RemovalEvent: THandle;
     InstallStarted, ProgramWritten, InstallDone, CancelledByUser: Boolean;
+    Staging: String;
+    MainFile, ReportFile: TInstallFile;
 
-procedure ProgramCopied;
+function PortableUpdate: Boolean; forward;
+function ClearBarStopped: Boolean; forward;
+
+function FileAttributes(Path: String): Cardinal;
+    external 'GetFileAttributesW@kernel32.dll stdcall';
+function MoveLocal(FromPath, ToPath: String; Flags: Cardinal): Boolean;
+    external 'MoveFileExW@kernel32.dll stdcall';
+function TickCount: Int64;
+    external 'GetTickCount64@kernel32.dll stdcall';
+
+// 若扫描或解压程序短暂独占文件，等待其可读。拒绝目录、重解析点和超出发行上限的文件。
+function ReadDigest(Path: String; var Digest: String): Boolean;
+var
+    Info: TFindRec;
+    Started: Int64;
+    Delay: Integer;
 begin
-    ProgramWritten := True;
+    Result := False;
+    Delay := 100;
+    Started := TickCount;
+    repeat
+        if not FindFirst(Path, Info) then Exit;
+        try
+            if ((Info.Attributes and $410) <> 0) or (Info.SizeHigh <> 0) or (Info.SizeLow > 33554432) then Exit;
+        finally
+            FindClose(Info);
+        end;
+        try
+            Digest := GetSHA256OfFile(Path);
+            Result := Length(Digest) = 64;
+            Exit;
+        except
+            if TickCount - Started >= 3000 then Exit;
+            Log('ClearBar retry reading ' + ExtractFileName(Path));
+            Sleep(Delay);
+            if Delay < 800 then Delay := Delay * 2;
+        end;
+    until False;
+end;
+
+function Matches(Path, Digest: String): Boolean;
+var
+    Actual: String;
+begin
+    Result := (Digest <> '') and ReadDigest(Path, Actual) and (CompareText(Actual, Digest) = 0);
+end;
+
+// 只在本目录内提交。已有目标一次替换，目标原先不存在时绝不覆盖新出现的文件。
+function PublishFile(Source, Dest, Previous: String): Boolean;
+var
+    Started: Int64;
+    Flags, Delay: Cardinal;
+    Code: Integer;
+begin
+    Flags := 8;  // MOVEFILE_WRITE_THROUGH，不允许跨卷复制后删除
+    if Previous <> '' then Flags := Flags or 1;
+    Started := TickCount;
+    Delay := 100;
+    repeat
+        if (Previous <> '') and not Matches(Dest, Previous) then
+        begin
+            Result := False;
+            Exit;
+        end;
+        Result := MoveLocal(Source, Dest, Flags);
+        if Result then Exit;
+        Code := DLLGetLastError;
+        Log(Format('ClearBar move %s error=%d', [ExtractFileName(Dest), Code]));
+        if ((Code <> 5) and (Code <> 32) and (Code <> 33)) or
+            (TickCount - Started >= 3000) then Exit;
+        Log('ClearBar retry');
+        Sleep(Delay);
+        if Delay < 800 then Delay := Delay * 2;
+    until False;
+end;
+
+// 备份和待安装文件都位于目标卷。两份新文件及原件副本全部通过校验后才提交。
+function StageFile(var Item: TInstallFile; Name, Digest: String): Boolean;
+var
+    Source, Version: String;
+begin
+    Result := False;
+    Item.Dest := ExpandConstant('{app}\') + Name;
+    Item.Staged := Staging + '\' + Name + '.new';
+    Item.Backup := Staging + '\' + Name + '.bak';
+    Item.AfterHash := Digest;
+    Item.BeforeHash := '';
+    Item.Changed := False;
+    if FileExists(Item.Dest) then
+    begin
+        if not ReadDigest(Item.Dest, Item.BeforeHash) then Exit;
+        if not GetVersionNumbersString(Item.Dest, Version) then Exit;
+        if CompareText(Item.BeforeHash, Digest) = 0 then
+        begin
+            Log('ClearBar identical ' + Name);
+            Result := True;
+            Exit;
+        end;
+        if not CopyFile(Item.Dest, Item.Backup, True) or not Matches(Item.Backup, Item.BeforeHash) then Exit;
+    end;
+    Source := ExpandConstant('{tmp}\') + Name;
+    if not FileExists(Source) then ExtractTemporaryFile(Name);
+    Result := CopyFile(Source, Item.Staged, True) and Matches(Item.Staged, Digest);
+end;
+
+// 对已登记的路径再核对一次。即使写后校验失败，也保留本次变更标志以便恢复。
+function CommitFile(var Item: TInstallFile): Boolean;
+begin
+    Result := True;
+    if Item.Dest = '' then Exit;
+    Result := False;
+    if CompareText(Item.BeforeHash, Item.AfterHash) <> 0 then
+    begin
+        if not Matches(Item.Staged, Item.AfterHash) then Exit;
+        if not PublishFile(Item.Staged, Item.Dest, Item.BeforeHash) then Exit;
+        Item.Changed := True;
+    end;
+    Result := Matches(Item.Dest, Item.AfterHash);
+end;
+
+// 失败时只撤销本事务写出的内容。回退也受阻时留下经过校验的备份，绝不强删。
+procedure FinishFile(var Item: TInstallFile; Committed: Boolean);
+var
+    Safe: Boolean;
+    Expected: String;
+begin
+    if Item.Dest = '' then Exit;
+    Safe := Committed or not Item.Changed;
+    if not Safe then
+    begin
+        if Item.BeforeHash = '' then
+            Safe := Matches(Item.Dest, Item.AfterHash) and DeleteFile(Item.Dest)
+        else if Matches(Item.Backup, Item.BeforeHash) then
+        begin
+            Expected := '';
+            if FileExists(Item.Dest) then Expected := Item.AfterHash;
+            Safe := PublishFile(Item.Backup, Item.Dest, Expected) and Matches(Item.Dest, Item.BeforeHash);
+        end;
+        if not Safe then Log('ClearBar recovery pending: ' + Item.Backup);
+    end;
+    if Safe and Matches(Item.Backup, Item.BeforeHash) then DeleteFile(Item.Backup);
+    if Matches(Item.Staged, Item.AfterHash) then DeleteFile(Item.Staged);
+    Item.Dest := '';
+end;
+
+procedure FinishFiles(Committed: Boolean);
+begin
+    if Staging = '' then Exit;
+    FinishFile(MainFile, Committed);
+    FinishFile(ReportFile, Committed);
+    RemoveDir(Staging);
+    Staging := '';
+end;
+
+// 在写入卸载登记或快捷方式之前处理两项程序。准备失败可直接重试，不启动其他程序。
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+    Folder, Work: String;
+begin
+    Result := CustomMessage('InstallBusy');
+    if not ClearBarStopped then Exit;
+    Folder := ExpandConstant('{app}');
+    if not ForceDirectories(Folder) or ((FileAttributes(Folder) and $400) <> 0) then Exit;
+    Work := Folder + '\.ClearBar.install-' + ExtractFileName(ExpandConstant('{tmp}'));
+    if not CreateDir(Work) then Exit;
+    Staging := Work;
+    InstallStarted := True;
+    try
+        try
+            if not StageFile(MainFile, 'ClearBar.exe', '{#MainHash}') then Exit;
+            if not PortableUpdate then
+                if not StageFile(ReportFile, '{#ReporterName}', '{#ReportHash}') then Exit;
+            if not ClearBarStopped then Exit;
+            if not CommitFile(ReportFile) or not CommitFile(MainFile) then Exit;
+            ProgramWritten := True;
+            Result := '';
+        except
+            Log('ClearBar preparation failed: ' + GetExceptionMessage);
+        end;
+    finally
+        if Result <> '' then FinishFiles(False);
+    end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-    if CurStep = ssInstall then InstallStarted := True;
+    if CurStep = ssPostInstall then FinishFiles(True);  // 已完成实际安装并写入卸载登记。
     if CurStep = ssDone then InstallDone := True;
 end;
 
@@ -147,11 +351,13 @@ var
     Stage: String;
     Status: Integer;
 begin
+    FinishFiles(False);
     if (not InstallStarted) or InstallDone or CancelledByUser or WizardSilent then Exit;
     if ProgramWritten then Stage := 'InstallFinish' else Stage := 'InstallFiles';
     try
-        ExtractTemporaryFile('ClearBar.Failure.exe');
-        if not Exec(ExpandConstant('{tmp}\ClearBar.Failure.exe'), '--failure-report ' + Stage + ' 00000000',
+        if not FileExists(ExpandConstant('{tmp}\ClearBar.exe')) then ExtractTemporaryFile('ClearBar.exe');
+        if not Matches(ExpandConstant('{tmp}\ClearBar.exe'), '{#MainHash}') then Exit;
+        if not Exec(ExpandConstant('{tmp}\ClearBar.exe'), '--failure-report ' + Stage + ' 00000000',
             ExpandConstant('{tmp}'), SW_SHOWNORMAL, ewWaitUntilTerminated, Status) then
             Log('ClearBar feedback unavailable');
     except

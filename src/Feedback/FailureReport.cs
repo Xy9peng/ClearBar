@@ -69,6 +69,21 @@ namespace ClearBar
             return Diagnostics.LogText("Windows "+build,selected.ToArray());
         }
 
+        // 特殊情况入口仅提交当前用户最近一次运行的白名单诊断，不附恢复原文、路径、桌面或反馈草稿。
+        internal static string QuickPayload(string version,int build,string[] events)
+        {
+            var valid=Array.FindAll(events,Diagnostics.ValidLine);
+            if(valid.Length==0)return null;
+            // 恢复实例已启动时，保留最近一次异常及其后的恢复结果。
+            int start=Array.FindLastIndex(valid,x=>x.EndsWith(" ~ Run",StringComparison.Ordinal));
+            if(start<0)start=0;
+            var tail=new string[valid.Length-start];
+            Array.Copy(valid,start,tail,0,tail.Length);
+            string detail=Diagnostics.LogText("Windows "+build,tail);
+            string form=Feedback.Encode(0,"澄栏诊断日志","ClearBar / Diagnostics","",version);
+            return Feedback.IncludeFiles(form,new FeedbackFile[0],detail);
+        }
+
         // 清空、关闭、保留期缩短或出现另一次故障后，不能继续发送窗口中已失效的附件。
         // 允许末尾新增恢复结果，但绝不在提交时偷偷追加尚未预览的内容。
         internal FailureReport Refresh(Func<string[]> read)
@@ -135,13 +150,14 @@ namespace ClearBar
                     }
                     var report=new FailureReport(stage,code,Application.ProductVersion,Environment.OSVersion.Version.Build,recent);
                     string endpoint=Feedback.Endpoint();
+                    var attempt=new FeedbackAttempt();
                     using(var form=report.Dialog(endpoint==null?null:new Func<string,bool,CancellationToken,bool>(
-                        (body,files,token)=>Feedback.Post(endpoint,body,files,false,token)),delegate
+                        (body,files,token)=>Feedback.Post(endpoint,body,files,false,token,attempt)),delegate
                         {
                             // 只在勾选时重新取样，此后固定预览。恢复实例可能已就绪，也可能已清空日志。
                             Engine.ReadReportPreferences();
                             return Diagnostics.ReportEvents();
-                        }))
+                        },attempt))
                         form.ShowDialog();
                 }
             }
@@ -149,7 +165,7 @@ namespace ClearBar
         }
 
         // 只在用户按下发送后编码并提交当前预览。无自动发送、无自动重试、无本地待发队列。
-        internal Form Dialog(Func<string,bool,CancellationToken,bool> send,Func<string[]> refresh=null)
+        internal Form Dialog(Func<string,bool,CancellationToken,bool> send,Func<string[]> refresh=null,FeedbackAttempt attempt=null)
         {
             var form=new Form{Text=title,StartPosition=FormStartPosition.CenterScreen,
                 AutoScaleMode=AutoScaleMode.Dpi,BackColor=SystemColors.Window,ForeColor=SystemColors.WindowText,
@@ -215,10 +231,11 @@ namespace ClearBar
                 if(attached && refresh!=null && shown.Refresh(refresh)==null)
                 {
                     include.Checked=include.Enabled=false;
-                    status.Text=Locale.Text("NotSent");
+                    status.Text=Locale.Text("NoRecentLog");
                     return;
                 }
                 submit.Enabled=include.Enabled=false;
+                if(attempt!=null)attempt.Status="UploadOffline";
                 status.Text=Locale.Text("Sending");
                 bool ok=false;
                 using(var wait=new CancellationTokenSource())
@@ -233,7 +250,7 @@ namespace ClearBar
                     finally{current=null;}
                 }
                 if(form.IsDisposed || !form.Visible)return;
-                status.Text=Locale.Text(ok?"Sent":"NotSent");
+                status.Text=Locale.Text(ok?"Sent":attempt==null?"NotSent":attempt.Status);
                 if(!ok)
                 {
                     submit.Text=Locale.Text("RetryAction");

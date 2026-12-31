@@ -24,6 +24,10 @@
 | GitHub | `github.release.json` | `channel=github`、`feedbackUrl`、`countUrl` | `artifacts/github/bin/` |
 | Microsoft Store | `store.release.json` | `channel=store`、`identity`、`publisher`、`publisherDisplayName`、`feedbackUrl` | `artifacts/store/bin/` |
 
+### 可选的国内反馈服务
+
+两个渠道都可在各自配置的顶层添加 `"feedbackChinaUrl": "https://feedback.example.org/v1/feedback"`。示例地址只说明格式，需替换为[已部署的收件中继](../services/README.md)。不使用本机配置时，桌面版读取 `CLEARBAR_FEEDBACK_CN_URL`，商店版读取 `CLEARBAR_STORE_FEEDBACK_CN_URL`。省略时保持原来的反馈服务。地址不接受端口、查询参数、凭据或片段，收件邮箱和 SMTP 配置只在服务端保存。此项不参与下载、公告或安装统计分流。
+
 ### 可选的分发配置
 
 从 `.14` 起，两个渠道的配置都可以增加 `delivery` 对象。省略时桌面版沿用 GitHub，商店版从 GitHub 读取公告，软件更新由 Microsoft Store 提供。本机用 `-UseLocalConfig` 读取所选渠道的配置。下表中只有第二把公钥可选。
@@ -82,6 +86,6 @@ if ($?) { ISCC.exe .\build\installer.iss }
 
 - 显式指定 `-UseLocalConfig` 时只读取所选渠道的文件。配置缺失、字段重复、多余或值无效时中止。GitHub 版的反馈与统计地址必须是两个不同的 Apps Script Web 应用地址。
 - 商店标识三项按合作伙伴中心的产品标识填写。商店版不嵌入安装统计地址和原生任务栏扩展。商店配置不能与命令行标识或测试签名混用。省略配置和标识时生成 `LocalTest` 包。两种渠道的打包命令都不会上传或送审。
-- 不加 `-UseLocalConfig` 时不读取任何发行文件。GitHub 本地构建和现有 Actions 可用 `CLEARBAR_FEEDBACK_URL` 和 `CLEARBAR_COUNT_URL`。商店版只读取 `CLEARBAR_STORE_FEEDBACK_URL`。手动运行的桌面候选工作流另需仓库变量 `CLEARBAR_DELIVERY_JSON`，值为桌面配置中的 `delivery` 对象序列化后的 JSON。只填上表四个字段，功能标记用 `rnp`。工作流会检查两把公钥及程序内嵌资源，缺失时停止构建。普通源码检查不依赖该变量，商店版忽略它。
+- 不加 `-UseLocalConfig` 时不读取任何发行文件。GitHub 本地构建和现有 Actions 可用 `CLEARBAR_FEEDBACK_URL` 和 `CLEARBAR_COUNT_URL`。商店版对应的默认反馈变量为 `CLEARBAR_STORE_FEEDBACK_URL`。手动运行的桌面候选工作流另需仓库变量 `CLEARBAR_DELIVERY_JSON`，值为桌面配置中的 `delivery` 对象序列化后的 JSON。只填上表四个字段，功能标记用 `rnp`。工作流会检查两把公钥及程序内嵌资源，缺失时停止构建。普通源码检查不依赖该变量，商店版忽略它。
 - 执行 `pwsh -NoProfile -File .\tests\ReleaseIsolation.ps1` 可用虚构参数验证两条构建流程。测试输出位于忽略的 `obj/` 下，构建中间文件按渠道放在各自的 `obj/`。
 - `local/`、实际发行配置和构建产物均已加入忽略列表。请勿将真实参数写入示例文件。

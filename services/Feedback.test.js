@@ -44,7 +44,7 @@ assert.equal(sent[1].to,"owner");
 assert.equal(post({...form,file1:encode("different")}),"ClearBar.Files.OK");
 for (const change of [{kind:"0"},{count:"4"},{count:"0"},{count:"1"},{count:""},{type0:"exe"},
     {type0:"jpg"},{file0:"ZmFrZQ"},{file1:""},{file1:"A"},{file1:"AA"},{file1:"_w"},{file0:"a+b/"},
-    {file1:"a".repeat(8*1024*1024)},{type2:"png"},{file2:"QQ"},{title:"invalid\nheader"}]) {
+    {file1:"a".repeat(23*1024*1024)},{type2:"png"},{file2:"QQ"},{title:"invalid\nheader"}]) {
     assert.equal(post({...form,...change}),"Invalid");
 }
 assert.equal(sent.length,3);
@@ -58,7 +58,13 @@ assert.equal(sent[4].attachments.length,4);
 assert.equal(post({diag}),"Invalid");
 assert.equal(post({...justLog,diag:encode("bad")}),"Invalid");
 assert.equal(post({...justLog,diag:"A".repeat(49153)}),"Invalid");
+const batch={kind:"files0",count:"20",diag};
+for(let i=0;i<20;i++){batch["type"+i]="txt";batch["file"+i]=encode("example "+i);}
+assert.equal(post(batch),"ClearBar.Files.OK");
+assert.equal(sent[5].attachments.length,21);
+assert.equal(post({...batch,count:"21",type20:"txt",file20:encode("extra")}),"Invalid");
+assert.equal(post({...batch,count:"020"}),"Invalid");
 entries.set("burst","6");
 assert.equal(post({...form,title:"New"}),"Busy");
-assert.equal(sent.length,5);
+assert.equal(sent.length,6);
 console.log("OK feedback: text, attachments, fixed recipient, no partial delivery, deduplication, limits and throttling");

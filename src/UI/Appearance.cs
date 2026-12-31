@@ -225,6 +225,24 @@ namespace ClearBar
         }
 
         readonly PanelComposition composition=new PanelComposition();
+        bool safePanel;
+        System.Threading.EventWaitHandle safeRequest;
+
+        // 只改变本次进程的控制面板。硬件加速偏好和各屏任务栏均保留。
+        void UseSafePanel()
+        {
+            if(quitting || safePanel)return;
+            safePanel=true;
+            SetBackdrop(Controller);
+            var panel=(Grid)Content;
+            var source=System.Windows.Interop.HwndSource.FromHwnd(Controller);
+            if(source!=null && !source.IsDisposed && source.CompositionTarget!=null)
+                source.CompositionTarget.RenderMode=System.Windows.Interop.RenderMode.SoftwareOnly;
+            PanelTheme.Adjust(panel,Engine.Look,false,Engine.PanelLevel(Engine.Look));
+            panel.InvalidateMeasure();
+            panel.InvalidateVisual();
+            Diagnostics.Mark(DesktopEvent.SafePanel);
+        }
 
         // WPF 窗口钩子中只作标记，在消息返回后再撤销面板材质，避免重入。
         void LoseFrame(DesktopEvent reason)
@@ -237,16 +255,19 @@ namespace ClearBar
                 if(quitting || !composition.Pending)return;
                 ReleasePanelGlass();
                 PanelTheme.Adjust((Grid)Content,Engine.Look,false,Engine.PanelLevel(Engine.Look));
+                InvalidateVisual();
             }));
         }
 
         void RetryFrame()
         {
-            if(quitting || !composition.Due())return;
+            if(quitting || safePanel || !composition.Due())return;
             var hwnd=Controller;
             var source=System.Windows.Interop.HwndSource.FromHwnd(hwnd);
             if(source==null || source.IsDisposed || source.CompositionTarget==null)return;
             if(!composition.Recovered(PanelComposition.Extend(hwnd)))return;
+            var chrome=System.Windows.Shell.WindowChrome.GetWindowChrome(this);
+            if(chrome!=null && chrome.GlassFrameThickness.Left==0)chrome.GlassFrameThickness=new Thickness(-1);
             source.CompositionTarget.BackgroundColor=Colors.Transparent;
             SetBackdrop(hwnd);
             if(composition.Pending)return;
@@ -260,11 +281,11 @@ namespace ClearBar
         void SetBackdrop(IntPtr hwnd)
         {
             bool liquid=Engine.Look==PanelLook.Liquid;
-            int type=SystemParameters.HighContrast || Engine.SoftTheme || liquid?1:3;
+            int type=safePanel || SystemParameters.HighContrast || Engine.SoftTheme || liquid?1:3;
             glass=false;
             int hr=hwnd==IntPtr.Zero || composition.Pending?-1:DwmSetWindowAttribute(hwnd,38,ref type,4);
             if(hr==PanelComposition.Disabled)LoseFrame(DesktopEvent.AttributeLost);
-            if(hr!=0 ||
+            if(safePanel || hr!=0 ||
                 SystemParameters.HighContrast || Engine.SoftTheme || (liquid && !Engine.HardwareAcceleration))
             {
                 ReleasePanelGlass();
@@ -352,11 +373,14 @@ namespace ClearBar
             acceleration.Click+=delegate
             {
                 Diagnostics.Mark(DesktopEvent.Acceleration);
+                bool wasSafe=safePanel;
+                safePanel=false;
                 PanelTheme.SetAcceleration(acceleration.IsChecked==true,this);
-                if(Engine.Look==PanelLook.Liquid)
+                if(wasSafe || Engine.Look==PanelLook.Liquid)
                 {
+                    if(wasSafe)composition.Lost();
                     SetBackdrop(Controller);
-                    PanelTheme.Adjust(panel,Engine.Look,glass,Engine.GlassTransparency);
+                    PanelTheme.Adjust(panel,Engine.Look,glass,Engine.PanelLevel(Engine.Look));
                 }
                 DelaySave();
             };

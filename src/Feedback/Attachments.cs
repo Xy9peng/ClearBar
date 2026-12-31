@@ -11,7 +11,7 @@ namespace ClearBar
     // 仅在用户选择、粘贴或拖入时生成。名称用于本机列表，网络载荷使用固定序号。
     internal sealed class FeedbackFile
     {
-        internal const int MaxCount=3,MaxBytes=6*1024*1024;
+        internal const int MaxCount=20,MaxBytes=16*1024*1024;
         const int MaxSource=24*1024*1024;
         internal string Name,Type;
         internal byte[] Bytes;
@@ -138,14 +138,26 @@ namespace ClearBar
         }
 
         // 在 UI 线程取出当前数据，工作线程不再访问剪贴板或拖放源。
-        internal static Func<FeedbackFile[]> Prepare(IDataObject data,int available)
+        internal static Func<FeedbackFile[]> Prepare(IDataObject data,int available,int remaining=MaxBytes)
         {
-            if(available<1) throw new InvalidDataException();
+            if(available<1 || remaining<1) throw new InvalidDataException();
             if(data.GetDataPresent(DataFormats.FileDrop,false))
             {
                 var paths=data.GetData(DataFormats.FileDrop,false) as string[];
                 if(paths==null || paths.Length==0 || paths.Length>available) throw new InvalidDataException();
-                return ()=>Array.ConvertAll(paths,Read);
+                // 逐个读取，每个文件都扣除编码后的体积，不先把 20 个大图全部解码进内存。
+                var copy=(string[])paths.Clone();
+                return delegate
+                {
+                    int budget=remaining;
+                    var result=new FeedbackFile[copy.Length];
+                    for(int i=0;i<copy.Length;i++)
+                    {
+                        result[i]=Read(copy[i]);
+                        if((budget-=result[i].Bytes.Length)<0)throw new InvalidDataException();
+                    }
+                    return result;
+                };
             }
             var png=CopyData(data,"PNG");
             if(png!=null)

@@ -12,7 +12,7 @@ namespace ClearBar
         RestartOff, RestartSkipped, RestartFailed }
     internal enum DesktopEvent { Display, Shell, Suspend, Resume, Lock, Unlock, Connect, Disconnect,
         Composition, FrameLost, AttributeLost, FrameBack, Theme, PanelShow, PanelHide,
-        PanelTheme, Acceleration, ModeChange, Reapply, Render }
+        PanelTheme, Acceleration, ModeChange, Reapply, SafePanel, FirstPaint, Render }
 
     internal sealed class RuntimeTrace
     {
@@ -34,6 +34,7 @@ namespace ClearBar
         static readonly CultureInfo Inv=CultureInfo.InvariantCulture;
         static readonly Regex Schema=new Regex(
             @"\A~ (?:(?:"+string.Join("|",Enum.GetNames(typeof(RunState)))+@")|"+
+            @"Capture (?:"+string.Join("|",Enum.GetNames(typeof(FrameIssue)))+@")|"+
             @"Error (?:COM|Memory|Access|IO|State|Argument|Null|Native|Other) 0x[A-F0-9]{8}|"+
             @"Frame (?:DwmExtend|DwmCheck|Chrome|Dispatcher|WPF|External|(?:Panel|Taskbar|App|Other) [A-F0-9]{8}\+[A-F0-9]{8})|"+
             @"Panel (?:Simple|Soft|Liquid) GPU=[01] XAML=[01] Screens=[0-9]{1,2}|"+

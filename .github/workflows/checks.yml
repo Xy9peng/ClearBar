@@ -36,7 +36,10 @@ jobs:
 
       - name: Run offline feedback tests
         shell: pwsh
-        run: node .\services\Feedback.test.js
+        run: |
+          node .\services\Feedback.test.js
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node .\services\relay.test.js
 
   store:
     name: Windows x64 Store tests

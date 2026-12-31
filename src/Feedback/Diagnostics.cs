@@ -144,7 +144,7 @@ namespace ClearBar
         static readonly Regex Allowed=new Regex(
             @"\A[0-9]{14} (?:(?:[0-7] [0-8]|[36] 9) 0x[A-F0-9]{8} [01][0-2]|"+
             @"! (?:login|readTask|register|verifyTask|media|update|notice|feedback|crash|exit|app|taskbar) 0x[A-F0-9]{8}|"+
-            @"@ (?:Verify|Open|Init|Bridge|Connect|Retry|Wait|Partial|Send|Ready|Late) [0-9]{1,5} [0-9]{1,2}/[0-9]{1,2} 0x[A-F0-9]{8}|"+
+            @"@ (?:Verify|Open|Init|Bridge|Connect|Retry|Wait|Partial|Send|Ready|Late|Compatible) [0-9]{1,5} [0-9]{1,2}/[0-9]{1,2} 0x[A-F0-9]{8}|"+
             @"# ("+string.Join("|",Enum.GetNames(typeof(Step)))+@") [0-9]{1,6} [0-5][0-9]{2} "+
             @"(?:OK|DNS|Timeout|TLS|Proxy|HTTP|Connect|Closed|Network|Format|IO|Denied|State|Cancel|Other) 0x[A-F0-9]{8})\z");
 
@@ -294,6 +294,13 @@ namespace ClearBar
             lastError=error;
             Append(now,string.Format(CultureInfo.InvariantCulture,"{0} {1} 0x{2:X8} {3}{4}",mode,state,error,
                 Engine.NativePreferred?1:0,Engine.LetterMode));
+        }
+
+        // 同屏仅在原因变化时记录枚举值。原始位图、句柄和窗口名称不进入日志。
+        internal static void CaptureIssue(FrameIssue issue)
+        {
+            if(Engine.Logging && Enum.IsDefined(typeof(FrameIssue),issue))
+                Append(DateTime.UtcNow,"~ Capture "+issue);
         }
 
         // 只记录阶段变化，不保存窗口、设备标识、路径或任务栏内容。

@@ -66,6 +66,12 @@ function Get-ClearBarReleaseConfig([switch]$Msix,[switch]$UseLocalConfig) {
             if($fileInfo.Length -gt 16384 -or $fileInfo.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Invalid file'}
             $doc=[Text.Json.JsonDocument]::Parse([IO.File]::ReadAllText($file))
             foreach($entry in $doc.RootElement.EnumerateObject()) {
+                if($entry.Name -ceq 'feedbackChinaUrl'){
+                    if($settings.ContainsKey('feedbackChinaUrl')){throw 'Duplicate feedback route'}
+                    $settings.feedbackChinaUrl=$entry.Value.GetString()
+                    if(!$settings.feedbackChinaUrl){throw 'Empty feedback route'}
+                    continue
+                }
                 if($entry.Name -ceq 'delivery'){
                     if($delivery){throw 'Duplicate delivery'}
                     $delivery=Get-ClearBarDeliveryResource -Channel $channel -Value $entry.Value
@@ -78,7 +84,7 @@ function Get-ClearBarReleaseConfig([switch]$Msix,[switch]$UseLocalConfig) {
                 }
                 $settings[$entry.Name]=$value
             }
-            if($settings.Count -ne $keys.Count -or $settings.channel -cne $channel){throw 'Incorrect profile'}
+            if($settings.Count -ne ($keys.Count+[int]$settings.ContainsKey('feedbackChinaUrl')) -or $settings.channel -cne $channel){throw 'Incorrect profile'}
             if($delivery){$settings.delivery=$delivery}
             if($Msix -and ($settings.identity -cnotmatch '\A[A-Za-z0-9.-]{3,50}\z' -or
                !$settings.publisher.StartsWith('CN=') -or $settings.publisher.Length -le 3)) {
@@ -103,6 +109,12 @@ function Get-ClearBarReleaseConfig([switch]$Msix,[switch]$UseLocalConfig) {
             } catch {throw 'Invalid desktop delivery variable.'}
             finally {if($doc){$doc.Dispose()}}
         }
+    }
+    if(!$UseLocalConfig){
+        $settings.feedbackChinaUrl=if($Msix){$env:CLEARBAR_STORE_FEEDBACK_CN_URL}else{$env:CLEARBAR_FEEDBACK_CN_URL}
+    }
+    if($settings['feedbackChinaUrl'] -and $settings['feedbackChinaUrl'] -cnotmatch '\Ahttps://(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}/v1/feedback\z'){
+        throw 'Invalid domestic feedback endpoint.'
     }
     foreach($url in $settings['feedbackUrl'],$settings['countUrl']) {
         if($url -and $url -cnotmatch '\Ahttps://script\.google\.com/macros/s/[A-Za-z0-9_-]+/exec\z') {

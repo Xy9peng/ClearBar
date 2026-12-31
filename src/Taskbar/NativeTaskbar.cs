@@ -1,3 +1,4 @@
+// 2026/12/31 10:18:00  Xy9peng  旧材质交接前核对新端点的实际响应，保留旧通道完成撤销。
 // 2026/12/30 16:49:00  Xy9peng  v15 隔离已驻留的旧版输入法反色逻辑。
 // 2026/12/30 16:40:00  Xy9peng  v14 将输入法描边修正与驻留的旧版任务栏组件分开。
 // 2026/12/30 16:07:00  Xy9peng  v13 在原有前景位之后分别发送输入法和托盘箭头颜色。
@@ -104,7 +105,22 @@ namespace ClearBar
             return shell!=0 && probe.Owner(bar)==shell && probe.HasBridge(bar);
         }
 
+        // .18 正式版只支持旧的前景协议。仅在新组件初始化成功、等候超时后核实已有的材质端点。
+        internal bool Previous;
+        internal virtual IntPtr CurrentReceiver(IntPtr bar){return FindReceiver(bar,Channel);}
+
+        // 交接前只读探测，保持 Previous 不变，撤销仍走原通道。连续无响应时限制探测频率。
+        internal bool CurrentReady(IntPtr bar)
+        {
+            IntPtr receiver=CurrentReceiver(bar);
+            return receiver!=IntPtr.Zero && ReadAppearance(receiver,32)>0 && CurrentReceiver(bar)==receiver;
+        }
         internal virtual IntPtr Receiver(IntPtr bar)
+        {
+            return FindReceiver(bar,Previous?"ClearBar.TaskbarBrush.v10":Channel);
+        }
+
+        IntPtr FindReceiver(IntPtr bar,string channel)
         {
             uint shell=Shell;
             if(shell==0 || probe.Owner(bar)!=shell) return IntPtr.Zero;
@@ -117,7 +133,7 @@ namespace ClearBar
                 if(child==IntPtr.Zero) return match;
                 if(probe.Owner(child)!=shell) continue;
                 string name=bar.ToInt64().ToString(CultureInfo.InvariantCulture)+"."+child.ToInt64().ToString(CultureInfo.InvariantCulture);
-                IntPtr window=Probe.FindWindowEx(MessageOnly,IntPtr.Zero,Channel,name);
+                IntPtr window=Probe.FindWindowEx(MessageOnly,IntPtr.Zero,channel,name);
                 if(window==IntPtr.Zero || probe.Owner(window)!=shell) continue;
                 if(match!=IntPtr.Zero) return IntPtr.Zero;
                 match=window;
@@ -163,12 +179,14 @@ namespace ClearBar
         /// <summary>只读核对 bar 的 receiver 是否支持独立图标及布局回执。旧版返回 0，超时或端点变化返回负数。</summary>
         internal virtual int AppearanceStatus(IntPtr bar,IntPtr receiver)
         {
+            return receiver==IntPtr.Zero || Receiver(bar)!=receiver?-1:ReadAppearance(receiver,100);
+        }
+
+        // 仅查询已确认归属的端点。无效回复返回 0，超时返回负数。
+        internal virtual int ReadAppearance(IntPtr receiver,uint timeout)
+        {
             IntPtr reply;
-            if(receiver==IntPtr.Zero || Receiver(bar)!=receiver ||
-                SendMessageTimeout(receiver,0x8359,IntPtr.Zero,IntPtr.Zero,0x22,100,out reply)==IntPtr.Zero)
-            {
-                return -1;
-            }
+            if(SendMessageTimeout(receiver,0x8359,IntPtr.Zero,IntPtr.Zero,0x22,timeout,out reply)==IntPtr.Zero)return -1;
             long state=reply.ToInt64();
             return state>=0x43490000 && state<=0x4349ffff?(int)state:0;
         }
@@ -311,7 +329,7 @@ namespace ClearBar
     }
 
     internal enum NativeResult { Waiting, Active, Fallback, Restoring }
-    internal enum NativeStage { Verify, Open, Init, Bridge, Connect, Retry, Wait, Partial, Send, Ready, Late }
+    internal enum NativeStage { Verify, Open, Init, Bridge, Connect, Retry, Wait, Partial, Send, Ready, Late, Compatible }
 
     // All-or-nothing across displays. A timeout may have applied a brush, so track even
     // the last unacknowledged endpoint until it explicitly resets or disappears.
@@ -324,6 +342,7 @@ namespace ClearBar
         const int DiscoveryMs=7500;
         static readonly int[] LateChecks={2000,5000,12000};
         int started,retryAt,lateStart,lateIndex;
+        int? lastProbe;
         bool discovering,blocked,retried;
         // 2026/12/29 17:47:09  Xy9peng  记录阻塞阶段。仅在合成也不可用、系统组件已就绪时重新交接。
         NativeStage failureStage;
@@ -331,7 +350,7 @@ namespace ClearBar
         NativeStage? previous;
         internal int LastError { get; private set; }
         internal NativeTaskbar(NativeTransport transport){api=transport;}
-        internal bool? StartSupport(IntPtr bar){return api.StartSupport(bar);}
+        internal bool? StartSupport(IntPtr bar){return api.Previous?false:api.StartSupport(bar);}
         StartOptions refused,layoutRefused;
         // 绑定当前屏幕的原生接收窗口。旧版只发旧命令，不因图标请求放弃整条任务栏。
         IntPtr iconReceiver;
@@ -355,7 +374,7 @@ namespace ClearBar
         internal bool CanMoveStart(StartOptions choice)
         {
             bool due=retryChoice==choice && unchecked(api.Ticks-retryLayoutAt)>=0;
-            return choice.Left && choice.Requested && !System.Windows.SystemParameters.HighContrast &&
+            return !api.Previous && choice.Left && choice.Requested && !System.Windows.SystemParameters.HighContrast &&
                 (due || (choice!=layoutRefused && choice!=refused));
         }
 
@@ -374,12 +393,15 @@ namespace ClearBar
             IntPtr active;
             return StartMoved && targets.TryGetValue(bar,out active) && active==receiver;
         }
+        internal bool Compatibility {get{return Active && api.Previous;}}
         internal bool Active { get { return targets.Count>0; } }
         internal bool PollSoon { get { return discovering && unchecked(api.Ticks-started)<DiscoveryMs; } }
         internal int Count { get { return targets.Count; } }
         internal static bool Supports(int style){return style>=0 && style<=2;}
         internal void Retry()
         {
+            lastProbe=null;
+            if(!Active)api.Previous=false;
             refused=layoutRefused=null;
             retryChoice=null;
             attempts=0;
@@ -394,21 +416,28 @@ namespace ClearBar
             lateIndex=LateChecks.Length;
         }
 
+        // 只有在新的桌面恢复事件到达后，才允许失败的屏幕再次发现。权限和文件校验错误仍须手动处理。
+        internal bool CanRediscover
+        {
+            get{return blocked && (LastError==258 || failureStage==NativeStage.Send || Transient(LastError));}
+        }
+
         // 仅观察迟到的端点。全屏就绪前不停止合成，不重复初始化已成功或仍在进行的连接。
         internal bool LateReady(bool missingFrame=false)
         {
             if(!blocked || Active) return false;
             int elapsed=unchecked(api.Ticks-lateStart);
             bool due=lateIndex<LateChecks.Length && elapsed>=LateChecks[lateIndex];
-            bool recover=missingFrame && !reclaimed &&
-                (LastError==258 || failureStage==NativeStage.Send || Transient(LastError));
+            // 初始化返回异常时也可能已有同一 Explorer 创建的接收端。只核对现有回执，不再次初始化。
+            bool existing=failureStage==NativeStage.Connect && LastError==unchecked((int)0x8000FFFF);
+            bool recover=missingFrame && !reclaimed && (CanRediscover || existing);
             if(!due && !recover) return false;
             if(due) lateIndex++;
             uint current=api.Shell;
             if(current==0) return false;
             if(current!=shell)
             {
-                if(!missingFrame) return false;
+                if(!missingFrame || existing) return false;
                 Retry();
                 return true;
             }
@@ -445,7 +474,7 @@ namespace ClearBar
                 }
                 targets.Remove(bar);
             }
-            if(!Active){AppliedStart=null;StartMoved=false;}
+            if(!Active){AppliedStart=null;StartMoved=false;api.Previous=false;}
             return restored;
         }
 
@@ -546,6 +575,21 @@ namespace ClearBar
             }
             if(bars.Count==0 || shell==0)
                 return Restore(client)?NativeResult.Waiting:NativeResult.Restoring;
+            // 单屏会话各自交接。新接收端迟到时，先通过原通道撤销，避免两个画刷互相覆盖。
+            if(api.Previous)
+            {
+                bool switchChannel=labels || bars.Count!=1;
+                if(!switchChannel && (!lastProbe.HasValue || unchecked(api.Ticks-lastProbe.Value)>=2000))
+                {
+                    switchChannel=api.CurrentReady(bars[0]);
+                    lastProbe=switchChannel?(int?)null:api.Ticks;
+                }
+                if(switchChannel)
+                {
+                    if(!Restore(client))return NativeResult.Restoring;
+                    Retry();
+                }
+            }
             var receivers=new Dictionary<IntPtr,IntPtr>();
             foreach(var bar in bars)
             {
@@ -564,16 +608,32 @@ namespace ClearBar
             }
             if(changed)
             {
+                bool legacy=api.Previous;
                 if(!Restore(client)){return NativeResult.Restoring;}
                 Retry();
+                // 原接收端消失或被替换，不得向刚枚举的旧句柄发送新版前景命令。
+                if(legacy)return NativeResult.Waiting;
             }
             if(receivers.Count!=bars.Count)
             {
                 if(!Restore(client)) return NativeResult.Restoring;
-                return Discover(client,bars,receivers.Count);
+                // 仅限已完成初始化却未收到端点的本屏。拒绝访问、未知版本和未完成的连接均不尝试。
+                if(labels || bars.Count!=1 || !discovering || previous!=NativeStage.Wait ||
+                    unchecked(api.Ticks-started)<DiscoveryMs || !api.HasBridge(bars[0]))
+                    return Discover(client,bars,receivers.Count);
+                lastProbe=null;
+                api.Previous=true;
+                var legacy=api.Receiver(bars[0]);
+                if(legacy==IntPtr.Zero || api.AppearanceStatus(bars[0],legacy)<=0)
+                {
+                    api.Previous=false;
+                    return Discover(client,bars,receivers.Count);
+                }
+                receivers.Add(bars[0],legacy);
+                api.Trace(NativeStage.Compatible,unchecked(api.Ticks-started),1,1,0);
             }
             // 分段只请求前景。高对比度下四组都交还 Windows。
-            bool contrast=System.Windows.SystemParameters.HighContrast;
+            bool contrast=api.Previous || System.Windows.SystemParameters.HighContrast;
             int letters=contrast?0:profile.LetterMode;
             int icons=contrast?0:profile.IconMode;
             int input=contrast?0:profile.InputMode;
@@ -609,13 +669,13 @@ namespace ClearBar
                 attempts=0;
                 retryChoice=null;
             }
-            bool move=CanMoveStart(choice);
+            bool move=!api.Previous && CanMoveStart(choice);
             if(move && choice==retryChoice)
             {
                 layoutRefused=refused=null;
                 retryChoice=null;
             }
-            byte[] packet=CanStart(choice)?choice.Packet(command,move):null;
+            byte[] packet=!api.Previous && CanStart(choice)?choice.Packet(command,move):null;
             if(choice!=refused)LegacyStart=false;
             bool all=packet!=null;
             foreach(var bar in bars)
@@ -663,7 +723,7 @@ namespace ClearBar
                 }
             }
             // 旧组件、超时及未知端点不重复移动。主动重试或 Explorer 更换后重新协商。
-            if(experiment && !all)refused=choice;
+            if(experiment && !all && !api.Previous)refused=choice;
             AppliedStart=all?choice:null;
             StartMoved=all && move;
             // A later topology change gets its own discovery window.

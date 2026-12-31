@@ -32,9 +32,9 @@
 
 <br>
 
-<img src="vi-VN/panel-1.0.20261230.22.png" width="31%" alt="Trang chính với thanh tác vụ trong suốt"> <img src="vi-VN/displays-1.0.20261230.21.png" width="31%" alt="Sơ đồ màn hình với hai kiểu riêng"> <img src="vi-VN/menus-1.0.20261230.21.png" width="31%" alt="Thanh tác vụ và menu · Dùng nền thanh tác vụ · Thử nghiệm">
+<img src="vi-VN/panel-1.0.20261231.23.png" width="31%" alt="Trang chính với thanh tác vụ trong suốt"> <img src="vi-VN/displays-1.0.20261231.23.png" width="31%" alt="Sơ đồ màn hình với hai kiểu riêng"> <img src="vi-VN/menus-1.0.20261231.23.png" width="31%" alt="Thanh tác vụ và menu · Dùng nền thanh tác vụ · Thử nghiệm">
 
-[**Xem trước giao diện · 1.0.20261230.22**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261230.22)<br>
+[**Xem trước giao diện · 1.0.20261231.23**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261231.23)<br>
 Thanh tác vụ trong suốt trên màn hình chính và dùng Acrylic trên màn hình phụ. Chọn màn hình trên sơ đồ để chỉnh. Dấu ★ chỉ màn hình chính.
 
 </div>
@@ -58,7 +58,8 @@ Thanh tác vụ trong suốt trên màn hình chính và dùng Acrylic trên mà
 - **12 ngôn ngữ** · Chọn ngôn ngữ hiển thị trong mục **Điều khiển → Ngôn ngữ**. Bạn cũng có thể chỉnh độ trong suốt của bảng, bật khởi động khi đăng nhập và tự khởi động lại sau sự cố.
 - **Cập nhật và thông báo** · Bật hoặc tắt riêng từng loại thông báo. Cài bản cập nhật trong ứng dụng hoặc tải thủ công từ GitHub. Cuộn xuống trên Trang chủ để xem thông báo và kiểm tra cập nhật. Sau khi cập nhật, chỉ ClearBar mở lại.
 - **Quay lại bản ổn định trước** · Trên màn hình cập nhật, chọn **Về bản trước** rồi xác nhận để quay lại bản ổn định liền trước. Bản cũ có thể thiếu các bản sửa lỗi gần đây và không giữ được những cài đặt chỉ có ở bản mới.
-- **Phản hồi** · Khi bật ghi nhật ký, nhật ký chẩn đoán được chọn sẵn. Bạn có thể xem trước hoặc bỏ chọn trong **Điều khiển → Phản hồi**. Khi tắt ghi nhật ký, ứng dụng không đính kèm nhật ký.
+- **Phản hồi** · Khi bật ghi nhật ký, nhật ký chẩn đoán được chọn sẵn. Bạn có thể xem trước hoặc bỏ chọn trong **Điều khiển → Phản hồi**. Khi tắt ghi nhật ký, ứng dụng không đính kèm nhật ký. [Biểu mẫu phản hồi và giới hạn tệp](vi-VN/feedback-1.0.20261231.23.png) · Bạn có thể đính kèm tối đa 20 tệp với tổng dung lượng 16 MiB. Trình cài đặt sẽ thử lại nếu tệp đang được sử dụng và cố khôi phục tệp cũ nếu cập nhật thất bại.
+- Chạy `特殊情况日志上传反馈点这个.exe` trong thư mục cài đặt sẽ gửi ngay nhật ký chẩn đoán mới nhất đã lọc mà không hỏi lại. Dùng biểu mẫu phản hồi nếu muốn xem trước.
 
 - **Quyền riêng tư và gỡ cài đặt** · Nếu bạn đồng ý thống kê, ứng dụng chỉ gửi một mã ngẫu nhiên. Nút gỡ ở cuối trang phản hồi cần xác nhận hai lần. Tệp cá nhân được giữ lại.
 
@@ -76,7 +77,7 @@ Khi đóng bảng, ClearBar vẫn chạy trong khay hệ thống. Trước khi c
 
 ### So sánh hai hiệu ứng trên cùng một nền
 
-[Bản xem trước tích hợp · 1.0.20261230.22](../../src/UI/GlassPreview.cs) · Áp dụng Kính lỏng hoặc Mờ Gaussian cho toàn bộ thanh tác vụ hoặc từng phần.
+[Bản xem trước tích hợp · 1.0.20261231.23](../../src/UI/GlassPreview.cs) · Áp dụng Kính lỏng hoặc Mờ Gaussian cho toàn bộ thanh tác vụ hoặc từng phần.
 
 | Kính lỏng · Khúc xạ ở viền | Mờ Gaussian · Làm mờ đều |
 | :---: | :---: |

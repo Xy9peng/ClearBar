@@ -15,6 +15,10 @@ foreach($id in 'gitFeedback','gitCount','storeFeedback','localFeedback','localCo
     $urls[$id]='https://'+'script.google.com/macros/s/'+$marker+'_'+$id+'/exec'
 }
 
+foreach($id in 'gitCN','storeCN','localCN') {
+    $urls[$id]='https://'+$id+'.example.invalid/v1/feedback'
+}
+
 function Test-ClearBarRelease([string]$Channel,[string[]]$Expected,[hashtable]$Config,[switch]$Reject) {
     [string[]]$flags=if($Channel -eq 'github') { '-CandidateOnly','-CompositeOnly' } else { '-Msix' }
     $other=if($Channel -eq 'github') { 'store' } else { 'github' }
@@ -33,7 +37,7 @@ function Test-ClearBarRelease([string]$Channel,[string[]]$Expected,[hashtable]$C
     $after=if(Test-Path -LiteralPath $sibling) { (Get-FileHash -LiteralPath $sibling).Hash }
     if($before -ne $after) { throw "$Channel modified the $other executable." }
     if($Reject) {
-        $reason=if($Config){'Invalid (github|store)\.release\.json|Feedback and count endpoints must differ'}
+        $reason=if($Config){'Invalid (github|store)\.release\.json|Feedback and count endpoints must differ|Invalid domestic feedback endpoint'}
                 else{'Invalid desktop delivery variable'}
         if(!$code -or $log -notmatch $reason) {
             throw "$Channel did not reject the invalid settings as expected."
@@ -45,6 +49,16 @@ function Test-ClearBarRelease([string]$Channel,[string[]]$Expected,[hashtable]$C
         throw "$Channel $flags failed ($code) after $checks checks in $work."
     }
     $bytes=[Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($exe))
+    $tool=Join-Path (Split-Path -Parent $exe) '特殊情况日志上传反馈点这个.exe'
+    if($Channel -eq 'github') {
+        if(!(Test-Path -LiteralPath $tool) -or (Get-Item -LiteralPath $tool).VersionInfo.ProductVersion -cne
+            (Get-Item -LiteralPath $exe).VersionInfo.ProductVersion) {throw 'Missing or mismatched quick reporter.'}
+        $toolBytes=[Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($tool))
+        foreach($id in $urls.Keys) {
+            $wanted=($id -in $Expected -and $id -match 'Feedback$|CN$')
+            if($toolBytes.Contains($urls[$id]) -ne $wanted) {throw "Incorrect quick report endpoint ($id)."}
+        }
+    } elseif(Test-Path -LiteralPath $tool){throw 'Unexpected Store reporter.'}
     $d=$Config.delivery
     if(!$Config -and $env:CLEARBAR_DELIVERY_JSON -and $Channel -eq 'github'){
         $d=$env:CLEARBAR_DELIVERY_JSON|ConvertFrom-Json
@@ -62,7 +76,7 @@ function Test-ClearBarRelease([string]$Channel,[string[]]$Expected,[hashtable]$C
 }
 
 try {
-    foreach($name in 'CLEARBAR_FEEDBACK_URL','CLEARBAR_COUNT_URL','CLEARBAR_STORE_FEEDBACK_URL','CLEARBAR_CONFIG_DIR','CLEARBAR_DELIVERY_JSON') {
+    foreach($name in 'CLEARBAR_FEEDBACK_URL','CLEARBAR_COUNT_URL','CLEARBAR_STORE_FEEDBACK_URL','CLEARBAR_CONFIG_DIR','CLEARBAR_DELIVERY_JSON','CLEARBAR_FEEDBACK_CN_URL','CLEARBAR_STORE_FEEDBACK_CN_URL') {
         $saved[$name]=[Environment]::GetEnvironmentVariable($name)
         Set-Item -LiteralPath "Env:$name" -Value $null
     }
@@ -82,10 +96,12 @@ try {
     Test-ClearBarRelease store @()
     $env:CLEARBAR_FEEDBACK_URL=$urls.gitFeedback
     $env:CLEARBAR_COUNT_URL=$urls.gitCount
-    Test-ClearBarRelease github gitFeedback,gitCount
+    $env:CLEARBAR_FEEDBACK_CN_URL=$urls.gitCN
+    Test-ClearBarRelease github gitFeedback,gitCount,gitCN
     Test-ClearBarRelease store @()
     $env:CLEARBAR_STORE_FEEDBACK_URL=$urls.storeFeedback
-    Test-ClearBarRelease store storeFeedback
+    $env:CLEARBAR_STORE_FEEDBACK_CN_URL=$urls.storeCN
+    Test-ClearBarRelease store storeFeedback,storeCN
 
     # 本地配置应整体替代环境参数，不能混用两套来源。
     [void][IO.Directory]::CreateDirectory($configDir)
@@ -93,7 +109,10 @@ try {
     $github=@{channel='github';feedbackUrl=$urls.localFeedback;countUrl=$urls.localCount}
     $store=@{channel='store';identity='Example.ClearBar';publisher='CN=00000000-0000-0000-0000-000000000001';
         publisherDisplayName='Example';feedbackUrl=$urls.localStore}
-    Test-ClearBarRelease github localFeedback,localCount $github
+    Test-ClearBarRelease github -Config ($github+@{feedbackChinaUrl='http://relay.example.org/v1/feedback'}) -Reject
+    Test-ClearBarRelease store -Config ($store+@{feedbackChinaUrl=($urls.localCN+'?key='+$marker)}) -Reject
+    $github.feedbackChinaUrl=$urls.localCN
+    Test-ClearBarRelease github localFeedback,localCount,localCN $github
     Test-ClearBarRelease store localStore $store
     Test-ClearBarRelease github -Config @{channel='store';feedbackUrl=$urls.localStore} -Reject
     Test-ClearBarRelease store -Config $github -Reject
@@ -108,20 +127,20 @@ try {
     $urls.storeOrigin='https://store-test-00000.cos.ap-shanghai.myqcloud.com'
     $public=@{origin=$urls.gitOrigin;modulus=$modulus;feeds='rnp'}
     $notice=@{origin=$urls.storeOrigin;modulus=$modulus;feeds='n'}
-    Test-ClearBarRelease github localFeedback,localCount,gitOrigin ($github+@{delivery=$public})
+    Test-ClearBarRelease github localFeedback,localCount,localCN,gitOrigin ($github+@{delivery=$public})
     Test-ClearBarRelease store localStore,storeOrigin ($store+@{delivery=$notice})
-    Test-ClearBarRelease github gitFeedback,gitCount
+    Test-ClearBarRelease github gitFeedback,gitCount,gitCN
     # 主公钥放第二位，确保能用候选程序的真实内嵌资源回验，且商店版忽略桌面变量。
     $extra=& "$root\build\delivery.ps1" -Kind Fixture
     $second=[IO.File]::ReadAllText((Join-Path $root "$extra\Delivery.public")).Split('|')[1]
     $pair=@{origin=$urls.gitOrigin;modulus=$second;secondaryModulus=$modulus;feeds='rnp'}
     $env:CLEARBAR_DELIVERY_JSON=$pair|ConvertTo-Json -Compress
-    Test-ClearBarRelease github gitFeedback,gitCount,gitOrigin
-    Test-ClearBarRelease store storeFeedback
+    Test-ClearBarRelease github gitFeedback,gitCount,gitCN,gitOrigin
+    Test-ClearBarRelease store storeFeedback,storeCN
     Test-ClearBarRelease store localStore,storeOrigin ($store+@{delivery=($notice+@{secondaryModulus=$second})})
     $env:CLEARBAR_DELIVERY_JSON='{"unexpected":"'+$marker+'"}'
     Test-ClearBarRelease github -Reject
-    Test-ClearBarRelease github localFeedback,localCount,gitOrigin ($github+@{delivery=$pair})
+    Test-ClearBarRelease github localFeedback,localCount,localCN,gitOrigin ($github+@{delivery=$pair})
     $env:CLEARBAR_DELIVERY_JSON=$null
     foreach($invalid in $modulus,'', 'invalid'){
         Test-ClearBarRelease github -Config ($github+@{delivery=($public+@{secondaryModulus=$invalid})}) -Reject

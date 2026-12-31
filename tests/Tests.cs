@@ -885,6 +885,21 @@ partial class Tests
         int[] data=new int[1920*48];
         var histogram=new int[256];
         Assert(!BarImage.Separate(data,1920,48,histogram),"empty capture rejected");
+        Assert(BarImage.TryParent(FrameIssue.Foreground,false,false,false) &&
+            BarImage.TryParent(FrameIssue.Print,false,false,false) &&
+            !BarImage.TryParent(FrameIssue.Geometry,false,false,false) &&
+            !BarImage.TryParent(FrameIssue.Print,false,true,false) &&
+            !BarImage.TryParent(FrameIssue.Print,true,false,false) &&
+            !BarImage.TryParent(FrameIssue.Print,false,false,true),"one verified parent retry only on missing first frame");
+        int delay=0;
+        foreach(int expected in new[]{5,10,20,30,30})
+        {
+            delay=TaskbarLayer.RetrySeconds(delay);
+            Assert(delay==expected,"bounded missing frame retry "+expected);
+        }
+        Assert(Diagnostics.ValidLine("20261231093000 ~ Capture Foreground") &&
+            !Diagnostics.ValidLine("20261231093000 ~ Capture Foreground other") &&
+            Diagnostics.ValidLine("20261231093000 @ Compatible 7700 1/1 0x00000000"),"fixed capture diagnostics without raw input");
         // 在不带 UI 同步上下文的线程回放首帧，空帧和过期会话都不能提交旧画面。
         int samples=0,checks=0;
         Func<int,int,bool> readFirst=(validAt,expireAt)=>Task.Run(()=>TaskbarLayer.FirstFrame(
@@ -1891,6 +1906,14 @@ partial class Tests
             Queries++;
             return Receiver(bar)==receiver?Appearance:-1;
         }
+        internal bool Recycled;
+        internal override int ReadAppearance(IntPtr receiver,uint timeout)
+        {
+            Queries++;
+            int status=CurrentReceiver((IntPtr)1)==receiver?Appearance:-1;
+            if(Recycled)Receivers=0;
+            return status;
+        }
         /// <summary>返回测试任务栏 bar 的能力，测试不连接系统任务栏。</summary>
         internal override bool? StartSupport(IntPtr bar){return !Older;}
         internal override bool SendStart(IntPtr bar,IntPtr receiver,IntPtr client,byte[] data,out bool applied)
@@ -1900,7 +1923,11 @@ partial class Tests
             applied=!Older && RecognizeStart && (!RefuseLayout || (data[4]&1)==0);
             return !Older && Send(bar,receiver,client,BitConverter.ToInt32(data,0));
         }
-        internal bool Bridge=true;
+        internal bool Bridge=true,HasPrevious;
+        internal override IntPtr CurrentReceiver(IntPtr bar)
+        {
+            return (int)bar<=Receivers?(IntPtr)(Explorer*100+(int)bar):IntPtr.Zero;
+        }
         internal int Now,Result=unchecked((int)0x80070005);
         internal System.Threading.Tasks.Task<int> Pending;
         internal List<NativeStage> Stages=new List<NativeStage>();
@@ -1917,7 +1944,8 @@ partial class Tests
         }
         internal override IntPtr Receiver(IntPtr bar)
         {
-            return (int)bar<=Receivers?(IntPtr)(Explorer*100+(int)bar):IntPtr.Zero;
+            if(Previous)return HasPrevious?(IntPtr)(Explorer*100+50+(int)bar):IntPtr.Zero;
+            return CurrentReceiver(bar);
         }
         internal override bool Send(IntPtr bar,IntPtr receiver,IntPtr client,int command)
         {
@@ -1999,6 +2027,43 @@ partial class Tests
         api.Receivers=2;
         Assert(native.LateReady() && apply()==NativeResult.Active && api.Connects==1,"late XAML after 0x102 avoids duplicate initialization");
         native.Restore(client);
+        // 升级后初始化成功，但新端点迟迟未出现。只借用同一任务栏已验证的旧材质，随后先还原再交接。
+        api=new TestTransport{Displays=1,Receivers=0,Result=0,HasPrevious=true,Appearance=0x43490000};
+        native=new NativeTaskbar(api);
+        var requested=new DisplayProfile{InputMode=1,ArrowMode=2,LetterMode=2,IconMode=1};
+        Assert(apply()==NativeResult.Waiting && !api.Previous,"new endpoint has priority during discovery");
+        api.Now=7800;
+        Assert(native.Apply(client,0,0,null,requested)==NativeResult.Active && native.Compatibility &&
+            api.Current[(IntPtr)1]==(1|(100<<8)) && api.StartRequests==0 && api.Connects==1,
+            "reuse verified previous material after a successful init and a missing receiver");
+        api.Receivers=1;
+        api.Appearance=-1;
+        Assert(apply()==NativeResult.Active && native.Compatibility && api.Current.Count==1,
+            "keep working material until a late current receiver acknowledges");
+        int probes=api.Queries;
+        Assert(apply()==NativeResult.Active && api.Queries==probes,"do not probe a hung replacement on every frame");
+        api.Now+=2200;
+        api.Appearance=0;
+        Assert(apply()==NativeResult.Active && native.Compatibility,"ignore unrecognized current endpoint");
+        api.Now+=2200;
+        api.Appearance=0x43490000;
+        api.Recycled=true;
+        Assert(apply()==NativeResult.Active && native.Compatibility,"a receiver lost during negotiation cannot take ownership");
+        api.Recycled=false;
+        api.Receivers=1;
+        api.Now+=2200;
+        api.HoldRestore=true;
+        Assert(apply()==NativeResult.Restoring && api.Previous,"never layer generations on failed restore");
+        api.HoldRestore=false;
+        Assert(native.Apply(client,0,0,null,requested)==NativeResult.Active && !native.Compatibility &&
+            api.Connects==1 && (api.Current[(IntPtr)1]>>20)==9,"prefer late current endpoint after releasing old material");
+        native.Restore(client);
+        api=new TestTransport{Displays=1,Receivers=0,Result=0,HasPrevious=true,Appearance=-1};
+        native=new NativeTaskbar(api);
+        apply();
+        api.Now=7800;
+        Assert(apply()==NativeResult.Fallback && !api.Previous && api.Current.Count==0,
+            "no compatibility writes without a response from the previous receiver");
         var source=new System.Threading.Tasks.TaskCompletionSource<int>();
         api=new TestTransport{Receivers=0,Pending=source.Task,Now=int.MaxValue-100};
         native=new NativeTaskbar(api);
@@ -2045,9 +2110,21 @@ partial class Tests
         api.Now=800;
         Assert(apply()==NativeResult.Fallback && apply()==NativeResult.Fallback && api.Connects==2 &&
             !native.LateReady() && api.Failures==1,"repeat RPC failure stops after one retry");
+        Assert(native.CanRediscover,"desktop recovery may retry a transient failure");
+        api=new TestTransport{Receivers=0,Result=unchecked((int)0x8000FFFF)};
+        native=new NativeTaskbar(api);
+        Assert(apply()==NativeResult.Fallback && !native.CanRediscover && !native.LateReady(true),
+            "unexpected initialization failure does not loop");
+        api.Receivers=2;
+        api.Appearance=-1;
+        Assert(!native.LateReady(true),"ignore a late receiver without a valid appearance response");
+        api.Appearance=0x43490000;
+        Assert(!native.LateReady() && native.LateReady(true) && apply()==NativeResult.Active && api.Connects==1,
+            "a healthy existing XAML receiver can replace failed capture without another initialization");
+        native.Restore(client);
         api=new TestTransport{Receivers=0,Result=unchecked((int)0x80070005)};
         native=new NativeTaskbar(api);
-        Assert(apply()==NativeResult.Fallback,"permission failure remains a hard failure");
+        Assert(apply()==NativeResult.Fallback && !native.CanRediscover,"permission failure remains a hard failure");
         api.Receivers=2;
         api.Appearance=0x43490000;
         Assert(!native.LateReady(true) && api.Connects==1 && api.Queries==0,"failed composite never overrides a permission failure");
@@ -2446,13 +2523,90 @@ partial class Tests
         var rollback22=Updates.Previous(nextStable,(url,limit)=>list(entry(nextStable)+","+entry(current)+","+entry(target)));
         Assert(Updates.Decode(System.Text.Encoding.UTF8.GetBytes(entry(nextStable)),current).NewVersion &&
             rollback22.Tag==current && Upgrade.SelectPrevious(rollback22,nextStable)!=null,".21 upgrades to .22 and remains the rollback target");
+        const string stable23="1.0.20261231.23";
+        var rollback23=Updates.Previous(stable23,(url,limit)=>list(entry(stable23)+","+entry(nextStable)+","+entry(current)));
+        Assert(Updates.Decode(System.Text.Encoding.UTF8.GetBytes(entry(stable23)),nextStable).NewVersion &&
+            rollback23.Tag==nextStable && Upgrade.SelectPrevious(rollback23,stable23)!=null,".22 upgrades to .23 and remains the rollback target");
+    }
+
+    // 用隔离的候选文件回放升级、撤销与降级。不会启动日志工具、安装器或读取真实设置。
+    static void CheckHandoff(string path,Assembly app)
+    {
+        var wait=new Upgrade.Cleanup();
+        Assert(!wait.Due(1000,true,false) && !wait.Due(5999,true,false) && !wait.Due(6000,false,false)
+            && !wait.Due(7000,true,false) && wait.Due(12000,true,false),"require five stable seconds after the last interruption");
+        wait=new Upgrade.Cleanup();
+        Assert(!wait.Due(0,true,true) && !wait.Due(59999,true,true) && wait.Due(60000,true,true),
+            "defer a busy component retry for one minute");
+        string folder=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"rb-"+Guid.NewGuid().ToString("N").Substring(0,8));
+        Directory.CreateDirectory(folder);
+        string original=Path.Combine(Path.GetDirectoryName(path),Upgrade.Reporter);
+        string tool=Path.Combine(folder,Upgrade.Reporter),exe=Path.Combine(folder,"ClearBar.exe");
+        string digest;
+        using(var reader=new StreamReader(app.GetManifestResourceStream("QuickReport.sha256")))digest=reader.ReadToEnd();
+        using(var read=File.OpenRead(original))Assert(digest==Upgrade.Hash(read),"candidate bound to the exact report tool");
+        var reportVersion=System.Diagnostics.FileVersionInfo.GetVersionInfo(original);
+        Assert(reportVersion.FileVersion==app.GetName().Version.ToString() &&
+            reportVersion.ProductVersion==System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion,
+            "report tool and application have matching file and product versions");
+        string current=System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion;
+        try
+        {
+            File.WriteAllText(tool,"unrelated");
+            Assert(Upgrade.StageReporter(tool,digest)==null && File.ReadAllText(tool)=="unrelated","leave unknown tool unchanged");
+            File.Copy(original,tool,true);
+            // 模拟实时扫描短暂占用。只允许在同份文件解锁后继续交接。
+            string backup=null;
+            using(var held=File.OpenRead(tool))
+            {
+                var unlock=Task.Run(delegate{System.Threading.Thread.Sleep(180);held.Dispose();});
+                try{backup=Upgrade.StageReporter(tool,digest);}catch(IOException){}
+                finally{unlock.Wait();}
+            }
+            Assert(backup!=null && !File.Exists(tool),"short reporter lock is retried before upgrade");
+            if(backup==null)backup=Upgrade.StageReporter(tool,digest);
+            Assert(backup!=null && !File.Exists(tool),"temporarily retire matched reporter before replacing application");
+            using(var held=File.Open(backup,FileMode.Open,FileAccess.Read,FileShare.None))
+            {
+                var unlock=Task.Run(delegate{System.Threading.Thread.Sleep(180);held.Dispose();});
+                try{Upgrade.FinishReporter(tool,backup,current,false);}catch(IOException){}
+                finally{unlock.Wait();}
+            }
+            Assert(File.Exists(tool) && !File.Exists(backup),"restore retries a temporarily locked backup");
+            if(!File.Exists(tool))Upgrade.FinishReporter(tool,backup,current,false);
+            Assert(File.Exists(tool) && !File.Exists(backup),"failed downgrade restores helper");
+            backup=Upgrade.StageReporter(tool,digest);
+            File.Copy(path,tool);
+            Upgrade.FinishReporter(tool,backup,current,false);
+            Assert(File.Exists(backup) && new FileInfo(tool).Length==new FileInfo(path).Length,
+                "helper restore never overwrites an unrelated executable");
+            File.Delete(tool);
+            Upgrade.FinishReporter(tool,backup,current,true);
+            Assert(!File.Exists(tool) && !File.Exists(backup),"old package without a reporter leaves no newer uploader");
+            File.Copy(path,exe);
+            backup=Upgrade.BackupPath(exe);
+            File.Move(exe,backup);
+            string other=exe+".update-"+new string('A',64)+".old";
+            File.Copy(path,other);
+            Upgrade.CleanBackups(exe,"1.0.20270101.1",false);
+            Assert(File.Exists(backup) && File.Exists(other),"retain closest prior package and preserve misnamed backup");
+            Upgrade.CleanBackups(exe,"1.0.20261229.18",false);
+            Assert(File.Exists(backup),"downgrade leaves the newer recovery copy intact");
+            Upgrade.CleanBackups(exe,current,true);
+            Assert(!File.Exists(backup) && File.Exists(other),"explicit removal only disposes verified backups");
+        }
+        finally
+        {
+            foreach(string file in Directory.GetFiles(folder))File.Delete(file);
+            RemoveTestDirectory(folder);
+        }
     }
 
     /// <summary>用候选程序 path 的本地样本校验附件选择、完整性与版本约束。无网络访问，不执行或修改安装包。</summary>
     static void CheckUpgrade(string path)
     {
         CheckRollback();
-        const string next="1.0.20261230.22",before="1.0.20261230.21";
+        const string next="1.0.20261231.23",before="1.0.20261230.22";
         string name="ClearBar-"+next+"-win-x64-Setup.exe";
         string url="https://github.com/Xy9peng/ClearBar/releases/download/"+next+"/"+name;
         var file=new ReleaseFile{Name=name,State="uploaded",Url=url,Size=new FileInfo(path).Length};
@@ -2694,13 +2848,37 @@ partial class Tests
             var log=FeedbackFile.Prepare(files,1)()[0];
             Assert(log.Type=="txt" && log.Bytes.Length==8 && FeedbackFile.CanRead(files),"local file drop");
             var pair=new[]{image,log};
-            Assert(!FeedbackFile.Fits(pair,pair) && FeedbackFile.Fits(pair,new[]{image}) &&
+            var twenty=Array.ConvertAll(new int[20],i=>log);
+            Assert(FeedbackFile.Fits(new FeedbackFile[0],twenty) && !FeedbackFile.Fits(twenty,new[]{image}) &&
+                Feedback.IncludeFiles("kind=0",twenty).Contains("&count=20&type0=txt") &&
+                FeedbackFile.Fits(new FeedbackFile[0],new[]{new FeedbackFile{Bytes=new byte[16*1024*1024]}}) &&
+                FeedbackFile.Fits(pair,pair) && FeedbackFile.Fits(pair,new[]{image}) &&
                 !FeedbackFile.Fits(pair,new[]{new FeedbackFile{Bytes=new byte[FeedbackFile.MaxBytes]}}),"attachment limits");
             string encoded=Feedback.Encode(0,"test","body","","1.0.20261224.09");
             string sent=Feedback.IncludeFiles(encoded,pair);
             Assert(sent.StartsWith("kind=files0&") && sent.Contains("&count=2&type0=png&file0=") &&
                 sent.EndsWith("&type1=txt&file1=dGVzdCBsb2c") && !sent.Contains(log.Name) &&
                 Feedback.IncludeFiles(encoded,new FeedbackFile[0])==encoded,"versioned form without attachment names");
+            foreach(int length in new[]{24575,24576,24577,49154})
+            {
+                byte[] raw=new byte[length];
+                new Random(2026).NextBytes(raw);
+                string file=Feedback.IncludeFiles(encoded,new[]{new FeedbackFile{Type="png",Bytes=raw}});
+                Assert(file.EndsWith("&file0="+Convert.ToBase64String(raw).TrimEnd('=').Replace('+','-').Replace('/','_')),
+                    "unbroken web-safe attachment across block "+length);
+            }
+            var attempt=new FeedbackAttempt();
+            foreach(var pairStatus in new[]{"Busy:UploadBusy","Failed:UploadFailed","Invalid:UploadRejected","ClearBar.OK:UploadUnknown"})
+            {
+                var parts=pairStatus.Split(':');
+                attempt.Receipt(parts[0]);
+                Assert(attempt.Status==parts[1],"unconfirmed receipt "+parts[1]);
+            }
+            Assert(Feedback.Domestic("https://example.invalid/v1/feedback","CN") &&
+                !Feedback.Domestic("https://example.invalid/v1/feedback","HK") &&
+                !Feedback.Domestic("https://example.invalid/v1/feedback?to=elsewhere","CN") &&
+                !Feedback.Domestic("http://example.invalid/v1/feedback","CN") &&
+                !Feedback.Domestic(null,"CN"),"feedback selects a fixed CN service independently of downloads");
             Assert(Feedback.Confirmed("ClearBar.OK",false) && !Feedback.Confirmed("ClearBar.OK",true) &&
                 Feedback.Confirmed("ClearBar.Files.OK",true) && !Feedback.Confirmed("Invalid",true),"no partial feedback success");
             bool rejected=false;
@@ -2950,14 +3128,16 @@ partial class Tests
         // 模拟旧版组件被占用、可清理及被本地替换三种情况。
         using(var live=File.OpenRead(path))
         {
-            Upgrade.CleanComponents(cache,"other","ClearBar.Xaml.dll");
-            Assert(File.Exists(path),"cleanup keeps in-use renderer");
+            Assert(!Upgrade.CleanComponents(cache,"other","ClearBar.Xaml.dll") && File.Exists(path),
+                "cleanup defers in-use renderer for retry");
         }
         string unrelated=Path.Combine(Path.GetDirectoryName(path),"photo.png");
         File.WriteAllBytes(unrelated,new byte[]{70});
         Upgrade.CleanComponents(cache,"other","ClearBar.Xaml.dll");
         Assert(!File.Exists(path) && File.Exists(unrelated),"cleanup only removes verified unused renderer");
         File.Delete(unrelated);
+        using(var old=NativeTransport.OpenComponent(dir))
+            Assert(old.Name==path && Upgrade.Hash(old)==current,"rollback rematerializes the exact old embedded renderer");
         File.WriteAllBytes(path,new byte[]{1,2,3});
         Upgrade.CleanComponents(cache,"other","ClearBar.Xaml.dll");
         Assert(File.Exists(path),"cleanup keeps unknown files");
@@ -3408,7 +3588,9 @@ partial class Tests
         if(Array.IndexOf(args,"--store")>=0)
             Assert(Array.IndexOf(resources,"Count.url")<0 && Array.IndexOf(resources,"ClearBar.Xaml.dll")<0,
                 "store excludes desktop count endpoint and native extension");
-        int channels=(Array.IndexOf(resources,"Feedback.url")>=0?1:0)+(Array.IndexOf(resources,"Count.url")>=0?1:0)
+        Assert((Array.IndexOf(resources,"QuickReport.sha256")>=0)==!storeBuild,"only desktop binds a report tool digest");
+        int channels=(storeBuild?0:1)+(Array.IndexOf(resources,"FeedbackCN.url")>=0?1:0)+
+            (Array.IndexOf(resources,"Feedback.url")>=0?1:0)+(Array.IndexOf(resources,"Count.url")>=0?1:0)
             +(Array.IndexOf(resources,"Delivery.public")>=0?1:0);
         Assert(Array.IndexOf(resources,"Panel.xaml")>=0 && Array.IndexOf(resources,"Languages.gz")>=0,"panel and compressed languages embedded");
         Assert(Array.IndexOf(resources,"ClearBar.g.resources")>=0 && Array.IndexOf(resources,"ClearBar.Rounded.OFL.txt")>=0,
@@ -3419,9 +3601,10 @@ partial class Tests
         Assert(resources.Length==4+channels && !NativeTransport.Included,"no native component in composite-only builds");
 #endif
         CheckUpgrade(path);
+        if(!storeBuild)CheckHandoff(path,app);
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.0.22.0","candidate version");
-        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261230.22","candidate product version");
+        Assert(app.GetName().Version.ToString()=="1.0.23.0","candidate version");
+        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261231.23","candidate product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||

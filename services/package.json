@@ -1,0 +1,15 @@
+{
+  "name": "clearbar-feedback",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test": "node Feedback.test.js && node relay.test.js",
+    "start": "node relay.js"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "nodemailer": "11.4.1"
+  }
+}

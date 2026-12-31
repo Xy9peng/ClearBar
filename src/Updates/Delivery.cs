@@ -21,7 +21,7 @@ namespace ClearBar
 
         [DllImport("kernel32.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
         static extern int GetUserDefaultGeoName(StringBuilder value,int length);
-        static string Region()
+        internal static string Region()
         {
             try
             {

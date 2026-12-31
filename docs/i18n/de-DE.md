@@ -32,9 +32,9 @@
 
 <br>
 
-<img src="de-DE/panel-1.0.20261230.22.png" width="31%" alt="Startseite mit transparenter Taskleiste"> <img src="de-DE/displays-1.0.20261230.21.png" width="31%" alt="Bildschirmanordnung mit zwei Stilen"> <img src="de-DE/menus-1.0.20261230.21.png" width="31%" alt="Taskleiste und Menüs · Taskleistenhintergrund übernehmen · Experimentell">
+<img src="de-DE/panel-1.0.20261231.23.png" width="31%" alt="Startseite mit transparenter Taskleiste"> <img src="de-DE/displays-1.0.20261231.23.png" width="31%" alt="Bildschirmanordnung mit zwei Stilen"> <img src="de-DE/menus-1.0.20261231.23.png" width="31%" alt="Taskleiste und Menüs · Taskleistenhintergrund übernehmen · Experimentell">
 
-[**Vorschau · 1.0.20261230.22**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261230.22)<br>
+[**Vorschau · 1.0.20261231.23**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261231.23)<br>
 Auf dem Hauptbildschirm ist die Taskleiste transparent, auf dem zweiten erscheint sie in Acryl. Wähle den Bildschirm in der Übersicht aus. ★ markiert den Hauptbildschirm.
 
 </div>
@@ -58,7 +58,8 @@ Auf dem Hauptbildschirm ist die Taskleiste transparent, auf dem zweiten erschein
 - **12 Sprachen** · Öffne die **Einstellungen** und wähle im Menü **Sprache** die gewünschte Sprache aus. Hier kannst du auch die Fenstertransparenz, den Start bei der Anmeldung und den Neustart nach einem Absturz einstellen.
 - **Updates und Mitteilungen** · Beide Benachrichtigungen lassen sich einzeln ein- und ausschalten. Installiere Updates direkt in der App oder lade sie von GitHub herunter. Scrolle auf der Startseite nach unten, um Mitteilungen zu lesen und nach Updates zu suchen. Nach dem Update startet nur ClearBar neu.
 - **Zur vorigen stabilen Version** · Wähle auf der Update-Seite „Zur vorigen Version“ und bestätige den Wechsel. In der älteren Version können aktuelle Fehlerbehebungen fehlen. Einstellungen, die es nur in der neueren Version gibt, können verloren gehen.
-- **Feedback** · Bei aktivierter Protokollierung ist das Diagnoseprotokoll vorausgewählt. Unter **Einstellungen → Feedback** kannst du es vor dem Senden prüfen oder abwählen. Ist die Protokollierung aus, wird kein Protokoll angehängt.
+- **Feedback** · Bei aktivierter Protokollierung ist das Diagnoseprotokoll vorausgewählt. Unter **Einstellungen → Feedback** kannst du es vor dem Senden prüfen oder abwählen. Ist die Protokollierung aus, wird kein Protokoll angehängt. [Feedbackformular und Anhangsgrenzen](de-DE/feedback-1.0.20261231.23.png) · Du kannst bis zu 20 Dateien mit insgesamt 16 MiB anhängen. Bei belegten Dateien versucht es das Installationsprogramm erneut. Schlägt die Aktualisierung fehl, versucht es, die alten Dateien wiederherzustellen.
+- Wenn du `特殊情况日志上传反馈点这个.exe` im Installationsordner startest, wird das letzte gefilterte Diagnoseprotokoll ohne Rückfrage gesendet. Im Feedbackformular kannst du es vorher lesen.
 
 - **Datenschutz und Deinstallation** · Die freiwillige Zählung sendet nur eine Zufalls-ID. Die Deinstallation auf der Feedbackseite erfordert zwei Bestätigungen. Eigene Medien bleiben erhalten.
 
@@ -76,7 +77,7 @@ Wenn du das Fenster schließt, läuft ClearBar im Infobereich weiter. Wähle vor
 
 ### Zwei Effekte vor demselben Hintergrund
 
-[Integrierte Vorschau · 1.0.20261230.22](../../src/UI/GlassPreview.cs) · Du kannst Flüssigglas und den Gauß-Weichzeichner auf die ganze Taskleiste oder auf einzelne Segmente anwenden.
+[Integrierte Vorschau · 1.0.20261231.23](../../src/UI/GlassPreview.cs) · Du kannst Flüssigglas und den Gauß-Weichzeichner auf die ganze Taskleiste oder auf einzelne Segmente anwenden.
 
 | Flüssigglas · Lichtbrechung am Rand | Gauß-Weichzeichner · Gleichmäßige Unschärfe |
 | :---: | :---: |

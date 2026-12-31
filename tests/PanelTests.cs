@@ -42,6 +42,16 @@ partial class Tests
             !PanelComposition.IsFrameLoss(new System.Runtime.InteropServices.COMException("other",unchecked((int)0x80004005)),sample),
             "FrameLoss requires the WPF window frame, not an arbitrary exception or HRESULT");
         var state=new PanelComposition();
+        Assert(!state.MissingFirstFrame(10000),"hidden login does not trigger panel fallback");
+        state.VisibilityChanged(true,5000);
+        state.VisibilityChanged(false,6000);
+        Assert(!state.MissingFirstFrame(12000),"hidden panel stops first-frame timer");
+        state.VisibilityChanged(true,13000);
+        Assert(!state.MissingFirstFrame(15999) && state.MissingFirstFrame(16000) && !state.MissingFirstFrame(16001),
+            "missing first paint has a single bounded fallback");
+        state.VisibilityChanged(true,18000);
+        state.Painted();
+        Assert(!state.MissingFirstFrame(21000),"normal first frame keeps hardware rendering");
         bool idle=!state.Pending && !state.Due() && !state.Recovered(0);
         bool first=state.Lost() && !state.Lost() && state.Due() && !state.Recovered(PanelComposition.Disabled);
         int calls=0;
@@ -891,6 +901,10 @@ partial class Tests
             focus&=control.Focusable && control.FocusVisualStyle==style && control.IsTabStop;
         }
         // 2026/12/29 11:48:29  Xy9peng  非编辑控件拿到焦点时不启用输入法，真正的文本框仍能接受输入。
+        var feedbackScroll=(ScrollViewer)panel.FindName("FeedbackScroll");
+        Assert(feedbackScroll.FocusVisualStyle==null && !feedbackScroll.IsTabStop &&
+            ((TextBox)panel.FindName("Subject")).FocusVisualStyle==null,
+            "feedback suppresses the default dotted viewport ring, editors use their active border "+locale);
         bool input=true;
         foreach(string name in new[]{"HomeScroll","ConsolePage","PanelSlider","SizeSlider","Letters","SystemIcons","InputIndicator","TrayArrow","Language"})
         {

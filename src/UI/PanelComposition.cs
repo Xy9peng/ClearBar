@@ -12,6 +12,37 @@ namespace ClearBar
     {
         internal const int Disabled=unchecked((int)0x80263001);
         int delay,remaining;
+        long showing=-1;
+        bool rendered;
+
+        // 仅检查首次可见的面板。登录时隐藏、最小化及休眠期间均不累计等待时间。
+        internal void VisibilityChanged(bool visible,long now)
+        {
+            showing=visible && !rendered?now:-1;
+        }
+
+        internal void Painted()
+        {
+            rendered=true;
+            showing=-1;
+        }
+
+        internal bool MissingFirstFrame(long now)
+        {
+            if(showing<0 || rendered || now-showing<3000)return false;
+            showing=-1;
+            return true;
+        }
+
+        [DllImport("dwmapi.dll")]
+        static extern int DwmIsCompositionEnabled(out bool enabled);
+
+        // 初次创建 WindowChrome 之前判定系统合成能力，避免在桌面未就绪时扩展整窗玻璃。
+        internal static bool Available()
+        {
+            bool enabled;
+            return DwmIsCompositionEnabled(out enabled)==0 && enabled;
+        }
         internal bool Pending {get{return delay!=0;}}
 
         [StructLayout(LayoutKind.Sequential)]

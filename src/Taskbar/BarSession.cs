@@ -40,7 +40,8 @@ namespace ClearBar
             internal bool Pending {get{return native.PollSoon && !usingFallback && !Suspended && Engine.NativePreferred;}}
             bool retired,scanning,preparing,renderingParked,usingFallback,allXaml;
             bool refreshLayout=true;
-            int generation;
+            int generation,frameDelay;
+            FrameIssue frameIssue;
             internal int untilCheck=1;
             bool quitting {get{return app.quitting || retired;}}
             IntPtr Controller {get{return app.Controller;}}
@@ -90,6 +91,7 @@ namespace ClearBar
             internal void Invalidate(bool retry)
             {
                 generation++;
+                frameDelay=0;
                 Dirty=refreshLayout=true;
                 if(retry)
                 {
@@ -100,10 +102,29 @@ namespace ClearBar
                 }
             }
 
+            // 桌面重新可用时丢弃未提交的旧取帧。健康的屏幕、休眠策略和主动禁用 XAML 的选择不变。
+            internal void DesktopReturned()
+            {
+                if(quitting || Suspended || ok || target.Bar==IntPtr.Zero)return;
+                Invalidate(usingFallback && Engine.NativePreferred && native.CanRediscover);
+                untilCheck=1;
+            }
+
+            string MissingForeground()
+            {
+                if(!usingFallback || native.LastError==0)return Locale.Text("FrameWait");
+                return "XAML 0x"+native.LastError.ToString("X8")+" · "+Locale.Text("FrameWait");
+            }
+
             /// <summary>登记本屏 text、more 和成功状态 passed，刷新总提示及实际渲染路径。</summary>
             void Set(string text,string more,bool passed)
             {
                 if(quitting){return;}
+                if(passed && !Suspended)
+                {
+                    frameDelay=0;
+                    frameIssue=FrameIssue.None;
+                }
                 bool liquid=passed && !Suspended && profile.Material(style)==Engine.Liquid;
                 bool loadingGlass=liquid && gaps.Pending;
                 bool glassFallback=liquid && gaps.Degraded && !loadingGlass;
@@ -124,7 +145,9 @@ namespace ClearBar
                     more=Locale.Text("GlassFallback")+" · "+more;
                 }
                 AppearanceWarning="";
-                if(passed && !Suspended && NativeTransport.Included && profile.Start.Requested)
+                if(passed && !Suspended && native.Compatibility)
+                    AppearanceWarning=Locale.Text("OldMaterial");
+                else if(passed && !Suspended && NativeTransport.Included && profile.Start.Requested)
                 {
                     if(native.AppliedStart!=profile.Start)
                     {
@@ -383,7 +406,6 @@ namespace ClearBar
             {
                 preparing=true;
                 int version=generation;
-                int failed;
                 try
                 {
                     var frames=whole.Prepare(segments.Applied,()=>!quitting && generation==version && !app.topologyDirty);
@@ -398,18 +420,20 @@ namespace ClearBar
                         }
                         if(completed!=frames || Array.IndexOf(await frames,false)>=0)
                         {
-                            throw new InvalidOperationException("未能及时取得任务栏前景，正在还原并等待重试。");
+                            WaitForFrame(completed!=frames?FrameIssue.Deadline:whole.Issue);
+                            return;
                         }
                     }
-                    bool applied=whole.Apply(gaps,style);
-                    // 图标保持原有位置，整条显示完成后才撤销旧分段。失败也不遗留裁剪。
-                    segments.Update(null,out failed,target.Bar);
-                    if(!applied || failed!=0)
+                    if(!whole.Apply(gaps,style))
                     {
-                        bool restored=whole.Stop();
-                        gaps.Dispose();
-                        untilCheck=5;
-                        Set(Locale.Text("Retry"),failed!=0 || !restored?Locale.Text("Restore"):Locale.Text("NoBar"),false);
+                        WaitForFrame(FrameIssue.Apply);
+                        return;
+                    }
+                    int failed;
+                    segments.Update(null,out failed,target.Bar);
+                    if(failed!=0)
+                    {
+                        WaitForFrame(FrameIssue.Apply);
                         return;
                     }
                     if(IncompleteSplit(total)) return;
@@ -425,12 +449,8 @@ namespace ClearBar
                 {
                     if(!quitting && version==generation)
                     {
-                        segments.Update(null,out failed,target.Bar);
-                        bool restored=whole.Stop();
-                        gaps.Dispose();
-                        untilCheck=5;
                         TaskbarGuard.Log("taskbar",ex);
-                        Set(Locale.Text("Retry"),failed==0 && restored?Locale.Text("NoBar"):Locale.Text("Restore"),false);
+                        WaitForFrame(FrameIssue.Prepare);
                     }
                 }
                 finally
@@ -442,6 +462,23 @@ namespace ClearBar
                         Try(Check);
                     }
                 }
+            }
+
+            // 预期的取帧失败不通过异常循环重试。还原未完成时保持快速复查，绝不延迟归还任务栏。
+            void WaitForFrame(FrameIssue issue)
+            {
+                int failed;
+                segments.Update(null,out failed,target.Bar);
+                bool restored=whole.Stop() && failed==0;
+                gaps.Dispose();
+                frameDelay=restored?TaskbarLayer.RetrySeconds(frameDelay):0;
+                untilCheck=restored?frameDelay:1;
+                if(frameIssue!=issue)
+                {
+                    frameIssue=issue;
+                    Diagnostics.CaptureIssue(issue);
+                }
+                Set(Locale.Text("Retry"),restored?MissingForeground():Locale.Text("Restore"),false);
             }
 
             /// <summary>检查本屏端点及实际提交结果，返回是否已处理。恢复成功后才允许切到合成路径。</summary>

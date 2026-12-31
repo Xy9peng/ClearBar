@@ -32,9 +32,9 @@
 
 <br>
 
-<img src="pl-PL/panel-1.0.20261230.22.png" width="31%" alt="Ekran główny z przezroczystym paskiem"> <img src="pl-PL/displays-1.0.20261230.21.png" width="31%" alt="Układ ekranów z dwoma stylami"> <img src="pl-PL/menus-1.0.20261230.21.png" width="31%" alt="Pasek zadań i menu · Tło jak na pasku zadań · Eksperymentalne">
+<img src="pl-PL/panel-1.0.20261231.23.png" width="31%" alt="Ekran główny z przezroczystym paskiem"> <img src="pl-PL/displays-1.0.20261231.23.png" width="31%" alt="Układ ekranów z dwoma stylami"> <img src="pl-PL/menus-1.0.20261231.23.png" width="31%" alt="Pasek zadań i menu · Tło jak na pasku zadań · Eksperymentalne">
 
-[**Podgląd interfejsu · 1.0.20261230.22**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261230.22)<br>
+[**Podgląd interfejsu · 1.0.20261231.23**](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261231.23)<br>
 Na głównym ekranie pasek jest przezroczysty, a na drugim ma efekt akrylu. Wybierz ekran na schemacie. Symbol ★ oznacza ekran główny.
 
 </div>
@@ -58,7 +58,8 @@ Na głównym ekranie pasek jest przezroczysty, a na drugim ma efekt akrylu. Wybi
 - **12 języków** · Wybierz język interfejsu w menu **Ustawienia → Język**. Możesz tu też ustawić przezroczystość panelu, uruchamianie po zalogowaniu i ponowne uruchamianie po awarii.
 - **Aktualizacje i ogłoszenia** · Powiadomienia można włączać niezależnie. Nową wersję zainstalujesz w aplikacji lub pobierzesz z GitHuba. Przewiń ekran główny w dół, aby przeczytać ogłoszenia i sprawdzić dostępność aktualizacji. Po aktualizacji ponownie otwiera się tylko ClearBar.
 - **Powrót do poprzedniej stabilnej wersji** · Na ekranie aktualizacji wybierz **Wróć do poprzedniej wersji** i potwierdź zmianę. Starsza wersja może nie zawierać najnowszych poprawek. Ustawienia dostępne tylko w nowszej wersji mogą zostać utracone.
-- **Opinie** · Gdy rejestrowanie jest włączone, dziennik diagnostyczny jest domyślnie zaznaczony. W sekcji **Ustawienia → Opinie** możesz go przejrzeć lub odznaczyć. Po wyłączeniu rejestrowania dziennik nie jest dołączany.
+- **Opinie** · Gdy rejestrowanie jest włączone, dziennik diagnostyczny jest domyślnie zaznaczony. W sekcji **Ustawienia → Opinie** możesz go przejrzeć lub odznaczyć. Po wyłączeniu rejestrowania dziennik nie jest dołączany. [Formularz opinii i limity załączników](pl-PL/feedback-1.0.20261231.23.png) · Możesz dodać do 20 plików o łącznym rozmiarze do 16 MiB. Instalator ponawia próbę, gdy plik jest zajęty. Po nieudanej aktualizacji próbuje przywrócić poprzednie pliki.
+- Uruchomienie `特殊情况日志上传反馈点这个.exe` z folderu instalacji natychmiast wysyła ostatni przefiltrowany dziennik diagnostyczny bez ponownego pytania. Aby najpierw przejrzeć dziennik, użyj formularza opinii.
 
 - **Prywatność i usuwanie** · Dobrowolne zliczanie instalacji wysyła tylko losowy kod. Deinstalacja na dole strony opinii wymaga dwóch potwierdzeń. Pliki użytkownika pozostają na dysku.
 
@@ -76,7 +77,7 @@ Po zamknięciu panelu ClearBar nadal działa w obszarze powiadomień. Przed ręc
 
 ### Porównanie efektów na tym samym tle
 
-[Wbudowany podgląd · 1.0.20261230.22](../../src/UI/GlassPreview.cs) · Efekty „Płynne szkło” i „Rozmycie Gaussa” można zastosować do całego paska zadań lub jego segmentów.
+[Wbudowany podgląd · 1.0.20261231.23](../../src/UI/GlassPreview.cs) · Efekty „Płynne szkło” i „Rozmycie Gaussa” można zastosować do całego paska zadań lub jego segmentów.
 
 | Płynne szkło · Załamanie światła na krawędziach | Rozmycie Gaussa · Jednolite rozmycie |
 | :---: | :---: |

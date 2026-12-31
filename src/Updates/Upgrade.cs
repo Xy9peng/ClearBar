@@ -1,3 +1,5 @@
+// 2026/12/31 10:51:00  Xy9peng  应用退出后限时重试文件交接，每次重试重新确认备份和目标。
+// 2026/12/31 10:20:00  Xy9peng  新旧组件按随包摘要交接，接管稳定后清理，保留最近的上版主程序。
 // 2026/12/25 12:00:58  Xy9peng  对限时下载中的网络中断做有界重试。权限、证书、摘要和安装失败不重试。
 // 2026/12/25 10:19:41  Xy9peng  校验本目录卸载器。区分正常清旧与已确认卸载，保留其他文件。
 // 2026/12/24 11:58:33  Xy9peng  用户主动更新，固定仓库附件、校验、原位替换、失败恢复及定向清理。
@@ -35,6 +37,7 @@ namespace ClearBar
     {
         const string Key=@"Software\Microsoft\Windows\CurrentVersion\Uninstall\{BD54A542-56A1-4A5E-AFA1-C192FF39A684}_is1";
         internal const string Link="https://github.com/Xy9peng/ClearBar/releases/download/";
+        internal const string Reporter="特殊情况日志上传反馈点这个.exe";
         const long MaxSize=32L*1024*1024;
         static readonly string Program=Forms.Application.ExecutablePath;
         static readonly string DirectoryName=Path.GetDirectoryName(Program);
@@ -397,6 +400,23 @@ namespace ClearBar
             return meta.ProductName=="ClearBar" && meta.CompanyName=="Xy9peng" && meta.ProductVersion==expected;
         }
 
+        // 仅供退出后的本地交接使用。只重试 Windows 暂时拒绝、共享冲突或字节锁，不重跑安装器。
+        static void RetryFile(Action operation)
+        {
+            var clock=Stopwatch.StartNew();
+            for(int delay=100;;delay=Math.Min(800,delay*2))
+            {
+                try{operation();return;}
+                catch(Exception error)
+                {
+                    int code=error.HResult&65535;
+                    if(!(error is IOException || error is UnauthorizedAccessException) ||
+                        (code!=5 && code!=32 && code!=33) || clock.ElapsedMilliseconds>=3000)throw;
+                }
+                Thread.Sleep(delay);
+            }
+        }
+
         // 旧版本不会清理比自己新的备份。回滚后重新升级再回滚时，只复用本次主程序的同摘要备份名。
         internal static string BackupPath(string program)
         {
@@ -413,20 +433,57 @@ namespace ClearBar
             return backup;
         }
 
-        // 安装器异常退出时也可能已经写入了目标文件。只允许还原本次备份，不覆盖未知文件。
-        internal static void RestoreBackup(string program,string backup,string target)
+        // 安装版把同包工具暂移出可执行路径。目标若是没有工具的旧版，不会留下新版上传入口。
+        internal static string StageReporter(string file,string digest)
         {
-            if(!File.Exists(backup) || Linked(backup) || new FileInfo(backup).Length>MaxSize){return;}
+            string backup=null;
+            RetryFile(delegate
+            {
+                if(!File.Exists(file) || Linked(file) || new FileInfo(file).Length>MaxSize)return;
+                using(var read=File.Open(file,FileMode.Open,FileAccess.Read,FileShare.None))
+                    if(Hash(read)!=digest)return;
+                string path=BackupPath(file);
+                if(path!=file+".update-"+digest+".old")throw new InvalidDataException();
+                File.Move(file,path);
+                backup=path;
+            });
+            return backup;
+        }
+
+        // 成功后只丢弃本事务暂存的工具，失败时仅还原到空位或本次安装器写出的工具位置。
+        internal static void FinishReporter(string file,string backup,string target,bool success)
+        {
+            if(backup==null || !File.Exists(backup) || Linked(backup) || new FileInfo(backup).Length>MaxSize)return;
+            if(!success)
+            {
+                RestoreBackup(file,backup,target,true);
+                return;
+            }
             using(var read=File.OpenRead(backup))
-                if(backup!=program+".update-"+Hash(read)+".old"){return;}
-            if(!File.Exists(program)){File.Move(backup,program);}
-            else if(Product(program,target)){File.Replace(backup,program,null);}
+                if(backup!=file+".update-"+Hash(read)+".old")return;
+            File.Delete(backup);
+        }
+
+        // 安装器异常退出时也可能已经写入了目标文件。只允许还原本次备份，不覆盖未知文件。
+        internal static void RestoreBackup(string program,string backup,string target,bool reporter=false)
+        {
+            RetryFile(delegate
+            {
+                if(!File.Exists(backup) || Linked(backup) || new FileInfo(backup).Length>MaxSize)return;
+                using(var read=File.OpenRead(backup))
+                    if(backup!=program+".update-"+Hash(read)+".old")return;
+                if(!File.Exists(program)){File.Move(backup,program);return;}
+                if(Product(program,target) && (!reporter ||
+                    FileVersionInfo.GetVersionInfo(program).FileDescription=="ClearBar QuickReport"))
+                    File.Replace(backup,program,null);
+            });
         }
 
         /// <summary>主窗口和单实例信号释放后启动已核验的安装器。原文件在同目录暂存，失败尝试回滚；成功重启后返回真。</summary>
         internal bool Apply()
         {
-            string rollback=null;
+            string rollback=null,toolBackup=null;
+            string tool=Path.Combine(DirectoryName,Reporter);
             bool moved=false,changed=false,confirmed=false;
             FileStream installedFile=null;
             try
@@ -438,8 +495,17 @@ namespace ClearBar
                 string mode=portable?"portable":wasInstalled?"installed":"convert";
                 string options="/SILENT /SUPPRESSMSGBOXES /NORESTART /NOCLOSEAPPLICATIONS /NORESTARTAPPLICATIONS "+
                     "/ClearBarMode="+mode+" /DIR=\""+DirectoryName+"\"";
-                rollback=BackupPath(Program);
-                File.Move(Program,rollback);
+                if(wasInstalled && !portable)
+                {
+                    using(var input=typeof(Upgrade).Assembly.GetManifestResourceStream("QuickReport.sha256"))
+                    using(var reader=new StreamReader(input))
+                        toolBackup=StageReporter(tool,reader.ReadToEnd());
+                }
+                RetryFile(delegate
+                {
+                    rollback=BackupPath(Program);
+                    File.Move(Program,rollback);
+                });
                 moved=true;
                 using(var child=Process.Start(new ProcessStartInfo(setup,options){UseShellExecute=false,WorkingDirectory=folder}))
                 {
@@ -450,7 +516,7 @@ namespace ClearBar
                     }
                 }
                 // Win32 可能按运行中的旧程序路径缓存版本信息。持有新文件的只读锁，使用本次专用副本核对真实版本。
-                installedFile=File.Open(Program,FileMode.Open,FileAccess.Read,FileShare.Read);
+                RetryFile(delegate{installedFile=File.Open(Program,FileMode.Open,FileAccess.Read,FileShare.Read);});
                 if(installedFile.Length>MaxSize || Linked(Program)){throw new InvalidDataException();}
                 string check=Path.Combine(folder,"ClearBar.product");
                 using(var copy=new FileStream(check,FileMode.CreateNew,FileAccess.Write,FileShare.None))
@@ -480,6 +546,8 @@ namespace ClearBar
                 }
                 catch(Exception fault){TaskbarGuard.Log("update restore",fault);}
             }
+            try{FinishReporter(tool,toolBackup,version,changed);}
+            catch(Exception error){TaskbarGuard.Log("update report tool",error);}
             try
             {
                 if(!confirmed){return false;}
@@ -538,38 +606,72 @@ namespace ClearBar
             return ok;
         }
 
-        /// <summary>启动稳定后，仅移除本程序创建且摘要匹配的旧版文件及已卸载的 XAML 缓存。无参数及返回值，不读媒体目录。</summary>
-        internal static void CleanOldFiles()
+        // 连续五秒各屏都正常才允许清理。占用时仅再等一次，避免常驻程序反复扫描磁盘。
+        internal sealed class Cleanup
+        {
+            long since=-1;
+            internal bool Due(long now,bool ready,bool retry)
+            {
+                if(!ready){since=-1;return false;}
+                if(since<0)since=now;
+                return now-since>=(retry?60000:5000);
+            }
+        }
+
+        // 保留版本最接近的已验证旧主程序。回滚后较新的备份原样保留，不把本地文件当作可执行的回滚来源。
+        internal static void CleanBackups(string program,string current,bool uninstall)
+        {
+            string dir=Path.GetDirectoryName(program);
+            if(Linked(dir))return;
+            Version active=Updates.ParseVersion(current),best=null;
+            string keep=null;
+            foreach(string path in Directory.GetFiles(dir,"ClearBar.exe.update-*.old"))
+            {
+                try
+                {
+                    if(Linked(path) || new FileInfo(path).Length>MaxSize)continue;
+                    string older=FileVersionInfo.GetVersionInfo(path).ProductVersion;
+                    if(older==null || !Product(path,older))continue;
+                    Version version=Updates.ParseVersion(older);
+                    if(!uninstall && version>=active)continue;
+                    using(var old=File.OpenRead(path))
+                        if(path!=program+".update-"+Hash(old)+".old")continue;
+                    string remove=path;
+                    if(!uninstall && (best==null || version>best))
+                    {
+                        remove=keep;
+                        keep=path;
+                        best=version;
+                    }
+                    if(remove!=null && !Linked(remove))
+                    {
+                        using(var old=File.Open(remove,FileMode.Open,FileAccess.Read,FileShare.None))
+                            if(remove!=program+".update-"+Hash(old)+".old")continue;
+                        File.Delete(remove);
+                    }
+                }
+                catch(IOException){}
+                catch(UnauthorizedAccessException){}
+                catch(InvalidDataException){}
+            }
+        }
+
+        // 只清理澄栏备份、下载缓存和已释放的组件，遇到占用返回假，卸载不保留版本备份。
+        internal static bool CleanOldFiles(bool uninstall=false)
         {
             try
             {
-                if(Linked(DirectoryName)){return;}
-                foreach(string path in Directory.GetFiles(DirectoryName,"ClearBar.exe.update-*.old"))
-                {
-                    try
-                    {
-                        if(Linked(path) || new FileInfo(path).Length>MaxSize){continue;}
-                        string older=FileVersionInfo.GetVersionInfo(path).ProductVersion;
-                        if(older==null || !Product(path,older) || Updates.ParseVersion(older)>=Updates.ParseVersion(Forms.Application.ProductVersion)){continue;}
-                        using(var old=File.OpenRead(path))
-                        {
-                            if(path!=Program+".update-"+Hash(old)+".old"){continue;}
-                        }
-                        File.Delete(path);
-                    }
-                    catch(IOException){}
-                    catch(UnauthorizedAccessException){}
-                    catch(InvalidDataException){}
-                }
+                if(Linked(DirectoryName))return true;
+                CleanBackups(Program,Forms.Application.ProductVersion,uninstall);
                 string root=Path.GetDirectoryName(Engine.Regions);
-                if(!Directory.Exists(root) || Linked(root)){return;}
+                if(!Directory.Exists(root) || Linked(root))return true;
                 CleanDownloads(Cache,DateTime.UtcNow.AddDays(-1));
                 using(var library=typeof(Upgrade).Assembly.GetManifestResourceStream("ClearBar.Xaml.dll"))
                 {
-                    if(library!=null){CleanComponents(Path.Combine(root,"Xaml"),Hash(library),"ClearBar.Xaml.dll");}
+                    return library==null || CleanComponents(Path.Combine(root,"Xaml"),Hash(library),"ClearBar.Xaml.dll");
                 }
             }
-            catch(Exception error){TaskbarGuard.Log("old version cleanup",error);}
+            catch(Exception error){TaskbarGuard.Log("old version cleanup",error);return false;}
         }
 
         /// <summary>在 cache 专用下载目录移除 cutoff 之前的已知临时文件，不访问链接。返回是否清理成功。</summary>

@@ -1,3 +1,4 @@
+// 2026/12/31 12:01:00  Xy9peng  更新桌面版产品版本及程序集版本至 .23。
 // 2026/12/30 17:03:00  Xy9peng  将桌面版正式版本定为 1.0.20261230.21。
 // 2026/12/30 15:17:00  Xy9peng  托盘可选隐藏。保留单实例唤回，隐藏期间不尝试发送气泡。
 // 2026/12/30 14:58:00  Xy9peng  同步玻璃层的移动、显隐、最小化和退出。
@@ -47,8 +48,8 @@ using Forms=System.Windows.Forms;
 
 [assembly: AssemblyTitle("澄栏 ClearBar")]
 [assembly: AssemblyProduct("ClearBar")]
-[assembly: AssemblyVersion("1.0.22.0")]
-[assembly: AssemblyInformationalVersion("1.0.20261230.22")]
+[assembly: AssemblyVersion("1.0.23.0")]
+[assembly: AssemblyInformationalVersion("1.0.20261231.23")]
 [assembly: AssemblyCompany("Xy9peng")]
 
 namespace ClearBar {
@@ -101,8 +102,9 @@ namespace ClearBar {
         static extern IntPtr SendMessage(IntPtr h,uint msg,IntPtr kind,IntPtr image);
 
         /// <summary>初始化面板与托盘。登录时从主入口起计时，有限等待任务栏内容层。</summary>
-        public App(EventWaitHandle show,int initialStyle,bool atLogin,Stopwatch clock,TaskbarGuard monitor)
+        public App(EventWaitHandle show,int initialStyle,bool atLogin,Stopwatch clock,TaskbarGuard monitor,bool safe)
         {
+            safePanel=safe;
             // 2026/12/29 10:37:50  Xy9peng  未编辑时不为窗口本身创建输入上下文，输入框在面板中显式启用。
             System.Windows.Input.InputMethod.SetIsInputMethodEnabled(this,false);
             guard=monitor;
@@ -118,7 +120,9 @@ namespace ClearBar {
             WindowStyle=WindowStyle.None;
             SizeToContent=SizeToContent.Manual;
             Background=Brushes.Transparent;
-            WindowChrome.SetWindowChrome(this,new WindowChrome{GlassFrameThickness=new Thickness(-1),CaptionHeight=0,
+            bool compositionReady=!safePanel && PanelComposition.Available();
+            if(!safePanel && !compositionReady)composition.Lost();
+            WindowChrome.SetWindowChrome(this,new WindowChrome{GlassFrameThickness=new Thickness(compositionReady?-1:0),CaptionHeight=0,
                 ResizeBorderThickness=new Thickness(0),UseAeroCaptionButtons=false});
 
             // 只载入编译时嵌入的界面，不从磁盘读取外部 XAML。
@@ -141,7 +145,12 @@ namespace ClearBar {
             {
                 if(e.LeftButton==System.Windows.Input.MouseButtonState.Pressed) DragMove();
             };
-            StateChanged+=delegate{if(Engine.Look==PanelLook.Liquid){SyncPanelGlass(Controller);}};
+            ContentRendered+=OnFirstPaint;
+            StateChanged+=delegate
+            {
+                composition.VisibilityChanged(IsVisible && WindowState!=WindowState.Minimized,launch.ElapsedMilliseconds);
+                if(Engine.Look==PanelLook.Liquid){SyncPanelGlass(Controller);}
+            };
             badge=(Border)panel.FindName("Badge");
             dot=(System.Windows.Shapes.Ellipse)panel.FindName("Dot");
             strip=(System.Windows.Shapes.Rectangle)panel.FindName("Strip");
@@ -163,6 +172,7 @@ namespace ClearBar {
             };
             IsVisibleChanged+=delegate
             {
+                composition.VisibilityChanged(IsVisible && WindowState!=WindowState.Minimized,launch.ElapsedMilliseconds);
                 Diagnostics.Mark(IsVisible?DesktopEvent.PanelShow:DesktopEvent.PanelHide);
                 if(Engine.Look==PanelLook.Liquid){SyncPanelGlass(Controller);}
                 if(!IsVisible && mediaChooser!=null) mediaChooser.Close();
@@ -310,7 +320,7 @@ namespace ClearBar {
                 // DWMWA_SYSTEMBACKDROP_TYPE=38，3 为桌面亚克力。不可用时保留浅色可读背景。
                 var hwnd=new WindowInteropHelper(this).Handle;
                 HwndSource.FromHwnd(hwnd).AddHook(OnDesktopMessage);
-                TrackSession(hwnd,Engine.Logging);
+                TrackSession(hwnd,true);
                 // 无边框窗口也需提供 WM_SETICON 大小图标，供任务栏及窗口切换器读取。
                 SendMessage(hwnd,0x80,IntPtr.Zero,icon.Handle);
                 SendMessage(hwnd,0x80,new IntPtr(1),icon.Handle);
@@ -384,7 +394,12 @@ namespace ClearBar {
                     Quit();
                     return;
                 }
-                if(signal.WaitOne(0))Reveal();
+                if(signal.WaitOne(0))
+                {
+                    if(safeRequest!=null && safeRequest.WaitOne(0)){UseSafePanel();}
+                    Reveal();
+                }
+                if(composition.MissingFirstFrame(launch.ElapsedMilliseconds)){UseSafePanel();}
                 if(composition.Pending)RetryFrame();
                 if(Diagnostics.Maintain() && !sending) ExpireReport();
                 if(!downloading)
@@ -395,6 +410,9 @@ namespace ClearBar {
                     PumpAlerts();
                 }
                 Try(TickDisplays);
+#if !MSIX
+                if(cleanup!=null)CheckCleanup();
+#endif
             };
             desktopWait.Tick+=delegate{desktopWait.Stop();Try(RetryPending);};
             // 首次异步扫描在 WPF 消息循环开始后发起，保证续体在界面线程执行。
@@ -463,7 +481,7 @@ namespace ClearBar {
         static bool RemoveLocalData()
         {
             bool ok=new LoginStartup().RemoveOwned();
-            Upgrade.CleanOldFiles();
+            Upgrade.CleanOldFiles(true);
             try{return Upgrade.RemoveProfile(System.IO.Path.GetDirectoryName(Engine.Regions)) && ok;}
             catch(Exception){return false;}
         }
@@ -806,6 +824,23 @@ namespace ClearBar {
         bool downloading=false,restoredForUpdate;
 #if !MSIX
         Upgrade pending;
+        Upgrade.Cleanup cleanup=new Upgrade.Cleanup();
+        bool cleanupRetry;
+
+        // 在原有低频状态检查后确认整组任务栏完成接管。文件访问留在后台，最多尝试两次。
+        async void CheckCleanup()
+        {
+            bool ready=readyLogged && !quitting && !downloading && pending==null && !saveFailed &&
+                screens.Count>0 && screens.TrueForAll(view=>view.ok && !view.Retired && !view.Suspended &&
+                    !view.Fallback && !view.native.Compatibility && !view.Pending && view.route!=Diagnostics.GaussianFallback);
+            if(!cleanup.Due(launch.ElapsedMilliseconds,ready,cleanupRetry))return;
+            cleanup=null;
+            if(!await Task.Run(()=>Upgrade.CleanOldFiles()) && !cleanupRetry && !quitting)
+            {
+                cleanupRetry=true;
+                cleanup=new Upgrade.Cleanup();
+            }
+        }
         bool quitAfterDownload;
         CancellationTokenSource cancelDownload;
 
@@ -1422,6 +1457,14 @@ namespace ClearBar {
                 msg==0x031A || (taskbarCreated!=0 && msg==taskbarCreated)))
             {
                 if(msg==0x031E || msg==0x0218 || msg==0x02B1)composition.Wake();
+                // 解锁、重新连接和桌面合成重建时，仅唤醒当前失败的屏幕。通知本身不读取会话信息。
+                long reason=w.ToInt64();
+                if(msg==0x031E || (msg==0x0218 && (reason==7 || reason==18)) || (msg==0x02B1 && (reason==1 || reason==3 || reason==8)))
+                {
+                    composition.VisibilityChanged(IsVisible && WindowState!=WindowState.Minimized,launch.ElapsedMilliseconds);
+                    foreach(var view in screens){view.DesktopReturned();}
+                    untilCheck=1;
+                }
                 if(Engine.Logging)Diagnostics.DesktopMessage(msg,w.ToInt64(),taskbarCreated);
             }
             // WM_WINDOWPOSCHANGED 在移动、显隐、层级或大小变更时同步，无需常驻轮询。
@@ -1725,6 +1768,13 @@ namespace ClearBar {
             Canvas.SetLeft(previewTray,split?239:Canvas.GetLeft(previewApps));
         }
 
+        void OnFirstPaint(object sender,EventArgs e)
+        {
+            ContentRendered-=OnFirstPaint;
+            composition.Painted();
+            Diagnostics.Mark(DesktopEvent.FirstPaint);
+        }
+
         void Reveal(){Show();WindowState=WindowState.Normal;Activate();}
         // 后台退出不能隐式丢弃草稿、确认对话框或中断安装和自启设置。
         bool ExitBlocked()
@@ -1871,15 +1921,18 @@ namespace ClearBar {
             }
             bool restarting=args.Length==1 && args[0]=="--recover";
             bool atLogin=args.Length>0 && args[0]=="--login";
+            bool safe=args.Length==1 && args[0]=="--safe-panel";
             var clock=Stopwatch.StartNew();
             Forms.Application.EnableVisualStyles();
             bool first;
+            using(var safeSignal=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local\ClearBar.SafePanel.1"))
             using(var show=new EventWaitHandle(false,EventResetMode.AutoReset,TaskbarGuard.SignalName,out first))
             {
                 if(!first)
                 {
                     if(!restarting && !atLogin)
                     {
+                        if(safe)safeSignal.Set();
                         show.Set();
                     }
                     return;
@@ -1910,7 +1963,9 @@ namespace ClearBar {
                     // 2026/12/29 17:20:05  Xy9peng  在创建窗口前读入面板渲染偏好，不改变视频解码和任务栏的路径。
                     PanelTheme.SetAcceleration(Engine.HardwareAcceleration);
                     var application=new Application();
-                    app=new App(show,initialStyle,atLogin,clock,monitor);
+                    if(safe)RenderOptions.ProcessRenderMode=RenderMode.SoftwareOnly;
+                    app=new App(show,initialStyle,atLogin,clock,monitor,safe);
+                    app.safeRequest=safeSignal;
                     application.DispatcherUnhandledException+=delegate(object sender,DispatcherUnhandledExceptionEventArgs e)
                     {
                         if(!started || app.quitting || app.exitStarted || !PanelComposition.IsFrameLoss(e.Exception))return;
@@ -1927,7 +1982,6 @@ namespace ClearBar {
                         app.Dispatcher.BeginInvoke(new Action(delegate{app.ShowWarning(true);}));
                         FailureReport.Launch(FailureStage.Update,0);
                     }
-                    Task.Delay(4200).ContinueWith(delegate(Task elapsed){Upgrade.CleanOldFiles();},TaskScheduler.Default);
 #endif
                     application.SessionEnding+=delegate{app.ending=true;app.quitting=true;};
                     if(restarting || atLogin)
@@ -1975,7 +2029,7 @@ namespace ClearBar {
                     {
                         using(app.pending)
                         {
-                            if(app.restoredForUpdate)
+                            if(app.restoredForUpdate && !app.saveFailed)
                             {
                                 // 程序已关闭、托盘已恢复。释放单实例信号，让安装器和新版本正常启动。
                                 show.Dispose();

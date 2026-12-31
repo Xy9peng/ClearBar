@@ -20,8 +20,26 @@ using UIA=System.Windows.Automation;
 
 namespace ClearBar
 {
+    // 仅供当前屏的首帧失败和恢复记录使用，不记录窗口标识或画面。
+    internal enum FrameIssue { None, Geometry, InUse, Size, Changed, Print, Foreground, Deadline, Apply, Prepare }
+
     internal sealed class TaskbarLayer
     {
+        internal FrameIssue Issue
+        {
+            get
+            {
+                foreach(var bar in bars.Values)if(bar.Issue!=FrameIssue.None)return bar.Issue;
+                return FrameIssue.Foreground;
+            }
+        }
+
+        // 连续失败时释放旧画面并退避，桌面变化或用户重新应用会立即唤醒该屏。
+        internal static int RetrySeconds(int previous)
+        {
+            return previous<=0?5:Math.Min(30,previous*2);
+        }
+
         readonly Probe probe;
         readonly DisplayProfile profile;
         readonly IntPtr scope;
@@ -118,6 +136,7 @@ namespace ClearBar
                     {
                         frame=new BarImage(bar,profile);
                         bars.Add(bar,frame);
+                        if(frame.Issue!=FrameIssue.None)return Task.FromResult(new[]{false});
                         areas.Add(bar,frame.Create());
                     }
                     // 分段期间不采样。切回时两屏独立读取最新内容，不显示上次隐藏前的画面。
@@ -304,6 +323,8 @@ namespace ClearBar
         bool closed;
         volatile bool enabled;
         internal bool Failed {get;private set;}
+        internal volatile FrameIssue Issue;
+        bool parentFrame,triedParent;
 
         readonly DisplayProfile profile;
         /// <summary>绑定 settings，读取系统任务栏 window 的物理尺寸和内容层，拒绝异常布局或已有外观。</summary>
@@ -313,17 +334,23 @@ namespace ClearBar
             bar=window;
             owner=probe.Owner(bar);
             child=probe.Content(bar);
-            if(owner==0 || child==IntPtr.Zero || !GetWindowRect(bar,out area) || !Check(false) ||
-                !TaskbarGuard.Available(bar) || !TaskbarGuard.Available(child))
+            if(owner==0 || child==IntPtr.Zero || !GetWindowRect(bar,out area) || !Check(false))
             {
-                throw new InvalidOperationException("任务栏正由其他外观程序管理或不可用。");
+                Issue=FrameIssue.Geometry;
+                return;
+            }
+            if(!TaskbarGuard.Available(bar) || !TaskbarGuard.Available(child))
+            {
+                Issue=FrameIssue.InUse;
+                return;
             }
             width=area.r-area.l;
             height=area.b-area.t;
             axes=new BarAxes(width,height);
             if(!axes.Valid(16384))
             {
-                throw new InvalidOperationException("当前任务栏尺寸不支持整条显示。");
+                Issue=FrameIssue.Size;
+                return;
             }
             leading=axes.LeadingEdge(area.l,area.t,Screen.FromHandle(bar).Bounds);
             captured=new int[width*height];
@@ -394,6 +421,7 @@ namespace ClearBar
             failures=0;
             Failed=false;
             lastExtra=0;
+            triedParent=false;
             return true;
         }
 
@@ -818,24 +846,48 @@ namespace ClearBar
             finally{SetThreadDpiAwarenessContext(previous);}
         }
 
+        // 仅在子层取帧或分离失败后的首帧重试使用父层。位置变化、裁剪和已显示的任务栏不切换来源。
+        internal static bool TryParent(FrameIssue issue,bool active,bool tried,bool split)
+        {
+            return !active && !tried && !split && (issue==FrameIssue.Print || issue==FrameIssue.Foreground);
+        }
+
         /// <summary>只读取任务栏窗口到内存，合并父层的附属控件。split 提供首帧上仍在裁剪的区域。返回是否获取了有效帧。</summary>
         bool Read(Segments.Layout split)
         {
             // 物理矩形校验和 PrintWindow 必须在同一缩放上下文，不能依赖线程池上一次使用的 DPI。
             IntPtr previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
-            if(previous==IntPtr.Zero){return false;}
+            if(previous==IntPtr.Zero){Issue=FrameIssue.Geometry;return false;}
             try
             {
+                bool tryParent=TryParent(Issue,enabled,triedParent,split!=null);
+                Issue=FrameIssue.Changed;
                 if(split!=null && (split.Content!=child || split.Owner!=owner))
                 {
                     return false;
                 }
                 Bounds box;
                 if(probe.Owner(bar)!=owner || probe.Owner(child)!=owner || probe.Content(bar)!=child ||
-                    !GetWindowRect(child,out box) || !box.Equals(area) || IsHungAppWindow(bar) || !PrintWindow(child,dc,2))
+                    !GetWindowRect(child,out box) || !box.Equals(area) || IsHungAppWindow(bar))
                 {
                     return false;
                 }
+                // 子层无法提供完整前景时，借用已有的第二次重试读取同屏任务栏父层。绝不读取桌面。
+                // 重新检查物理边界和所有权，清除上次残帧。成功后沿用一个来源，不逐帧双采。
+                bool parent=enabled?parentFrame:tryParent;
+                if(parent || (!enabled && triedParent))
+                {
+                    if(!enabled)triedParent=true;
+                    Array.Clear(captured,0,captured.Length);
+                    Marshal.Copy(captured,0,bits,captured.Length);
+                }
+                if(parent)
+                {
+                    if(!GetWindowRect(bar,out box) || !box.Equals(area) || !IsWindowVisible(bar) ||
+                        !IsWindowVisible(child) || (!enabled && HasExtra()))return false;
+                }
+                Issue=FrameIssue.Print;
+                if(!PrintWindow(parent?bar:child,dc,2))return false;
                 GdiFlush();
                 Marshal.Copy(bits,captured,0,captured.Length);
                 // 沿用每屏单个后台查询，图标和时钟共用结果，避免逐帧请求辅助功能接口。
@@ -855,13 +907,16 @@ namespace ClearBar
                     lastTray=now;
                     trayLookup=Task.Run((Func<TrayBounds>)LocateTray);
                 }
+                Issue=FrameIssue.Foreground;
                 if(!Separate(captured,width,height,histogram,split,tray.ClockLeft,tray.ClockRight,
                     letters,pixels,tray.IconLeft,tray.IconRight,icons,leading,tray,input,arrow))
                 {
                     return false;
                 }
+                if(!enabled)parentFrame=parent;
+                Issue=FrameIssue.None;
                 int tick=Environment.TickCount;
-                if(enabled && (lastExtra==0 || unchecked(tick-lastExtra)>=450))
+                if(enabled && !parent && (lastExtra==0 || unchecked(tick-lastExtra)>=450))
                 {
                     lastExtra=tick;
                     if(!HasExtra())
@@ -883,7 +938,7 @@ namespace ClearBar
                     }
                 }
                 // 复用缓冲区，分段切回时首帧跳过旧数据。Reveal 清零刷新时刻，下一帧重新读取监控数字。
-                if(enabled && extra!=null)
+                if(enabled && !parent && extra!=null)
                 {
                     for(int j=0;j<extra.Length;j++)
                     {

@@ -250,7 +250,7 @@ namespace ClearBar
             if(landscape!=null){landscape.Running=false;landscape=null;}
         }
 
-        bool syncMedia,sending;
+        bool syncMedia,sending,feedbackCancelled;
         System.Threading.CancellationTokenSource cancelFeedback;
         int diagnosticRoute;
         string diagnosticFile="";
@@ -268,13 +268,20 @@ namespace ClearBar
         }
 
         /// <summary>固定本次随表单提交的诊断文本，同时刷新预览。不读取表单或屏幕。</summary>
-        void RefreshReport()
+        void RefreshReport(bool submitting=false)
         {
             if(!Engine.Logging) includeLog.IsChecked=false;
-            diagnosticFile=includeLog.IsChecked==true?Diagnostics.Snapshot(style,diagnosticRoute,native.LastError):"";
+            // 进入表单时不读磁盘。预览或实际提交才取样，已预览的快照保留到发出或主动清理。
+            diagnosticFile=includeLog.IsChecked==true && (page==5 || submitting)?
+                Diagnostics.Snapshot(style,diagnosticRoute,native.LastError):"";
+            // 预览页隐藏时不解析长文本、不滚动，避免在首次输入时争用 UI 线程。
             var preview=(TextBox)((Grid)Content).FindName("Report");
-            preview.Text=diagnosticFile;
-            preview.ScrollToHome();
+            if(page==5)
+            {
+                preview.Text=diagnosticFile;
+                preview.ScrollToHome();
+            }
+            else if(preview.Text.Length!=0){preview.Clear();}
         }
 
         /// <summary>绑定 panel 中的日志开关及保留期。用户主动关闭或清理时移除历史，失败时提示。</summary>
@@ -298,7 +305,6 @@ namespace ClearBar
                 {
                     SaveChanges();
                     state.Text=Diagnostics.Clean(false)?"":Locale.Text("Error");
-                    TrackSession(Controller,Engine.Logging);
                     if(!old && Engine.Logging)
                     {
                         Diagnostics.Milestone(RunState.Run);
@@ -328,7 +334,7 @@ namespace ClearBar
                 includeLog.IsChecked=false;
                 RefreshReport();
             };
-            ((Button)panel.FindName("ReviewLog")).Click+=delegate{RefreshReport();Navigate(5);};
+            ((Button)panel.FindName("ReviewLog")).Click+=delegate{Navigate(5);};
             ((Button)panel.FindName("BackToFeedback")).Click+=delegate{Navigate(3);};
         }
         /// <summary>为主界面 panel 初始化安装统计选择。登录静默启动不弹窗，已同意的待发送记录随启动补发。</summary>
@@ -401,7 +407,7 @@ namespace ClearBar
 #endif
             ((Button)panel.FindName("Submit")).Click+=delegate
             {
-                if(cancelFeedback!=null){cancelFeedback.Cancel();}
+                if(cancelFeedback!=null){feedbackCancelled=true;cancelFeedback.Cancel();}
                 else{SendFeedback(panel);}
             };
             SetupAttachments(panel);
@@ -434,6 +440,28 @@ namespace ClearBar
             SetupScenes(panel);
         }
 
+        bool editorsPrepared;
+
+        // 首次进入控制台后利用本窗口的空闲时间准备编辑模板和输入上下文。不夺取焦点或切换输入法。
+        void PrepareEditors()
+        {
+            if(editorsPrepared || quitting || !IsVisible || (page!=1 && page!=3))return;
+            editorsPrepared=true;
+            var panel=(Grid)Content;
+            foreach(string field in new[]{"Subject","Details","Contact"})
+            {
+                var entry=(TextBox)panel.FindName(field);
+                entry.ApplyTemplate();
+                entry.Measure(new Size(370,double.PositiveInfinity));
+            }
+            try
+            {
+                var method=System.Windows.Input.InputMethod.Current;
+                if(method!=null){var state=method.ImeState;}
+            }
+            catch(System.Runtime.InteropServices.COMException){/* 系统输入服务暂不可用时让文本框正常按需初始化。 */}
+        }
+
         /// <summary>切换到编号 next 所指的面板，保留未提交的反馈并避免页外按键触发彩蛋，无返回值。</summary>
         void Navigate(int next)
         {
@@ -444,6 +472,16 @@ namespace ClearBar
             int previous=page;
             page=next;
             if(page==3 && previous!=5 && !sending){RefreshReport();}
+            if(page==5)
+            {
+                if(sending && diagnosticFile.Length>0)((TextBox)((Grid)Content).FindName("Report")).Text=diagnosticFile;
+                else RefreshReport();
+            }
+            if(previous==5 && page!=5){((TextBox)((Grid)Content).FindName("Report")).Clear();}
+            if(page==1 && !editorsPrepared)
+            {
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ContextIdle,new Action(PrepareEditors));
+            }
             sequence.Reset();
             UpdateAnimation();
             for(int i=0;i<pages.Length;i++)
@@ -558,7 +596,9 @@ namespace ClearBar
             try
             {
                 if(sending || addingFile || !FeedbackFile.CanRead(data)) return false;
-                var read=FeedbackFile.Prepare(data,FeedbackFile.MaxCount-feedbackFiles.Count);
+                int remaining=FeedbackFile.MaxBytes;
+                foreach(var file in feedbackFiles)remaining-=file.Bytes.Length;
+                var read=FeedbackFile.Prepare(data,FeedbackFile.MaxCount-feedbackFiles.Count,remaining);
                 AddFiles(panel,read);
             }
             catch(Exception error){AttachmentProblem(panel,error);}
@@ -648,10 +688,11 @@ namespace ClearBar
                 return;
             }
             var files=feedbackFiles.ToArray();
+            if(includeLog.IsChecked==true && diagnosticFile.Length==0)RefreshReport(true);
             string detail=includeLog.IsChecked==true && Engine.Logging?diagnosticFile:"";
             if(includeLog.IsChecked==true && detail.Length==0)
             {
-                state.SetResourceReference(TextBlock.TextProperty,"CBFileNotSent");
+                state.SetResourceReference(TextBlock.TextProperty,"CBNoRecentLog");
                 return;
             }
             bool attached=files.Length!=0 || detail.Length!=0;
@@ -668,14 +709,19 @@ namespace ClearBar
             state.SetResourceReference(TextBlock.TextProperty,"CBSending");
             string originalTitle=title.Text,originalBody=body.Text,originalContact=contact.Text;
             bool ok=false;
+            var attempt=new FeedbackAttempt();
+            bool cancelled=false;
             try
             {
                 ok=await Feedback.SendOnce(token=>Feedback.Post(endpoint,
-                    Feedback.IncludeFiles(payload,files,detail),attached,false,token),stop,attached?45000:28000);
+                    Feedback.IncludeFiles(payload,files,detail),attached,false,token,attempt),stop,
+                    files.Length>0?105000:attached?45000:28000);
             }
             catch(Exception error){TaskbarGuard.Log("feedback transport",error);}
             finally
             {
+                cancelled=feedbackCancelled;
+                feedbackCancelled=false;
                 sending=false;
                 cancelFeedback=null;
                 stop.Cancel();
@@ -687,7 +733,7 @@ namespace ClearBar
             }
             if(quitting){return;}
             if(ok && originalTitle==title.Text && originalBody==body.Text && originalContact==contact.Text &&
-                ((RadioButton)panel.FindName("Kind"+type)).IsChecked==true && detail==diagnosticFile)
+                ((RadioButton)panel.FindName("Kind"+type)).IsChecked==true && detail==(includeLog.IsChecked==true?diagnosticFile:""))
             {
                 title.Clear();
                 body.Clear();
@@ -697,7 +743,7 @@ namespace ClearBar
                 includeLog.IsChecked=Engine.Logging;
                 RefreshReport();
             }
-            state.SetResourceReference(TextBlock.TextProperty,ok?"CBSent":attached?"CBFileNotSent":"CBNotSent");
+            state.SetResourceReference(TextBlock.TextProperty,ok?"CBSent":cancelled?"CBUploadCancelled":"CB"+attempt.Status);
         }
     }
 }

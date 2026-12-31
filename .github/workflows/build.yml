@@ -26,6 +26,7 @@ jobs:
         env:
           CLEARBAR_COUNT_URL: ${{ vars.CLEARBAR_COUNT_URL }}
           CLEARBAR_FEEDBACK_URL: ${{ vars.CLEARBAR_FEEDBACK_URL }}
+          CLEARBAR_FEEDBACK_CN_URL: ${{ vars.CLEARBAR_FEEDBACK_CN_URL }}
           CLEARBAR_DELIVERY_JSON: ${{ vars.CLEARBAR_DELIVERY_JSON }}
         run: |
           . .\build\release-config.ps1
