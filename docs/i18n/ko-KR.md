@@ -24,7 +24,7 @@
 </p>
 
 [![최신 버전](https://img.shields.io/github/v/release/Xy9peng/ClearBar?label=%EC%B5%9C%EC%8B%A0%20%EB%B2%84%EC%A0%84&color=087E91)](https://github.com/Xy9peng/ClearBar/releases/latest)
-[![다운로드 수](https://img.shields.io/github/downloads/Xy9peng/ClearBar/total?label=%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C%20%EC%88%98&color=23956D)](https://github.com/Xy9peng/ClearBar/releases)
+[![다운로드 수](https://raw.githubusercontent.com/Xy9peng/ClearBar/download-badges/ko-KR.svg)](https://github.com/Xy9peng/ClearBar/releases)
 [![Windows 11 x64](https://img.shields.io/badge/%EC%A7%80%EC%9B%90%20%ED%99%98%EA%B2%BD-Windows%2011%20x64-0078D4)](#download)
 [![사용자 정의 라이선스 · 비상업적 이용 + NO CLAUDE](https://img.shields.io/badge/%EC%82%AC%EC%9A%A9%EC%9E%90%20%EC%A0%95%EC%9D%98%20%EB%9D%BC%EC%9D%B4%EC%84%A0%EC%8A%A4-%EB%B9%84%EC%83%81%EC%97%85%EC%A0%81%20%EC%9D%B4%EC%9A%A9%20%2B%20NO%20CLAUDE-6659A8)](../../LICENSE)
 

@@ -24,7 +24,7 @@
 </p>
 
 [![最新版本](https://img.shields.io/github/v/release/Xy9peng/ClearBar?label=%E6%9C%80%E6%96%B0%E7%89%88%E6%9C%AC&color=087E91)](https://github.com/Xy9peng/ClearBar/releases/latest)
-[![下載次數](https://img.shields.io/github/downloads/Xy9peng/ClearBar/total?label=%E4%B8%8B%E8%BC%89%E6%AC%A1%E6%95%B8&color=23956D)](https://github.com/Xy9peng/ClearBar/releases)
+[![下載次數](https://raw.githubusercontent.com/Xy9peng/ClearBar/download-badges/zh-HK.svg)](https://github.com/Xy9peng/ClearBar/releases)
 [![Windows 11 x64](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%2011%20x64-0078D4)](#download)
 [![自訂授權 · 非商業用途 + NO CLAUDE](https://img.shields.io/badge/%E8%87%AA%E8%A8%82%E6%8E%88%E6%AC%8A-%E9%9D%9E%E5%95%86%E6%A5%AD%E7%94%A8%E9%80%94%20%2B%20NO%20CLAUDE-6659A8)](../../LICENSE)
 

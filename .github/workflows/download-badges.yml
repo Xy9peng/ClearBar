@@ -1,0 +1,53 @@
+name: README download badges
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/download-badges.yml
+      - .github/scripts/download-badges*.mjs
+
+permissions:
+  contents: read
+
+concurrency:
+  group: readme-download-badges
+
+jobs:
+  refresh:
+    if: github.repository == 'Xy9peng/ClearBar' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+
+      - name: Check download aggregation and fallback
+        run: node --test .github/scripts/download-badges.test.mjs
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: download-badges
+          path: badges
+
+      - name: Read public release assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/download-badges.mjs badges
+
+      - name: Publish changed SVGs together
+        working-directory: badges
+        run: |
+          git add -- '*.svg'
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Refresh README download counts'
+          git push origin HEAD:refs/heads/download-badges

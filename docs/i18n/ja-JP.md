@@ -24,7 +24,7 @@
 </p>
 
 [![最新版](https://img.shields.io/github/v/release/Xy9peng/ClearBar?label=%E6%9C%80%E6%96%B0%E7%89%88&color=087E91)](https://github.com/Xy9peng/ClearBar/releases/latest)
-[![ダウンロード数](https://img.shields.io/github/downloads/Xy9peng/ClearBar/total?label=%E3%83%80%E3%82%A6%E3%83%B3%E3%83%AD%E3%83%BC%E3%83%89%E6%95%B0&color=23956D)](https://github.com/Xy9peng/ClearBar/releases)
+[![ダウンロード数](https://raw.githubusercontent.com/Xy9peng/ClearBar/download-badges/ja-JP.svg)](https://github.com/Xy9peng/ClearBar/releases)
 [![Windows 11 x64](https://img.shields.io/badge/%E5%AF%BE%E5%BF%9C%E7%92%B0%E5%A2%83-Windows%2011%20x64-0078D4)](#download)
 [![独自ライセンス · 非商用 + NO CLAUDE](https://img.shields.io/badge/%E7%8B%AC%E8%87%AA%E3%83%A9%E3%82%A4%E3%82%BB%E3%83%B3%E3%82%B9-%E9%9D%9E%E5%95%86%E7%94%A8%20%2B%20NO%20CLAUDE-6659A8)](../../LICENSE)
 

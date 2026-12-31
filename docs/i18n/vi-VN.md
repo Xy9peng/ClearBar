@@ -24,7 +24,7 @@
 </p>
 
 [![Phiên bản](https://img.shields.io/github/v/release/Xy9peng/ClearBar?label=Phi%C3%AAn%20b%E1%BA%A3n&color=087E91)](https://github.com/Xy9peng/ClearBar/releases/latest)
-[![Lượt tải](https://img.shields.io/github/downloads/Xy9peng/ClearBar/total?label=L%C6%B0%E1%BB%A3t%20t%E1%BA%A3i&color=23956D)](https://github.com/Xy9peng/ClearBar/releases)
+[![Lượt tải](https://raw.githubusercontent.com/Xy9peng/ClearBar/download-badges/vi-VN.svg)](https://github.com/Xy9peng/ClearBar/releases)
 [![Windows 11 x64](https://img.shields.io/badge/N%E1%BB%81n%20t%E1%BA%A3ng-Windows%2011%20x64-0078D4)](#download)
 [![Giấy phép riêng · Phi thương mại + NO CLAUDE](https://img.shields.io/badge/Gi%E1%BA%A5y%20ph%C3%A9p%20ri%C3%AAng-Phi%20th%C6%B0%C6%A1ng%20m%E1%BA%A1i%20%2B%20NO%20CLAUDE-6659A8)](../../LICENSE)
 

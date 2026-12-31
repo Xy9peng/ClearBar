@@ -24,7 +24,7 @@
 </p>
 
 [![Version](https://img.shields.io/github/v/release/Xy9peng/ClearBar?label=Version&color=087E91)](https://github.com/Xy9peng/ClearBar/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/Xy9peng/ClearBar/total?label=Downloads&color=23956D)](https://github.com/Xy9peng/ClearBar/releases)
+[![Downloads](https://raw.githubusercontent.com/Xy9peng/ClearBar/download-badges/de-DE.svg)](https://github.com/Xy9peng/ClearBar/releases)
 [![Windows 11 x64](https://img.shields.io/badge/Plattform-Windows%2011%20x64-0078D4)](#download)
 [![Eigene Lizenz · Nicht kommerziell + NO CLAUDE](https://img.shields.io/badge/Eigene%20Lizenz-Nicht%20kommerziell%20%2B%20NO%20CLAUDE-6659A8)](../../LICENSE)
 
