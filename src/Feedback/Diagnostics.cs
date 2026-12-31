@@ -14,7 +14,7 @@ namespace ClearBar
     internal enum Step { Release, Version, Latest, Notice, Bulletin, History, Revisions, Archive, ArchiveText,
         State, Display, Select, Package, Verify, Attach, Upload, Receipt, Busy, Rejected, Delivery,
         NewVersion, UpToDate, VersionAlert, NoticeAlert, VersionShown, NoticeShown, VersionRead, NoticeRead, NoticeBackup, FollowRelease, DownloadRetry,
-        MirrorRelease, MirrorNotice, MirrorIndex, MirrorArchive, MirrorPackage, MirrorState }
+        MirrorRelease, MirrorNotice, MirrorIndex, MirrorArchive, MirrorPackage, MirrorState, RouteRelay, RouteScript }
     internal static class Diagnostics
     {
         internal const int GaussianFallback=9;
@@ -23,6 +23,84 @@ namespace ClearBar
         static readonly string Folder=Path.GetDirectoryName(Engine.Regions);
         static readonly string FileName=Path.Combine(Folder,"diagnostics.log");
         static readonly object Gate=new object();
+
+        // 只在当前偏好目录内协调三个进程。固定标志和清理代数不含用户、运行标识或日志正文。
+        static readonly string SyncPath=Path.Combine(Folder,"diagnostics.sync");
+        static long generation=-1;
+        const int Magic=0x43424C31;
+        static FileStream Lease(bool purge=false,bool flush=false)
+        {
+            if(!Engine.Logging && !purge)return null;
+            int start=Environment.TickCount;
+            bool ui=!flush && !purge && System.Threading.Thread.CurrentThread.GetApartmentState()==System.Threading.ApartmentState.STA;
+            for(;;)
+            {
+                FileStream handle=null;
+                try
+                {
+                    Directory.CreateDirectory(Folder);
+                    bool exists=File.Exists(SyncPath);
+                    if(exists && (File.GetAttributes(SyncPath)&FileAttributes.ReparsePoint)!=0)return null;
+                    handle=new FileStream(SyncPath,exists?FileMode.Open:FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);
+                    if((File.GetAttributes(SyncPath)&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException();
+                    int value=0;
+                    if(exists)
+                    {
+                        var bytes=new byte[8];
+                        if(handle.Length!=8 || handle.Read(bytes,0,8)!=8 || BitConverter.ToInt32(bytes,0)!=Magic)
+                            throw new InvalidDataException();
+                        value=BitConverter.ToInt32(bytes,4);
+                    }
+                    long prior=System.Threading.Interlocked.CompareExchange(ref generation,value,-1);
+                    if(prior!=-1 && prior!=value){handle.Dispose();return null;}
+                    if(!exists || purge)
+                    {
+                        if(purge)value=value==int.MaxValue?0:value+1;
+                        handle.Position=0;
+                        handle.Write(BitConverter.GetBytes(Magic),0,4);
+                        handle.Write(BitConverter.GetBytes(value),0,4);
+                        handle.Flush();
+                        System.Threading.Interlocked.Exchange(ref generation,value);
+                    }
+                    return handle;
+                }
+                catch(IOException error)
+                {
+                    if(handle!=null)handle.Dispose();
+                    int code=error.HResult&65535;
+                    if((code!=32 && code!=80 && code!=183) || unchecked((uint)(Environment.TickCount-start))>=(ui?2u:250u))return null;
+                    if(ui || unchecked((uint)(Environment.TickCount-start))<2)System.Threading.Thread.Yield();else System.Threading.Thread.Sleep(1);
+                }
+                catch(Exception){if(handle!=null)handle.Dispose();return null;}
+            }
+        }
+        internal static void BindLog()
+        {
+            if(!Engine.Logging || System.Threading.Interlocked.Read(ref generation)!=-1)return;
+            using(var lease=Lease()){}
+        }
+        internal static void RecoveryLine(string path,string line)
+        {
+            if(!Engine.Logging)return;
+            using(var lease=Lease())
+            {
+                if(lease==null || !Engine.Logging)return;
+                var file=new FileInfo(path);
+                if(file.Exists && (file.Attributes&FileAttributes.ReparsePoint)!=0)return;
+                using(var writer=new StreamWriter(path,!file.Exists || file.Length+Encoding.UTF8.GetByteCount(line)+2<=131072))
+                    writer.WriteLine(line);
+            }
+        }
+        static void Persist(DateTime now,string[] items,bool flush=false)
+        {
+            using(var lease=Lease(false,flush))
+                if(lease!=null && Engine.Logging)WriteEvents(FileName,now,items);
+        }
+        static string[] ReadLocal()
+        {
+            using(var lease=Lease())
+                return lease!=null && Engine.Logging?Recent(FileName,Engine.KeepDays,DateTime.UtcNow):new string[0];
+        }
         static readonly RuntimeTrace runtime=new RuntimeTrace();
         static int lastMode=-1,lastState=-1,lastError,lastPreference=-1;
         static long cleanup,lastFaultTime;
@@ -59,16 +137,73 @@ namespace ClearBar
 
         internal static string[] ReportEvents()
         {
-            lock(Gate)return Engine.Logging?Recent(FileName,Engine.KeepDays,DateTime.UtcNow):new string[0];
+            lock(Gate){Drain();return ReadLocal();}
         }
 
         internal static bool ValidLine(string line)
         {
+            if(line!=null && line.Length<=72 && line.Length>18 && line[15]=='%' && Timestamp.IsMatch(line))
+                return RenderTrace.Valid(line.Substring(15));
             return line!=null && line.Length<=72 && (Allowed.IsMatch(line) ||
                 (line.Length>17 && line[14]==' ' && line[15]=='~' && Timestamp.IsMatch(line) &&
                  RuntimeTrace.Valid(line.Substring(15))));
         }
         static readonly Regex Timestamp=new Regex(@"\A[0-9]{14} ");
+
+        // 新版只接收定型数值记录，与崩溃快照、附件共用同一开关、白名单和轮转。
+        static int revision=1;
+        internal static int Epoch { get{return Engine.Logging?System.Threading.Volatile.Read(ref revision):0;} }
+        internal static bool Current(int value){return value!=0 && value==Epoch;}
+        static readonly string run=Guid.NewGuid().ToString("N").Substring(0,8).ToUpperInvariant();
+        static readonly System.Diagnostics.Stopwatch uptime=System.Diagnostics.Stopwatch.StartNew();
+        static readonly System.Collections.Generic.Queue<string[]> queue=new System.Collections.Generic.Queue<string[]>();
+        static bool scheduled;
+        internal static void RenderBatch(params string[] items){RenderAt(Epoch,items);}
+        internal static void RenderAt(int epoch,params string[] items)
+        {
+            if(!Current(epoch))return;
+            try
+            {
+                lock(queue)
+                {
+                    if(!Current(epoch) || queue.Count>=96)return;
+                    var block=new string[items.Length+1];
+                    block[0]=RenderTrace.Row(0,0,"Clock "+run+" "+uptime.ElapsedMilliseconds.ToString(CultureInfo.InvariantCulture));
+                    Array.Copy(items,0,block,1,items.Length);
+                    queue.Enqueue(block);
+                    if(!scheduled)scheduled=System.Threading.ThreadPool.QueueUserWorkItem(delegate
+                    {
+                        lock(Gate)
+                        {
+                            lock(queue)scheduled=false;
+                            Drain();
+                        }
+                    });
+                }
+            }catch(Exception){}
+        }
+        // 持有 Gate 时交换小批次，写盘时不占用生产者锁。关停、导出和崩溃优先排空。
+        static void Drain(bool flush=false)
+        {
+            try
+            {
+                System.Collections.Generic.List<string> block;
+                lock(queue)
+                {
+                    if(queue.Count==0)return;
+                    block=new System.Collections.Generic.List<string>();
+                    while(queue.Count!=0)block.AddRange(queue.Dequeue());
+                }
+                if(!Engine.Logging)return;
+                for(int i=0;i<block.Count;i+=180)
+                    Persist(DateTime.UtcNow,block.GetRange(i,Math.Min(180,block.Count-i)).ToArray(),flush);
+            }catch(Exception){}
+        }
+        internal static void Flush(){lock(Gate)Drain(true);}
+        internal static void Invalidate()
+        {
+            lock(queue){System.Threading.Interlocked.Increment(ref revision);queue.Clear();}
+        }
 
         internal static void Milestone(RunState state)
         {
@@ -109,6 +244,13 @@ namespace ClearBar
         internal static void ScreenState(int slot,DisplayTarget target,int mode,int route,int error)
         {
             if(!Engine.Logging)return;
+            int scale=Scale(target);
+            lock(runtime)if(Engine.Logging)runtime.Screen(slot,target.Width,target.Height,scale,
+                target.Primary,mode,route,error);
+        }
+
+        internal static int Scale(DisplayTarget target)
+        {
             uint x=0,y;
             IntPtr previous=IntPtr.Zero;
             try
@@ -118,8 +260,7 @@ namespace ClearBar
             }
             catch(Exception){x=0;}
             finally{if(previous!=IntPtr.Zero)SetThreadDpiAwarenessContext(previous);}
-            lock(runtime)if(Engine.Logging)runtime.Screen(slot,target.Width,target.Height,(int)((x*100+48)/96),
-                target.Primary,mode,route,error);
+            return (int)((x*100+48)/96);
         }
 
         internal static void RenderState(int slot,int mode,int route,int error)
@@ -136,19 +277,37 @@ namespace ClearBar
             {
                 string[] lines;
                 lock(runtime)lines=runtime.Capture(error).ToArray();
-                lock(Gate)if(Engine.Logging)WriteEvents(FileName,DateTime.UtcNow,lines);
+                lock(Gate)if(Engine.Logging){Drain(true);Persist(DateTime.UtcNow,lines,true);}
             }
             catch(Exception){/* 诊断不能阻止保护进程还原。 */}
         }
 
         static readonly Regex Allowed=new Regex(
             @"\A[0-9]{14} (?:(?:[0-7] [0-8]|[36] 9) 0x[A-F0-9]{8} [01][0-2]|"+
-            @"! (?:login|readTask|register|verifyTask|media|update|notice|feedback|crash|exit|app|taskbar) 0x[A-F0-9]{8}|"+
+            @"! (?:login|readTask|register|verifyTask|media|update|notice|feedback|crash|exit|app|taskbar|panelGlass|panelCleanup|glassHelper|splitSurface|splitScan|display|monitor) 0x[A-F0-9]{8}|"+
             @"@ (?:Verify|Open|Init|Bridge|Connect|Retry|Wait|Partial|Send|Ready|Late|Compatible) [0-9]{1,5} [0-9]{1,2}/[0-9]{1,2} 0x[A-F0-9]{8}|"+
-            @"# ("+string.Join("|",Enum.GetNames(typeof(Step)))+@") [0-9]{1,6} [0-5][0-9]{2} "+
+            @"# (?:(?:"+string.Join("|",Enum.GetNames(typeof(Step)))+@")|N[A-F0-9]{4} (?:"+
+            string.Join("|",Enum.GetNames(typeof(NetPoint)))+@")) [0-9]{1,6} [0-5][0-9]{2} "+
             @"(?:OK|DNS|Timeout|TLS|Proxy|HTTP|Connect|Closed|Network|Format|IO|Denied|State|Cancel|Other) 0x[A-F0-9]{8})\z");
 
         internal static string Event(Step step,long elapsed,int http,Exception error)
+        {
+            return FormatEvent(step.ToString(),elapsed,http,error);
+        }
+
+        internal static string NetworkEvent(int number,NetPoint point,long elapsed,int http,Exception error)
+        {
+            return FormatEvent("N"+(number&65535).ToString("X4",CultureInfo.InvariantCulture)+" "+point,elapsed,http,error);
+        }
+
+        internal static void Network(int number,NetPoint point,long elapsed,int http,Exception error,int epoch)
+        {
+            if(!Current(epoch))return;
+            try {RenderAt(epoch,NetworkEvent(number,point,elapsed,http,error));}
+            catch(Exception){}
+        }
+
+        static string FormatEvent(string step,long elapsed,int http,Exception error)
         {
             string reason="OK";
             if(error!=null)
@@ -256,12 +415,20 @@ namespace ClearBar
                 try
                 {
                     purge|=!Engine.Logging;
+                    if(purge)Invalidate();
                     lock(runtime)
                     {
                         if(purge)runtime.Reset();
                         else runtime.Expire(Engine.KeepDays);
                     }
-                    Retain(Folder,Engine.KeepDays,purge,now);
+                    if(!purge || File.Exists(SyncPath) || File.Exists(FileName) || File.Exists(Path.Combine(Folder,"recovery.log")))
+                    {
+                        using(var lease=Lease(purge))
+                        {
+                            if(lease==null){cleanup=now.AddSeconds(5).Ticks;return false;}
+                            Retain(Folder,Engine.KeepDays,purge,now);
+                        }
+                    }
                     if(purge)
                     {
                         lastMode=-1;
@@ -322,6 +489,13 @@ namespace ClearBar
                 case "setup login": case "login query": case "login rollback": case "setup quick unavailable": group="login"; break;
                 case "readTask": case "register": case "verifyTask": group=source; break;
                 case "media": group="media"; break;
+                case "panel glass":group="panelGlass";break;
+                case "panel glass cleanup":group="panelCleanup";break;
+                case "glass start":group="glassHelper";break;
+                case "split surface":group="splitSurface";break;
+                case "split material":group="splitScan";break;
+                case "display render":group="display";break;
+                case "early monitor":group="monitor";break;
                 case "notification settings": case "release check": case "release read": case "release page":
                 case "update verification": case "update install": case "update restore":
                 case "update relaunch": case "update cleanup": case "old version cleanup": group="update"; break;
@@ -329,7 +503,7 @@ namespace ClearBar
                 case "feedback transport": group="feedback"; break;
                 case "main failure": case "unhandled": group="crash"; break;
                 case "unexpected exit": group="exit"; break;
-                case "renderer settings": case "pointer update": case "taskbar": case "split material":
+                case "renderer settings": case "pointer update": case "taskbar":
                 case "frame update": case "recovery failed": group="taskbar"; break;
                 default: group="app"; break;
             }
@@ -357,7 +531,8 @@ namespace ClearBar
                 }
                 try
                 {
-                    WriteEvents(FileName,now,new[]{item});
+                    Drain();
+                    Persist(now,new[]{item});
                 }
                 catch(Exception){/* 诊断失败不能干扰任务栏。 */}
             }
@@ -382,10 +557,68 @@ namespace ClearBar
                 var tail=Recent(path,Engine.KeepDays,now);
                 int first=tail.Length,bytes=0;
                 while(first>0 && (bytes+=tail[first-1].Length+2)<=MaxFile/2)first--;
-                if(first<tail.Length)block.Insert(0,string.Join(Environment.NewLine,tail,first,tail.Length-first)+Environment.NewLine);
+                // 保留当前运行的版本边界、首个原生超时/拒绝和首个合成失败。禁止跨运行拼接。
+                int start=Array.FindLastIndex(tail,x=>x.EndsWith(" ~ Run",StringComparison.Ordinal) || x.EndsWith(" ~ Recover",StringComparison.Ordinal));
+                var prefix=new StringBuilder();
+                if(start>=0 && start<first)
+                {
+                    prefix.Append(Retained(tail,start,first));
+                }
+                if(first<tail.Length)prefix.AppendLine(string.Join(Environment.NewLine,tail,first,tail.Length-first));
+                if(prefix.Length+block.Length<=MaxFile)block.Insert(0,prefix.ToString());
+                else if(first<tail.Length)block.Insert(0,string.Join(Environment.NewLine,tail,first,tail.Length-first)+Environment.NewLine);
                 File.WriteAllText(path,block.ToString());
             }
             else File.AppendAllText(path,block.ToString());
+        }
+
+        // 为异常和最新终态预留空间，再按时间补充前因。每个保留块都带自己的单调时钟。
+        static string Retained(string[] lines,int start,int end)
+        {
+            var early=new System.Collections.Generic.Dictionary<string,int>();
+            var late=new System.Collections.Generic.Dictionary<string,int>();
+            var priority=new System.Collections.Generic.List<int>();
+            var clock=new int[end];
+            int current=-1;
+            for(int i=start;i<end;i++)
+            {
+                string line=lines[i];
+                if(line[15]!='%')continue;
+                var parts=line.Split(' ');
+                string kind=parts[4],key=parts[2]+" "+kind;
+                if(kind=="Clock"){current=i;continue;}
+                clock[i]=current;
+                if(kind=="Route" || kind=="Back" || kind=="Release" || kind=="Tap" || kind=="Register" ||
+                    kind=="Loss" || kind=="Reached" || kind=="Module" || kind=="Life")late[key]=i;
+                if(!Anchor(kind,line) || early.ContainsKey(key))continue;
+                early[key]=i;
+                if(kind=="Host" || kind=="System" || kind=="Loss" || kind=="Wait" || kind=="Send" ||
+                    kind=="Connect" || kind=="Open" || kind=="Init" || kind=="Screen")priority.Add(i);
+            }
+            var selected=new System.Collections.Generic.SortedSet<int>{start};
+            priority.AddRange(late.Values);
+            priority.AddRange(early.Values);
+            foreach(int i in priority)
+            {
+                if(selected.Count>=82)break;
+                if(clock[i]>=0)selected.Add(clock[i]);
+                selected.Add(i);
+            }
+            var result=new StringBuilder();
+            foreach(int i in selected)result.AppendLine(lines[i]);
+            return result.ToString();
+        }
+
+        static bool Anchor(string kind,string line)
+        {
+            switch(kind)
+            {
+                case "Host":case "System":case "Image":case "Screen":case "Loss":case "Base":case "Peak":
+                case "Source":case "Init":case "Module":case "Register":case "Tap":case "Match":case "Link":case "Reached":
+                case "Islands":case "Shell":case "Reject":case "Size":return true;
+                case "Wait":case "Connect":case "Send":case "Open":return !line.EndsWith(" 0x00000000",StringComparison.Ordinal);
+                default:return false;
+            }
         }
 
         static bool RepeatedPoll(string item,DateTime now,ref string previous,ref long time)
@@ -404,6 +637,11 @@ namespace ClearBar
             result.Append("\nmode 0=clear 1=acrylic 2=dark 3=split 4=motion 5=picture 6=liquid 7=gaussian");
             result.Append("\npath 0=starting 1=XAML 2=composite 3=split 4=pending 5=error 6=legacy 7=paused 8=stopped 9=gaussian-fallback");
             result.Append("\nUTC / mode / path / HRESULT / XAML+ink   (! fault)\n@ XAML stage / ms / ready:total / HRESULT");
+            result.Append("\n# Nxxxx = operation | EndConfirmed = receipt only");
+            result.Append("\n%1 screen / attempt / event (0=shared) | Clock run ms | Link shared attempt");
+            result.Append("\nSource frame order C=child/P=parent + split + print(0=skip 1=fail 2=flush-fail 3=ok) reason ms");
+            result.Append("\nBase frame order samples zero neutral reject(1=low 2=high 4=weak) | Peak hits required | Ink count min max");
+            result.Append("\nLoss/Back frame reason count seconds delay restored | Register new reused removed | Route mode path fallback+ok hr");
             result.Append("\n# stage / ms / HTTP (000=none) / result / HRESULT");
             result.Append("\n~ Ago = seconds before snapshot | screen = slot primary/secondary pixels@scale% mode/path HRESULT");
             // 事件经白名单验证后均为 ASCII。保留最近的完整行，不截断多字节文本。
@@ -419,7 +657,7 @@ namespace ClearBar
             try
             {
                 string[] lines;
-                lock(Gate)lines=Recent(path??FileName,Engine.KeepDays,DateTime.UtcNow);
+                lock(Gate){if(path==null)Drain();lines=path==null?ReadLocal():Recent(path,Engine.KeepDays,DateTime.UtcNow);}
                 var result=new StringBuilder();
                 result.AppendFormat(CultureInfo.InvariantCulture,"Windows {0} | {1} | XAML={2} | path={3} | hr=0x{4:X8}\n",
                     Environment.OSVersion.Version.Build,Engine.Modes[mode],Engine.NativePreferred?1:0,route,error);

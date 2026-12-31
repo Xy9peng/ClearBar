@@ -67,7 +67,7 @@ Thanh tác vụ trong suốt trên màn hình chính và dùng Acrylic trên mà
 
 ## 📦 Tải xuống và cài đặt
 
-Truy cập [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) và tải tệp cài đặt có tên kết thúc bằng `win-x64-Setup.exe`. Tệp dành cho **Windows 11 x64** và hiện chưa có chữ ký số.
+Truy cập [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) và tải tệp cài đặt có tên kết thúc bằng `win-x64-Setup.exe`. Tệp dành cho **Windows 11 x64** và hiện chưa có chữ ký số.　[Chẩn đoán thanh tác vụ](../RENDER-DIAGNOSTICS.md)
 
 Khi đóng bảng, ClearBar vẫn chạy trong khay hệ thống. Trước khi cập nhật thủ công, hãy chọn **Thoát · ClearBar** trong menu khay hệ thống.
 

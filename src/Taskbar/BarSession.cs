@@ -19,6 +19,7 @@ namespace ClearBar
             readonly TaskbarGuard guard;
             readonly Recovery recovery;
             readonly TaskbarLayer whole;
+            readonly RenderTrace trace=new RenderTrace();
             internal readonly NativeTaskbar native;
             internal readonly GapMaterial gaps;
             internal readonly DisplayProfile profile;
@@ -34,6 +35,7 @@ namespace ClearBar
             StartOptions reportedStart;
             internal string AppearanceWarning="";
             internal bool ok;
+            internal int RouteError{get{return RenderTrace.RouteError(ok,native.Active,native.LastError);}}
             internal bool Dirty=true;
             internal bool Retired {get{return retired;}}
             internal bool Fallback {get{return usingFallback;}}
@@ -58,7 +60,7 @@ namespace ClearBar
                 segments=app.segments;
                 guard=app.guard;
                 recovery=new Recovery(probe);
-                native=new NativeTaskbar(new NativeTransport(probe));
+                native=new NativeTaskbar(new NativeTransport(probe){Log=trace});
                 gaps=new GapMaterial(probe,settings);
                 gaps.MediaChanged+=delegate
                 {
@@ -66,7 +68,7 @@ namespace ClearBar
                     if(app.editing==this && app.mediaChooser!=null){app.ShowMediaSettings();}
                     untilCheck=1;
                 };
-                whole=new TaskbarLayer(guard,OnFrameLost,probe,settings);
+                whole=new TaskbarLayer(guard,OnFrameLost,probe,settings){Trace=trace};
             }
 
             /// <summary>按本屏 condition 计算临时效果，返回是否需要重新提交。只更改本屏规则状态。</summary>
@@ -124,6 +126,7 @@ namespace ClearBar
                 {
                     frameDelay=0;
                     frameIssue=FrameIssue.None;
+                    trace.Recovered();
                 }
                 bool liquid=passed && !Suspended && profile.Material(style)==Engine.Liquid;
                 bool loadingGlass=liquid && gaps.Pending;
@@ -179,8 +182,17 @@ namespace ClearBar
                 {
                     reportedMode=style;
                     reportedError=native.LastError;
-                    Diagnostics.RenderState(app.screens.IndexOf(this),style,route,native.LastError);
-                    Diagnostics.Record(style,route,native.LastError);
+                    int routeError=RouteError;
+                    if(Engine.IsMedia(style) && !Suspended)
+                    {
+                        if(gaps.MediaFailed)trace.Write("Media Failed");
+                        else if(profile.MediaFile(style).Length==0)trace.Write("Media Empty");
+                        else if(passed)trace.Write("Media Ready");
+                    }
+                    Diagnostics.RenderState(app.screens.IndexOf(this),style,route,routeError);
+                    Diagnostics.Record(style,route,routeError);
+                    trace.Write(string.Format(System.Globalization.CultureInfo.InvariantCulture,"Route {0} {1} {2}{3} 0x{4:X8}",
+                        style,route,usingFallback?1:0,passed?1:0,routeError));
                 }
                 app.pointerTimer.IsEnabled=segments.Applied.Count>0 && guard.Alive;
                 if(changed || app.status.Text==Locale.Text("Loading") || app.status.Text==Locale.Text("Error"))
@@ -198,9 +210,9 @@ namespace ClearBar
                 int failed=0;
                 if(target.Bar!=IntPtr.Zero){segments.Update(null,out failed,target.Bar);}
                 bool restored=native.Restore(Controller);
-                restored&=whole.Stop();
-                restored&=recovery.Restore()==0;
-                return restored && failed==0;
+                bool layer=whole.Stop(),safe=recovery.Restore()==0;
+                trace.Write("Release "+(restored?"1":"0")+(layer?"1":"0")+(safe && failed==0?"1":"0"));
+                return restored && layer && safe && failed==0;
             }
 
             /// <summary>在本屏隔离渲染异常。operation 失败时恢复该屏并安排重试。</summary>
@@ -304,7 +316,7 @@ namespace ClearBar
                 }
                 catch(Exception ex)
                 {
-                    Trace.WriteLine(ex.Message);
+                    RenderTrace.Settings("ScanFail",ex.HResult);
                     if(!quitting && generation==version)
                     {
                         gaps.Dispose();
@@ -473,6 +485,11 @@ namespace ClearBar
                 gaps.Dispose();
                 frameDelay=restored?TaskbarLayer.RetrySeconds(frameDelay):0;
                 untilCheck=restored?frameDelay:1;
+                if(Engine.Logging)
+                {
+                    string loss=trace.Loss(issue,untilCheck,restored,Environment.TickCount,trace.Frame);
+                    if(loss!=null)Diagnostics.RenderBatch(loss);
+                }
                 if(frameIssue!=issue)
                 {
                     frameIssue=issue;
@@ -495,6 +512,7 @@ namespace ClearBar
                 bool custom=Engine.Optical(style) || glassSplit || media || (style==2 && profile.DarkTint!=Engine.DefaultDark) ||
                     sharedAcrylic || (style==1 && !profile.AutoAcrylic && profile.Tint!=Engine.DefaultTint);
                 bool wanted=NativeTransport.Included && Engine.NativePreferred && (NativeTaskbar.Supports(style) || custom || textOnly);
+                trace.Select(app.screens.IndexOf(this)+1,app.screens.Count,target,style,fullscreenAction,wanted,custom,textOnly);
                 if(!wanted || (usingFallback && native.LateReady((route==4 || route==5) && whole.Areas.Count==0))) usingFallback=false;
                 if(!wanted || usingFallback)
                 {
@@ -594,12 +612,15 @@ namespace ClearBar
                 untilCheck=1;
                 if(target.Bar==IntPtr.Zero)
                 {
+                    trace.Select(app.screens.IndexOf(this)+1,app.screens.Count,target,style,fullscreenAction,false,false,false);
+                    trace.Empty(false);
                     renderer=Locale.Text("System");
                     Set(Locale.Text("Wait"),Locale.Text("NoBar"),false);
                     return;
                 }
                 if(Suspended)
                 {
+                    trace.Select(app.screens.IndexOf(this)+1,app.screens.Count,target,style,fullscreenAction,false,false,false);
                     SuspendRendering();
                     return;
                 }

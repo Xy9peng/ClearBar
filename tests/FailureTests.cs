@@ -14,7 +14,7 @@ partial class Tests
         try
         {
             CheckIncident();
-            string quickVersion="1.0.20261231.23";
+            string quickVersion="1.0.20261231.24";
             string quickTime="20261231093000 ";
             var brief=FailureReport.QuickPayload(quickVersion,26200,new[]{quickTime+"! crash 0x80000001",quickTime+"~ Run",
                 @"C:\private\name.txt",quickTime+"! crash 0x80263001"});
@@ -79,7 +79,7 @@ partial class Tests
                 Assert(safe && preview.Text.Replace("\r\n","\n")==sample.Preview(true) && calls==0,
                     "one diagnostic log selected by default, removable and never sent on preview");
             }
-            using(var form=new FailureReport(FailureStage.Runtime,0,"1.0.20261231.23",26200,new string[0]).Dialog(null))
+            using(var form=new FailureReport(FailureStage.Runtime,0,"1.0.20261231.24",26200,new string[0]).Dialog(null))
             {
                 var include=(CheckBox)form.Controls.Find("Include",true)[0];
                 Assert(!include.Checked && !include.Enabled,"no attachment choice without a log");
@@ -98,12 +98,12 @@ partial class Tests
             stamp+"~ Run",stamp+"! media 0x80004005",stamp+"~ Run",
             stamp+"6 1 0x00000000 10",stamp+"~ Error COM 0x80263001",stamp+"! crash 0x80263001",
             stamp+"! exit 0x00004342",stamp+"~ Restored",stamp+"~ Restarting",stamp+"~ Recover",stamp+"~ Ready"};
-        var report=new FailureReport(FailureStage.Runtime,code,"1.0.20261231.23",26200,lines.ToArray());
+        var report=new FailureReport(FailureStage.Runtime,code,"1.0.20261231.24",26200,lines.ToArray());
         Assert(!report.Detail.Contains("! media") && report.Detail.Contains("6 1 0x00000000 10") &&
             report.Detail.Contains("~ Error COM") && report.Detail.Contains("~ Restored") && report.Detail.Contains("~ Ready"),
             "crash report isolates the failed run and its recovery");
         lines.RemoveAt(lines.Count-1);
-        var initial=new FailureReport(FailureStage.Runtime,code,"1.0.20261231.23",26200,lines.ToArray());
+        var initial=new FailureReport(FailureStage.Runtime,code,"1.0.20261231.24",26200,lines.ToArray());
         Assert(!initial.Preview(true).Contains("~ Ready") && !initial.Preview(false).Contains("~ Error") &&
             !initial.Payload(false).Contains("&diag="),"incident without a log retains only the error report");
         using(var form=initial.Dialog(null,delegate{return lines.ToArray();}))
@@ -190,7 +190,7 @@ partial class Tests
             Diagnostics.WriteEvents(path,now,new[]{"! crash 0x80263001","! exit 0x00004342","~ Restored",
                 "~ Frame External\nsecret","~ Screen PRIVATE","~ Error Folder 0x00000000"});
             var saved=Diagnostics.Recent(path,1,now);
-            var report=new FailureReport(FailureStage.Runtime,hr,"1.0.20261231.23",26200,saved);
+            var report=new FailureReport(FailureStage.Runtime,hr,"1.0.20261231.24",26200,saved);
             Assert(saved.Length==captured.Count+3 && new FileInfo(path).Length<=32768 &&
                 report.Preview(true).Contains("~ Error COM") && !report.Preview(false).Contains("~ ") &&
                 !File.ReadAllText(path).Contains("secret") &&

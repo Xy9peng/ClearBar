@@ -248,13 +248,17 @@ namespace ClearBar
                 int days;
                 KeepDays=int.TryParse(lines[26],out days) && Array.IndexOf(Retention,days)>=0?days:7;
                 Logging=lines[25]=="1";
+                if(Logging)Diagnostics.BindLog();
             }
         }
 
         /// <summary>读取本机偏好，返回上次选中的外观并恢复两个滑块。无参数。</summary>
+        internal static string ReadFormat="New";
         public static int ReadStyle()
         {
-            return Decode(File.Exists(Preferences)?File.ReadAllLines(Preferences):new string[0]);
+            var lines=File.Exists(Preferences)?File.ReadAllLines(Preferences):new string[0];
+            ReadFormat=lines.Length==0?"New":lines.Length<32?"Legacy":"Read";
+            return Decode(lines);
         }
 
         /// <summary>保存样式索引 i、透明度和重启设置 restartOnCrash。写入成功后更新内存，不改变登录设置，无返回值。</summary>

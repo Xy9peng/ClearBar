@@ -67,7 +67,7 @@ Na głównym ekranie pasek jest przezroczysty, a na drugim ma efekt akrylu. Wybi
 
 ## 📦 Pobieranie i instalacja
 
-Na stronie [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) pobierz instalator z nazwą kończącą się na `win-x64-Setup.exe`. Jest przeznaczony dla **Windows 11 x64** i obecnie nie ma podpisu cyfrowego.
+Na stronie [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) pobierz instalator z nazwą kończącą się na `win-x64-Setup.exe`. Jest przeznaczony dla **Windows 11 x64** i obecnie nie ma podpisu cyfrowego.　[Diagnostyka paska zadań](../RENDER-DIAGNOSTICS.md)
 
 Po zamknięciu panelu ClearBar nadal działa w obszarze powiadomień. Przed ręczną aktualizacją wybierz **Zakończ · ClearBar** z menu ikony.
 

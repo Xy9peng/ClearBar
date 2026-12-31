@@ -30,7 +30,115 @@ namespace ClearBar
         readonly Probe probe;
         static Task<int> pending;
         static uint pendingShell;
-        static int connectedAt;
+        static int connectedAt,pendingAttempt;
+        internal RenderTrace Log {get;set;}
+        int lastMatch=-1,lastOld=-1;
+        internal void Generation(bool changed)
+        {
+            if(Log==null || !Engine.Logging)return;
+            if(changed || Log.Attempt==0)Log.Attempt=RenderTrace.Next();
+            lastMatch=lastOld=-1;
+            if(changed)Log.Write("Module Changed");
+        }
+        void Match(bool old,int n,int same,int count,int foreign,int outcome)
+        {
+            if(Log==null || !Engine.Logging)return;
+            int key=n|(same<<5)|(count<<10)|(foreign<<12)|(outcome<<17);
+            if(key==(old?lastOld:lastMatch))return;
+            if(old)lastOld=key;else lastMatch=key;
+            Log.Write(string.Format(CultureInfo.InvariantCulture,"Match {0} {1}/{2} {3} {4} {5}",
+                old?10:15,same,n,count,foreign,outcome==4?"Owner":outcome==3?"Limit":outcome==2?"Many":outcome==1?"One":"None"));
+        }
+        internal static string Phase(int slot,int id,string stage,int elapsed,int ready,int total,int code)
+        {
+            return RenderTrace.Row(slot,id,string.Format(CultureInfo.InvariantCulture,"{0} {1} {2}/{3} {4}",stage,
+                Math.Min(999999,Math.Max(0,elapsed)),Math.Min(99,ready),Math.Min(99,total),RenderTrace.Code(code)));
+        }
+
+#if TASKBAR_XAML
+        // 只读输出。即使收到损坏、过期或其他进程的状态也不参与客户端渲染决策。
+        internal static string[] DecodeTap(int[] data,uint pid,int attempt,int elapsed)
+        {
+            string[] names={"Unknown","Site","Queued","Advise","Subscribed","Cancelled","SiteError","AdviseError","Detached"};
+            if(data==null || data.Length!=13 || data[12]<0 || (data[12]&~510)!=0 || data[0]!=0x43420101 || (uint)data[1]!=pid ||
+                data[2]<1 || data[2]>=names.Length)return null;
+            for(int i=4;i<=10;i++)if(data[i]<0 || data[i]>999999)return null;
+            var inv=CultureInfo.InvariantCulture;
+            return new[]{
+                RenderTrace.Row(0,attempt,string.Format(inv,"Tap {0} {1} {2}",names[data[2]],elapsed,RenderTrace.Code(data[3]))),
+                RenderTrace.Row(0,attempt,string.Format(inv,"Islands {0} {1} {2}",data[4],data[5],data[6])),
+                RenderTrace.Row(0,attempt,string.Format(inv,"Register {0} {1} {2}",data[7],data[8],data[9])),
+                RenderTrace.Row(0,attempt,string.Format(inv,"Reject {0} 0x{1:X8}",data[10],data[11])),
+                RenderTrace.Row(0,attempt,string.Format(inv,"Reached {0:X3}",data[12]))};
+        }
+        static int[] Tap(string token)
+        {
+            using(var map=System.IO.MemoryMappedFiles.MemoryMappedFile.OpenExisting(@"Local\ClearBar.Ob1."+token,
+                System.IO.MemoryMappedFiles.MemoryMappedFileRights.Read))
+            using(var view=map.CreateViewAccessor(0,64,System.IO.MemoryMappedFiles.MemoryMappedFileAccess.Read))
+            {
+                var data=new int[13];
+                view.ReadArray(0,data,0,13);
+                long pair=view.ReadInt64(8);
+                data[2]=(int)pair;data[3]=(int)(pair>>32);
+                return data;
+            }
+        }
+        string Module(uint pid,string path)
+        {
+            try
+            {
+                if(Shell!=pid)return "Changed";
+                using(var shell=Process.GetProcessById((int)pid))
+                using(var me=Process.GetCurrentProcess())
+                {
+                    if(shell.SessionId!=me.SessionId || !string.Equals(shell.MainModule.FileName,
+                        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),
+                        StringComparison.OrdinalIgnoreCase))return "Changed";
+                    bool same=false,other=false;
+                    foreach(ProcessModule m in shell.Modules)
+                    {
+                        if(!string.Equals(m.ModuleName,"ClearBar.Xaml.dll",StringComparison.OrdinalIgnoreCase))continue;
+                        if(string.Equals(m.FileName,path,StringComparison.OrdinalIgnoreCase))same=true;else other=true;
+                    }
+                    return same?(other?"Both":"SamePath"):(other?"OtherPath":"Absent");
+                }
+            }catch(Exception){return "Unknown";}
+        }
+        async Task Observe(uint pid,string token,int id,int start,string path,int epoch)
+        {
+            try
+            {
+                string previous=null;
+                foreach(int delay in new[]{150,1350,6100,4500})
+                {
+                    await Task.Delay(delay).ConfigureAwait(false);
+                    if(!Diagnostics.Current(epoch) || id!=System.Threading.Volatile.Read(ref pendingAttempt))return;
+                    if(Shell!=pid){Diagnostics.RenderAt(epoch,RenderTrace.Row(0,id,"Module Changed"));return;}
+                    int elapsed=Math.Min(999999,Math.Max(0,unchecked(Ticks-start)));
+                    string[] lines=null;
+                    string state="Unknown";
+                    int error=0;
+                    try
+                    {
+                        lines=DecodeTap(Tap(token),pid,id,elapsed);
+                        if(lines==null){state="Invalid";error=unchecked((int)0x8007000d);}
+                    }
+                    catch(UnauthorizedAccessException denied){state="Denied";error=denied.HResult;}
+                    catch(Exception e){error=e.HResult;}
+                    if(lines==null)
+                    {
+                        lines=new[]{RenderTrace.Row(0,id,"Tap "+state+" "+elapsed.ToString(CultureInfo.InvariantCulture)+" "+RenderTrace.Code(error))};
+                        if(delay==6100)Diagnostics.RenderAt(epoch,RenderTrace.Row(0,id,"Module "+Module(pid,path)));
+                    }
+                    string key=string.Join(" ",lines);
+                    int at=key.IndexOf(" "+elapsed.ToString(CultureInfo.InvariantCulture)+" ",key.IndexOf(" Tap ",StringComparison.Ordinal),StringComparison.Ordinal);
+                    if(at>=0)key=key.Remove(at,key.IndexOf(' ',at+1)-at);
+                    if(previous!=key){Diagnostics.RenderAt(epoch,lines);previous=key;}
+                }
+            }catch(Exception){}
+        }
+#endif
 
         /// <summary>绑定任务栏枚举范围 windows，测试和旧调用默认枚举全部。</summary>
         internal NativeTransport(Probe windows=null){probe=windows??new Probe();}
@@ -94,7 +202,9 @@ namespace ClearBar
         internal virtual int Ticks { get { return Environment.TickCount; } }
         internal virtual void Trace(NativeStage stage,int elapsed,int ready,int total,int code)
         {
-            Diagnostics.Native(stage,elapsed,ready,total,code);
+            if(Log!=null && Engine.Logging)
+                Diagnostics.RenderBatch(Phase(Log.Slot,Log.Attempt,stage.ToString(),elapsed,ready,total,code));
+            else if(Log==null)Diagnostics.Native(stage,elapsed,ready,total,code);
         }
         internal virtual void Report(int error){TaskbarGuard.Log("native unavailable 0x"+error.ToString("X8"));}
         internal virtual List<IntPtr> Bars() { return probe.Read(); }
@@ -123,21 +233,31 @@ namespace ClearBar
         IntPtr FindReceiver(IntPtr bar,string channel)
         {
             uint shell=Shell;
-            if(shell==0 || probe.Owner(bar)!=shell) return IntPtr.Zero;
+            bool old=channel!=Channel;
+            if(shell==0 || probe.Owner(bar)!=shell){Match(old,0,0,0,0,4);return IntPtr.Zero;}
+            int same=0,foreign=0;
             // 原生端按父子句柄发布端点。标题可能尚未设置，且第一个桥接窗口不一定有端点。
             // 只接受同一 shell 下唯一匹配的直系桥接窗口，合成取帧仍使用原有严格检查。
             IntPtr child=IntPtr.Zero,match=IntPtr.Zero;
             for(int i=0;i<16;i++)
             {
                 child=Probe.FindWindowEx(bar,child,Probe.BridgeClass,null);
-                if(child==IntPtr.Zero) return match;
+                if(child==IntPtr.Zero)
+                {
+                    int count=match==IntPtr.Zero?0:1;
+                    Match(old,i,same,count,foreign,count);
+                    return match;
+                }
                 if(probe.Owner(child)!=shell) continue;
+                same++;
                 string name=bar.ToInt64().ToString(CultureInfo.InvariantCulture)+"."+child.ToInt64().ToString(CultureInfo.InvariantCulture);
                 IntPtr window=Probe.FindWindowEx(MessageOnly,IntPtr.Zero,channel,name);
-                if(window==IntPtr.Zero || probe.Owner(window)!=shell) continue;
-                if(match!=IntPtr.Zero) return IntPtr.Zero;
+                if(window==IntPtr.Zero)continue;
+                if(probe.Owner(window)!=shell){foreign++;continue;}
+                if(match!=IntPtr.Zero){Match(old,i+1,same,2,foreign,2);return IntPtr.Zero;}
                 match=window;
             }
+            Match(old,16,same,match==IntPtr.Zero?0:1,foreign,3);
             return IntPtr.Zero;
         }
 
@@ -153,8 +273,17 @@ namespace ClearBar
             if(receiver==IntPtr.Zero || Receiver(bar)!=receiver) return false;
             uint shell=(command & 255)==2?Shell:0;
             IntPtr reply;
-            if(SendMessageTimeout(receiver,0x8357,client,new IntPtr(command),0x22,ReplyTimeout(command,shell),out reply)==IntPtr.Zero
-                || reply.ToInt64()!=0x4342) return false;
+            if(SendMessageTimeout(receiver,0x8357,client,new IntPtr(command),0x22,ReplyTimeout(command,shell),out reply)==IntPtr.Zero)
+            {
+                int code=Marshal.GetLastWin32Error();
+                if(Log!=null && Engine.Logging)Log.Write("Reply TimeoutOrError 0x"+code.ToString("X8",CultureInfo.InvariantCulture));
+                return false;
+            }
+            if(reply.ToInt64()!=0x4342)
+            {
+                if(Log!=null && Engine.Logging)Log.Write(reply.ToInt64()==0x4343?"Reply Busy":"Reply Rejected");
+                return false;
+            }
             if(shell!=0) acrylicReadyShell=shell;
             return true;
         }
@@ -221,7 +350,22 @@ namespace ClearBar
         {
             // 连接绑定资源管理器而非单个屏幕。同一次桌面发现只发起一个连接，失败仍允许原有重试。
             if(pending!=null && pendingShell==expected && (!pending.IsCompleted ||
-                (pending.Result>=0 && unchecked((uint)(Ticks-connectedAt))<7500))){return pending;}
+                (pending.Result>=0 && unchecked((uint)(Ticks-connectedAt))<7500)))
+            {
+                if(Log!=null)
+                {
+                    Log.Write("Link "+pendingAttempt.ToString(CultureInfo.InvariantCulture));
+                    Log.Attempt=pendingAttempt;Log.Write("Share 0 0/0 OK 0x00000000");
+                }
+                return pending;
+            }
+            int id=RenderTrace.Next(),epoch=Diagnostics.Epoch;
+            pendingAttempt=id;
+            if(Log!=null)
+            {
+                Log.Write("Link "+id.ToString(CultureInfo.InvariantCulture));
+                Log.Attempt=id;
+            }
             var done=new TaskCompletionSource<int>();
             pendingShell=expected;
             connectedAt=Ticks;
@@ -235,31 +379,62 @@ namespace ClearBar
                 {
                     if(expected==0 || expected!=Shell || new Probe().Read().Count==0)
                     {
+                        Diagnostics.RenderAt(epoch,RenderTrace.Row(0,id,expected!=Shell?"Module Changed":"Empty Bar"));
                         return;
                     }
                     using(var explorer=Process.GetProcessById((int)expected))
                     using(var me=Process.GetCurrentProcess())
                     {
-                        if(explorer.SessionId!=me.SessionId ||
+                        bool same=explorer.SessionId==me.SessionId;
+                        if(!same)Diagnostics.RenderAt(epoch,RenderTrace.Row(0,id,"Shell 0 0 Unknown"));
+                        if(!same ||
                            !string.Equals(explorer.MainModule.FileName,
                             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"explorer.exe"),
                             StringComparison.OrdinalIgnoreCase))
                             throw new InvalidOperationException();
                         stage=NativeStage.Open;
+                        if(Diagnostics.Current(epoch))
+                        {
+#if TASKBAR_XAML
+                            string info="Shell 1 0 Unknown";
+                            try
+                            {
+                                using(var handle=OpenProcess(0x1000,false,expected))
+                                if(!handle.IsInvalid)info="Shell 1 "+RenderTrace.Integrity(handle.DangerousGetHandle())+" "+
+                                    RenderTrace.Arch(handle.DangerousGetHandle(),false);
+                            }catch(Exception){}
+                            Diagnostics.RenderAt(epoch,RenderTrace.Row(0,id,info));
+#endif
+                            Diagnostics.RenderAt(epoch,Phase(0,id,"OpenBegin",unchecked(Ticks-start),0,0,0));
+                        }
                         using(var component=OpenComponent(Path.GetDirectoryName(Engine.Regions)))
                         {
                             if(explorer.HasExited || Shell!=expected) throw new InvalidOperationException();
-                            Trace(stage,unchecked(Ticks-start),0,0,0);
+                            string token=null;
+                            if(Diagnostics.Current(epoch))
+                            {
+                                try
+                                {
+                                    Diagnostics.RenderAt(epoch,Phase(0,id,"Open",unchecked(Ticks-start),0,0,0),
+                                        RenderTrace.Row(0,id,"Image 15 "+Path.GetFileName(Path.GetDirectoryName(component.Name)).Substring(0,12)),
+                                        Phase(0,id,"InitBegin",unchecked(Ticks-start),0,0,0));
+#if TASKBAR_XAML
+                                    token=Guid.NewGuid().ToString("N");
+                                    var observation=Observe(expected,token,id,start,component.Name,epoch);
+                                    GC.KeepAlive(observation);
+#endif
+                                }catch(Exception){token=null;}
+                            }
                             stage=NativeStage.Init;
-                            result=InitializeXamlDiagnosticsEx("VisualDiagConnection1",expected,null,component.Name,Component,null);
+                            result=InitializeXamlDiagnosticsEx("VisualDiagConnection1",expected,null,component.Name,Component,token);
                         }
                     }
                 }
                 catch(Exception error){result=error.HResult;}
                 finally
                 {
-                    done.TrySetResult(result);
-                    Trace(stage,unchecked(Ticks-start),0,0,result);
+                    try{Diagnostics.RenderAt(epoch,Phase(0,id,stage.ToString(),unchecked(Ticks-start),0,0,result));}
+                    finally{done.TrySetResult(result);}
                 }
             });
             thread.IsBackground=true;
@@ -475,6 +650,7 @@ namespace ClearBar
                 targets.Remove(bar);
             }
             if(!Active){AppliedStart=null;StartMoved=false;api.Previous=false;}
+            if(api.Log!=null && Engine.Logging)api.Log.Write("Revoke "+(restored?"1":"0")+(Active?"1":"0")+(api.Previous?"1":"0"));
             return restored;
         }
 
@@ -557,6 +733,7 @@ namespace ClearBar
             if(current!=shell)
             {
                 if(!Restore(client)) return NativeResult.Restoring;
+                api.Generation(shell!=0);
                 shell=current;
                 connect=null;
                 Retry();
@@ -574,7 +751,11 @@ namespace ClearBar
                 if(targets.Count>0 && !Restore(client,bars.Contains)) return NativeResult.Restoring;
             }
             if(bars.Count==0 || shell==0)
+            {
+                if(api.Log!=null)api.Log.Empty(shell==0);
                 return Restore(client)?NativeResult.Waiting:NativeResult.Restoring;
+            }
+            if(api.Log!=null)api.Log.NoTarget=0;
             // 单屏会话各自交接。新接收端迟到时，先通过原通道撤销，避免两个画刷互相覆盖。
             if(api.Previous)
             {

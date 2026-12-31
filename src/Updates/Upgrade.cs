@@ -45,6 +45,7 @@ namespace ClearBar
         readonly string folder,setup,version;
         readonly bool portable,wasInstalled;
         FileStream verified;
+        NetTrace network;
 
         /// <summary>记录 version、portable 及 installed 对应的升级选择，分配本次专用目录名；下载前不写文件。</summary>
         Upgrade(string version,bool portable,bool installed)
@@ -243,7 +244,7 @@ namespace ClearBar
         }
 
         // 两条线路共用三次机会，权限未开放、限流或文件缺失时不在同一镜像上重试。
-        internal static void TransferSources(Action<bool> fetch,Action<int> retry,CancellationToken stop,bool preferCloud)
+        internal static void TransferSources(Action<bool> fetch,Action<int> retry,CancellationToken stop,bool preferCloud,NetTrace trace=null)
         {
             bool cloud=preferCloud;
             for(int attempt=0;;attempt++)
@@ -251,6 +252,7 @@ namespace ClearBar
                 stop.ThrowIfCancellationRequested();
                 try
                 {
+                    if(trace!=null)trace.Mark(cloud?NetPoint.MirrorDownload:NetPoint.OfficialDownload);
                     fetch(cloud);
                     stop.ThrowIfCancellationRequested();
                     return;
@@ -262,12 +264,14 @@ namespace ClearBar
                     int status=response==null?0:(int)response.StatusCode;
                     bool unavailable=cloud && web!=null && web.Status==WebExceptionStatus.ProtocolError &&
                         (status==403 || status==404 || status==429 || status==503);
+                    if(trace!=null)trace.Mark(NetPoint.DownloadFault,status,error);
                     if(unavailable) preferCloud=false;
                     bool again=attempt<2 && (unavailable || Temporary(error));
                     if(web!=null && web.Response!=null){web.Response.Close();}
                     stop.ThrowIfCancellationRequested();
                     if(!again){throw;}
                     Diagnostics.Trace(Step.DownloadRetry,0,0,error);
+                    if(trace!=null)trace.Mark(attempt==0?NetPoint.RetrySecond:NetPoint.RetryThird);
                     retry(attempt+1);
                     cloud=preferCloud && !cloud;
                 }
@@ -332,10 +336,24 @@ namespace ClearBar
         internal static Upgrade Prepare(Updates release,bool portable,IProgress<int> progress,CancellationToken stop,
             bool rollback=false,DeliveryProfile mirror=null)
         {
+            var trace=NetTrace.Begin(rollback?NetPoint.Rollback:NetPoint.Upgrade);
+            try{return PrepareCore(release,portable,progress,stop,rollback,mirror,trace);}
+            catch(Exception error)
+            {
+                trace.Mark(stop.IsCancellationRequested?NetPoint.PrepareCancelled:
+                    error is OperationCanceledException?NetPoint.PrepareDeadline:NetPoint.PrepareFailed,0,error);
+                throw;
+            }
+        }
+
+        static Upgrade PrepareCore(Updates release,bool portable,IProgress<int> progress,CancellationToken stop,
+            bool rollback,DeliveryProfile mirror,NetTrace trace)
+        {
             if(!SupportsUpdate || (release.MirrorExpiry!=0 && release.MirrorExpiry<=DateTimeOffset.UtcNow.ToUnixTimeSeconds()))
                 throw new InvalidOperationException();
             string local=Forms.Application.ProductVersion;
             var file=Diagnostics.Measure(Step.Select,()=>rollback?SelectPrevious(release,local):Select(release,local));
+            trace.Mark(NetPoint.Selected);
             bool installed=Diagnostics.Measure(Step.State,delegate
             {
                 string registered=RegisteredFolder();
@@ -348,6 +366,8 @@ namespace ClearBar
                 return current;
             });
             var upgrade=new Upgrade(release.Tag.TrimStart('v'),portable,installed);
+            upgrade.network=trace;
+            trace.Mark(portable?NetPoint.Portable:installed?NetPoint.Installed:NetPoint.Convert);
             try
             {
                 Directory.CreateDirectory(upgrade.folder);
@@ -372,11 +392,13 @@ namespace ClearBar
                             if(Linked(upgrade.setup)){throw new IOException();}
                             File.Delete(upgrade.setup);
                         }
-                    },deadline.Token,mirror!=null);
+                    },deadline.Token,mirror!=null,trace);
                 }
                 stop.ThrowIfCancellationRequested();
                 if(!release.Fresh) throw new InvalidDataException();
+                trace.Mark(NetPoint.VerifyFile);
                 upgrade.verified=Diagnostics.Measure(Step.Verify,()=>Verify(upgrade.setup,file,upgrade.version));
+                trace.Mark(NetPoint.Prepared);
                 return upgrade;
             }
             catch
@@ -401,7 +423,7 @@ namespace ClearBar
         }
 
         // 仅供退出后的本地交接使用。只重试 Windows 暂时拒绝、共享冲突或字节锁，不重跑安装器。
-        static void RetryFile(Action operation)
+        static void RetryFile(Action operation,NetTrace trace=null)
         {
             var clock=Stopwatch.StartNew();
             for(int delay=100;;delay=Math.Min(800,delay*2))
@@ -412,6 +434,7 @@ namespace ClearBar
                     int code=error.HResult&65535;
                     if(!(error is IOException || error is UnauthorizedAccessException) ||
                         (code!=5 && code!=32 && code!=33) || clock.ElapsedMilliseconds>=3000)throw;
+                    if(trace!=null && delay==100)trace.Mark(NetPoint.FileRetry,0,error);
                 }
                 Thread.Sleep(delay);
             }
@@ -482,6 +505,8 @@ namespace ClearBar
         /// <summary>主窗口和单实例信号释放后启动已核验的安装器。原文件在同目录暂存，失败尝试回滚；成功重启后返回真。</summary>
         internal bool Apply()
         {
+            var trace=network??new NetTrace();
+            trace.Mark(NetPoint.Handoff);
             string rollback=null,toolBackup=null;
             string tool=Path.Combine(DirectoryName,Reporter);
             bool moved=false,changed=false,confirmed=false;
@@ -497,6 +522,7 @@ namespace ClearBar
                     "/ClearBarMode="+mode+" /DIR=\""+DirectoryName+"\"";
                 if(wasInstalled && !portable)
                 {
+                    trace.Mark(NetPoint.ReporterStage);
                     using(var input=typeof(Upgrade).Assembly.GetManifestResourceStream("QuickReport.sha256"))
                     using(var reader=new StreamReader(input))
                         toolBackup=StageReporter(tool,reader.ReadToEnd());
@@ -505,36 +531,42 @@ namespace ClearBar
                 {
                     rollback=BackupPath(Program);
                     File.Move(Program,rollback);
-                });
+                },trace);
                 moved=true;
+                trace.Mark(NetPoint.Backup);
                 using(var child=Process.Start(new ProcessStartInfo(setup,options){UseShellExecute=false,WorkingDirectory=folder}))
                 {
+                    trace.Mark(NetPoint.InstallerStart);
                     child.WaitForExit();
+                    trace.Mark(child.ExitCode==0?NetPoint.InstallerOK:NetPoint.InstallerFail);
                     if(child.ExitCode!=0 || Installed==portable)
                     {
                         throw new InvalidDataException();
                     }
                 }
                 // Win32 可能按运行中的旧程序路径缓存版本信息。持有新文件的只读锁，使用本次专用副本核对真实版本。
-                RetryFile(delegate{installedFile=File.Open(Program,FileMode.Open,FileAccess.Read,FileShare.Read);});
+                RetryFile(delegate{installedFile=File.Open(Program,FileMode.Open,FileAccess.Read,FileShare.Read);},trace);
                 if(installedFile.Length>MaxSize || Linked(Program)){throw new InvalidDataException();}
                 string check=Path.Combine(folder,"ClearBar.product");
                 using(var copy=new FileStream(check,FileMode.CreateNew,FileAccess.Write,FileShare.None))
                 {
                     installedFile.CopyTo(copy);
                 }
+                trace.Mark(NetPoint.CheckVersion);
                 try{changed=Product(check,version);}
                 finally{try{File.Delete(check);}catch(IOException){}catch(UnauthorizedAccessException){}}
                 if(!changed){throw new InvalidDataException();}
                 confirmed=true;
+                trace.Mark(NetPoint.VersionOK);
             }
             catch(Exception error)
             {
+                trace.Mark(NetPoint.InstallFault,0,error);
                 TaskbarGuard.Log("update install",error);
                 try
                 {
                     if(installedFile!=null){installedFile.Dispose();installedFile=null;}
-                    if(moved){RestoreBackup(Program,rollback,version);}
+                    if(moved){trace.Mark(NetPoint.RestoreBegin);RestoreBackup(Program,rollback,version);}
                     // 失败后仅重新启动与本次暂存摘要一致的旧程序，避免运行安装意外留下的文件。
                     if(File.Exists(Program) && !Linked(Program) && !changed)
                     {
@@ -543,22 +575,28 @@ namespace ClearBar
                             confirmed=moved?rollback==Program+".update-"+Hash(read)+".old":Product(Program,Forms.Application.ProductVersion);
                         }
                     }
+                    if(moved)trace.Mark(confirmed?NetPoint.RestoreOK:NetPoint.RestoreFailed);
                 }
-                catch(Exception fault){TaskbarGuard.Log("update restore",fault);}
+                catch(Exception fault){trace.Mark(NetPoint.RestoreFailed,0,fault);TaskbarGuard.Log("update restore",fault);}
             }
             try{FinishReporter(tool,toolBackup,version,changed);}
-            catch(Exception error){TaskbarGuard.Log("update report tool",error);}
+            catch(Exception error){trace.Mark(NetPoint.ReporterFailed,0,error);TaskbarGuard.Log("update report tool",error);}
             try
             {
-                if(!confirmed){return false;}
+                if(!confirmed){trace.Mark(NetPoint.Unconfirmed);return false;}
                 using(var child=Process.Start(new ProcessStartInfo(Program,changed?"":"--update-failed")
                     {UseShellExecute=false,WorkingDirectory=DirectoryName}))
                 {
-                    return child!=null && !child.WaitForExit(1800);
+                    // 子进程存活不能证明已接管任务栏。就绪由新实例单独报告。
+                    trace.Mark(changed?NetPoint.LaunchNew:NetPoint.LaunchPrior);
+                    bool running=child!=null && !child.WaitForExit(1800);
+                    trace.Mark(running?NetPoint.StillRunning:NetPoint.EarlyExit);
+                    return running;
                 }
             }
             catch(Exception fault)
             {
+                trace.Mark(NetPoint.LaunchFailed,0,fault);
                 TaskbarGuard.Log("update relaunch",fault);
                 return false;
             }

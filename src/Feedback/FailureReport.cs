@@ -61,7 +61,8 @@ namespace ClearBar
                     if(line.EndsWith(" ~ Run",StringComparison.Ordinal))return "";
                     if(line[15]!='~')continue;
                 }
-                if(line[15]=='~' ? ++detail>80 : ++regular>80)continue;
+                // 定型运行链已受 32 KiB 文件和 36 KiB 附件双重限制，不能再次截掉启动和首因。
+                if(line[15]!='%' && (line[15]=='~' ? ++detail>80 : ++regular>80))continue;
                 selected.Add(line);
             }
             if(selected.Count==0)return "";
@@ -150,6 +151,7 @@ namespace ClearBar
                     }
                     var report=new FailureReport(stage,code,Application.ProductVersion,Environment.OSVersion.Version.Build,recent);
                     string endpoint=Feedback.Endpoint();
+                    if(endpoint==null && report.Detail.Length!=0)NetTrace.Begin(NetPoint.Incident).Finish(false,NetPoint.MissingService);
                     var attempt=new FeedbackAttempt();
                     using(var form=report.Dialog(endpoint==null?null:new Func<string,bool,CancellationToken,bool>(
                         (body,files,token)=>Feedback.Post(endpoint,body,files,false,token,attempt)),delegate
@@ -231,9 +233,11 @@ namespace ClearBar
                 if(attached && refresh!=null && shown.Refresh(refresh)==null)
                 {
                     include.Checked=include.Enabled=false;
+                    NetTrace.Begin(NetPoint.Incident).Finish(false,NetPoint.NoSnapshot);
                     status.Text=Locale.Text("NoRecentLog");
                     return;
                 }
+                var trace=NetTrace.Begin(NetPoint.Incident);
                 submit.Enabled=include.Enabled=false;
                 if(attempt!=null)attempt.Status="UploadOffline";
                 status.Text=Locale.Text("Sending");
@@ -244,9 +248,9 @@ namespace ClearBar
                     try
                     {
                         string body=shown.Payload(attached);
-                        ok=await Feedback.SendOnce(token=>send(body,attached,token),wait,attached?45000:28000);
+                        ok=await Feedback.SendOnce(token=>send(body,attached,token),wait,attached?45000:28000,trace);
                     }
-                    catch(Exception){ok=false;}
+                    catch(Exception error){trace.Mark(NetPoint.TransportFault,0,error);trace.Finish(false);ok=false;}
                     finally{current=null;}
                 }
                 if(form.IsDisposed || !form.Visible)return;

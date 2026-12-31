@@ -67,7 +67,7 @@
 
 ## 📦 Загрузка и установка
 
-Скачайте установщик для **Windows 11 x64** со страницы [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest). Имя файла оканчивается на `win-x64-Setup.exe`. Установщик пока без цифровой подписи.
+Скачайте установщик для **Windows 11 x64** со страницы [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest). Имя файла оканчивается на `win-x64-Setup.exe`. Установщик пока без цифровой подписи.　[Диагностика панели задач](../RENDER-DIAGNOSTICS.md)
 
 При закрытии окна ClearBar остаётся в области уведомлений. Перед ручным обновлением выберите «Выход · ClearBar» в меню значка.
 

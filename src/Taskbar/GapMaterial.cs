@@ -165,6 +165,7 @@ namespace ClearBar
                 ClearOptics();
                 SetMode(c,Engine.Gaussian,h,w);
                 degraded=true;
+                if(Engine.Logging)Diagnostics.RenderBatch("%1 0 0 Glass EdgeFallback");
             }
             int left=-1,right,secondLeft,secondRight,span,depth;
             bool square;
@@ -265,6 +266,7 @@ namespace ClearBar
                         {
                             SetMode(compositor,Engine.Gaussian,height,width);
                             degraded=true;
+                            if(Engine.Logging)Diagnostics.RenderBatch("%1 0 0 Glass HighlightFallback");
                         }
                     }
                     else

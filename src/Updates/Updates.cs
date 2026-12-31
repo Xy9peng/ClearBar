@@ -143,7 +143,7 @@ namespace ClearBar
         [DataMember(Name="prerelease",IsRequired=true)] bool preview {get;set;}
         internal string Notice="",Id="",Notes="";
         internal bool NewVersion,ReleaseRead,NoticeRead,NoticeUnchanged;
-        internal bool WebOnly,BackupTried;
+        internal bool WebOnly,BackupTried,FromReleasePage;
         internal bool PreviousVersion {get;private set;}
         internal long MirrorExpiry {get;set;}
         internal bool Fresh {get{return MirrorExpiry==0 || MirrorExpiry>DateTimeOffset.UtcNow.ToUnixTimeSeconds();}}
@@ -369,7 +369,7 @@ namespace ClearBar
                     result.FailedChannel="Update";
                     TaskbarGuard.Log("release read",error);
                     if(audit) return result;
-                    try { result.Merge(ReadLatestPage(local));result.FailedChannel=result.NoticeRead || (channels&2)==0?null:"Notice"; }
+                    try { result.Merge(ReadLatestPage(local));result.FromReleasePage=true;result.FailedChannel=result.NoticeRead || (channels&2)==0?null:"Notice"; }
                     catch(Exception failure){TaskbarGuard.Log("release page",failure);}
                 }
             }

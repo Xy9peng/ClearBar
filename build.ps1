@@ -13,7 +13,7 @@
 # 2026/12/23 10:18:56  Xy9peng  支持只生成候选文件与 MSIX 专用构建。
 # 2026/12/23 09:53:15  Xy9peng  仅依赖本机 .NET Framework，先测试候选文件再替换现有程序。
 param([switch]$CandidateOnly,[switch]$Msix,[switch]$TestXaml,[switch]$CompositeOnly,[switch]$TestDiagnostics,
-      [switch]$UseLocalConfig)
+      [switch]$UseLocalConfig,[switch]$RequireChinaFeedback)
 $ErrorActionPreference='Stop'
 Push-Location $PSScriptRoot
 try {
@@ -22,6 +22,14 @@ try {
     }
     . .\build\release-config.ps1
     $settings=Get-ClearBarReleaseConfig -Msix:$Msix -UseLocalConfig:$UseLocalConfig
+    if($RequireChinaFeedback -and !$settings['feedbackChinaUrl']){
+        throw 'CN feedback required but not configured. Update and notice mirrors do not carry feedback.'
+    }
+    if(!$settings['feedbackChinaUrl']){
+        Write-Output 'CN feedback relay not configured. No domestic feedback route in this build.'
+    } else {
+        Write-Output 'CN feedback configured. Delivery has not been tested.'
+    }
     $bin="artifacts\$($settings.channel)\bin"
     $obj="artifacts\$($settings.channel)\obj"
     [void][IO.Directory]::CreateDirectory("$PSScriptRoot\$bin")
@@ -62,7 +70,7 @@ try {
     $shared=@(
         'src\Engine.cs','src\Taskbar\DisplayProfiles.cs','src\Taskbar\StartOptions.cs','src\UI\StartEditor.cs','src\MediaHistory.cs','src\ExitCommand.cs','src\LoginStartup.cs','src\Taskbar\WindowPolicy.cs',
         'src\UI\Locale.cs','src\UI\Scenes.cs','src\UI\WindowSettings.cs','src\UI\MediaChooser.cs','src\UI\MediaCovers.cs','src\UI\HelpTips.cs','src\UI\NoticeReader.cs',
-        'src\Taskbar\NativeTaskbar.cs','src\Taskbar\Flyouts.cs','src\Taskbar\Probe.cs','src\Taskbar\Recovery.cs',
+        'src\Taskbar\NativeTaskbar.cs','src\Taskbar\RenderTrace.cs','src\Taskbar\Flyouts.cs','src\Taskbar\Probe.cs','src\Taskbar\Recovery.cs',
         'src\Taskbar\Segments.cs','src\Taskbar\GlassEffect.cs','src\Taskbar\Refraction.cs','src\Taskbar\EdgeProjection.cs','src\Taskbar\EdgeWorker.cs','src\Taskbar\LiveEdges.cs',
         'src\UI\GlassPreview.cs','src\UI\PanelTheme.cs','src\UI\PanelLens.cs','src\UI\PanelBackdrop.cs','src\UI\PanelComposition.cs','src\Taskbar\GapMaterial.cs','src\Taskbar\TaskbarLayer.cs',
         'src\Taskbar\TaskbarGuard.cs','src\Taskbar\Motion.cs',
@@ -116,7 +124,7 @@ try {
             '/reference:System.Runtime.dll,System.Runtime.WindowsRuntime.dll,System.Runtime.WindowsRuntime.UI.Xaml.dll,System.Runtime.InteropServices.WindowsRuntime.dll',
             'tests\Native\XamlAppearance.cs')
     }
-    & $csc /nologo /codepage:65001 /utf8output /lib:$wpf $desktop /platform:x64 "/out:$obj\Tests.exe" "/resource:$obj\Fonts.resources,Tests.g.resources" @composition @renderer @shared tests\Tests.cs tests\PanelTests.cs tests\GlassTests.cs tests\FailureTests.cs tests\DeliveryTests.cs @native
+    & $csc /nologo /codepage:65001 /utf8output /lib:$wpf $desktop /platform:x64 "/out:$obj\Tests.exe" "/resource:$obj\Fonts.resources,Tests.g.resources" @composition @renderer @shared tests\Tests.cs tests\RenderTraceTests.cs tests\PanelTests.cs tests\GlassTests.cs tests\FailureTests.cs tests\DeliveryTests.cs @native
     if($LASTEXITCODE){throw 'Test build failed'}
     $testArgs=@('--candidate')
     if($TestXaml){$testArgs+='--native'}

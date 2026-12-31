@@ -21,7 +21,8 @@ using UIA=System.Windows.Automation;
 namespace ClearBar
 {
     // 仅供当前屏的首帧失败和恢复记录使用，不记录窗口标识或画面。
-    internal enum FrameIssue { None, Geometry, InUse, Size, Changed, Print, Foreground, Deadline, Apply, Prepare }
+    internal enum FrameIssue { None, Geometry, InUse, Size, Changed, Print, Foreground, Deadline, Apply, Prepare,
+        MissingChild, OwnerChanged, Hidden, Hung, BoundsChanged, Dpi, NoNeutralBase, SparseInk, DenseInk }
 
     internal sealed class TaskbarLayer
     {
@@ -40,6 +41,7 @@ namespace ClearBar
             return previous<=0?5:Math.Min(30,previous*2);
         }
 
+        internal RenderTrace Trace {get;set;}
         readonly Probe probe;
         readonly DisplayProfile profile;
         readonly IntPtr scope;
@@ -128,6 +130,7 @@ namespace ClearBar
                 {
                     throw new InvalidOperationException("正在等待任务栏保护就绪。");
                 }
+                if(Trace!=null)Trace.BeginFrame();
                 var frames=new List<Task<bool>>();
                 foreach(var bar in current)
                 {
@@ -136,12 +139,17 @@ namespace ClearBar
                     {
                         frame=new BarImage(bar,profile);
                         bars.Add(bar,frame);
-                        if(frame.Issue!=FrameIssue.None)return Task.FromResult(new[]{false});
+                        if(frame.Issue!=FrameIssue.None)
+                        {
+                            if(Trace!=null && Trace.Detail)frame.Invalid(Trace);
+                            return Task.FromResult(new[]{false});
+                        }
                         areas.Add(bar,frame.Create());
                     }
                     // 分段期间不采样。切回时两屏独立读取最新内容，不显示上次隐藏前的画面。
                     Segments.Layout before;
                     split.TryGetValue(bar,out before);
+                    frame.Begin(Trace);
                     frames.Add(FirstFrame(()=>frame.Capture(before),currentRequest));
                 }
                 return Task.WhenAll(frames);
@@ -233,7 +241,14 @@ namespace ClearBar
                 }
                 if(image.Failed || !protectedNow)
                 {
-                    Stop();
+                    if(!protectedNow)RenderTrace.Guard("Lost");
+                    FrameIssue cause=image.Issue==FrameIssue.None?FrameIssue.Apply:image.Issue;
+                    bool restored=Stop();
+                    if(Trace!=null && Engine.Logging)
+                    {
+                        string loss=Trace.Loss(cause,5,restored,Environment.TickCount,Trace.Frame);
+                        if(loss!=null)Diagnostics.RenderBatch(loss);
+                    }
                     interrupted();
                     return;
                 }
@@ -320,11 +335,24 @@ namespace ClearBar
         int[] extra;
         int lastExtra,lastFrame,failures;
         Task<bool> pending;
-        bool closed;
+        volatile bool closed;
         volatile bool enabled;
         internal bool Failed {get;private set;}
         internal volatile FrameIssue Issue;
         bool parentFrame,triedParent;
+        int slot,attempt,frameNumber,order,epoch;
+        internal void Begin(RenderTrace trace)
+        {
+            order=0;
+            epoch=Diagnostics.Epoch;
+            frameNumber=trace!=null && trace.Detail?trace.Frame:0;
+            if(frameNumber!=0){slot=trace.Slot;attempt=trace.Attempt;}
+        }
+        internal void Invalid(RenderTrace trace)
+        {
+            Diagnostics.RenderBatch(new FrameSample().Lines(trace.Slot,trace.Attempt,trace.Frame,1,false,false,
+                Math.Max(0,area.r-area.l),Math.Max(0,area.b-area.t),Issue,0));
+        }
 
         readonly DisplayProfile profile;
         /// <summary>绑定 settings，读取系统任务栏 window 的物理尺寸和内容层，拒绝异常布局或已有外观。</summary>
@@ -334,11 +362,11 @@ namespace ClearBar
             bar=window;
             owner=probe.Owner(bar);
             child=probe.Content(bar);
-            if(owner==0 || child==IntPtr.Zero || !GetWindowRect(bar,out area) || !Check(false))
-            {
-                Issue=FrameIssue.Geometry;
-                return;
-            }
+            if(owner==0)Issue=FrameIssue.OwnerChanged;
+            else if(child==IntPtr.Zero)Issue=FrameIssue.MissingChild;
+            else if(!GetWindowRect(bar,out area))Issue=FrameIssue.Geometry;
+            else Issue=GeometryIssue();
+            if(Issue!=FrameIssue.None)return;
             if(!TaskbarGuard.Available(bar) || !TaskbarGuard.Available(child))
             {
                 Issue=FrameIssue.InUse;
@@ -357,16 +385,20 @@ namespace ClearBar
             pixels=new int[captured.Length];
         }
 
+        FrameIssue GeometryIssue()
+        {
+            Bounds a,b;
+            if(probe.Owner(bar)!=owner || probe.Content(bar)!=child || probe.Owner(child)!=owner)return FrameIssue.OwnerChanged;
+            if(!IsWindowVisible(bar) || !IsWindowVisible(child))return FrameIssue.Hidden;
+            if(IsHungAppWindow(bar))return FrameIssue.Hung;
+            if(!GetWindowRect(bar,out a) || !GetWindowRect(child,out b))return FrameIssue.Geometry;
+            return a.Equals(area) && b.Equals(area)?FrameIssue.None:FrameIssue.BoundsChanged;
+        }
+
         /// <summary>检查前景所在的物理位置、归属和样式，active 表示已经启用。返回是否有效，必要时调整本程序窗口层级。</summary>
         internal bool Check(bool active)
         {
-            Bounds a,b;
-            if(probe.Owner(bar)!=owner || probe.Content(bar)!=child || probe.Owner(child)!=owner ||
-                !IsWindowVisible(bar) || !IsWindowVisible(child) || IsHungAppWindow(bar) ||
-                !GetWindowRect(bar,out a) || !GetWindowRect(child,out b) || !a.Equals(area) || !b.Equals(area))
-            {
-                return false;
-            }
+            if(GeometryIssue()!=FrameIssue.None)return false;
             if(active)
             {
                 if(!TaskbarGuard.Matches(bar) || !TaskbarGuard.Matches(child))
@@ -552,6 +584,14 @@ namespace ClearBar
             int clockStart=0,int clockEnd=0,int letters=0,int[] output=null,int iconStart=0,int iconEnd=0,int icons=0,bool leading=false,
             TrayBounds marks=default(TrayBounds),int input=0,int arrow=0)
         {
+            return SeparateResult(data,w,h,hist,split,clockStart,clockEnd,letters,output,iconStart,iconEnd,icons,
+                leading,marks,input,arrow)==FrameIssue.None;
+        }
+
+        internal static FrameIssue SeparateResult(int[] data,int w,int h,int[] hist,Segments.Layout split=null,
+            int clockStart=0,int clockEnd=0,int letters=0,int[] output=null,int iconStart=0,int iconEnd=0,int icons=0,bool leading=false,
+            TrayBounds marks=default(TrayBounds),int input=0,int arrow=0,FrameSample sample=null)
+        {
             var axes=new BarAxes(w,h);
             if(output==null){output=data;data=(int[])data.Clone();}
             if(split!=null)
@@ -560,7 +600,7 @@ namespace ClearBar
                 int radius=split.Square?0:(axes.Thickness+3)/4;
                 if(split.Width!=w || split.Height!=h || !split.ValidGaps())
                 {
-                    return false;
+                    return FrameIssue.Changed;
                 }
                 if(axes.Vertical)
                 {
@@ -588,6 +628,7 @@ namespace ClearBar
                 for(int i=row+left;i<row+right;i+=4)
                 {
                     int p=data[i],r=(p>>16)&255,g=(p>>8)&255,b=p&255;
+                    if(sample!=null){sample.Samples++;if(p==0)sample.Zero++;}
                     if(p!=0 && Math.Abs(r-b)<3 && Math.Abs(r-g)<3){hist[g]++;}
                 }
             }
@@ -599,9 +640,10 @@ namespace ClearBar
                     mid=i;
                 }
             }
+            if(sample!=null)sample.Histogram(hist,mid,data.Length,axes.Thickness);
             if(mid<14 || mid>250 || hist[mid]<data.Length/80)
             {
-                return false;
+                return FrameIssue.NoNeutralBase;
             }
             int foreground=0;
             bool clock=clockStart>=0 && clockStart<clockEnd && clockEnd<=axes.Length;
@@ -715,7 +757,9 @@ namespace ClearBar
                         (Math.Min(alpha,Math.Max(g-basePart,0))<<8)|Math.Min(alpha,Math.Max(b-basePart,0));
                 }
             }
-            return foreground>axes.Thickness && foreground<data.Length/2;
+            if(sample!=null)sample.Ink=foreground;
+            if(foreground<=axes.Thickness)return FrameIssue.SparseInk;
+            return foreground>=data.Length/2?FrameIssue.DenseInk:FrameIssue.None;
         }
 
         // 兼容合成分别识别系统时钟、快捷设置、输入指示器和展开按钮，不把中间的空隙或应用图标并入。
@@ -849,46 +893,81 @@ namespace ClearBar
         // 仅在子层取帧或分离失败后的首帧重试使用父层。位置变化、裁剪和已显示的任务栏不切换来源。
         internal static bool TryParent(FrameIssue issue,bool active,bool tried,bool split)
         {
-            return !active && !tried && !split && (issue==FrameIssue.Print || issue==FrameIssue.Foreground);
+            return !active && !tried && !split && (issue==FrameIssue.Print || issue==FrameIssue.Foreground ||
+                issue==FrameIssue.NoNeutralBase || issue==FrameIssue.SparseInk || issue==FrameIssue.DenseInk);
         }
 
         /// <summary>只读取任务栏窗口到内存，合并父层的附属控件。split 提供首帧上仍在裁剪的区域。返回是否获取了有效帧。</summary>
         bool Read(Segments.Layout split)
         {
+            if(!TryParent(Issue,enabled,triedParent,split!=null))return ReadSource(split,false);
+            return RetryFirst(split);
+        }
+
+        bool RetryFirst(Segments.Layout split)
+        {
+            return RetrySource(parent=>ReadSource(split,parent),
+                ()=>!closed && TryParent(Issue,enabled,triedParent,split!=null));
+        }
+
+        // 父层补采不占用子层的重试机会。先复查子层，失效、换屏或已取得首帧时不再读取父层。
+        internal static bool RetrySource(Func<bool,bool> read,Func<bool> allowed)
+        {
+            return read(false) || (allowed() && read(true));
+        }
+
+        bool ReadSource(Segments.Layout split,bool tryParent)
+        {
+            if(enabled || frameNumber==0 || !Engine.Logging || order>=4)return ReadSource(split,tryParent,null);
+            int index=++order,start=Environment.TickCount;
+            var sample=new FrameSample();
+            try{return ReadSource(split,tryParent,sample);}
+            finally
+            {
+                if(!closed)Diagnostics.RenderAt(epoch,sample.Lines(slot,attempt,frameNumber,index,tryParent,
+                    split!=null,width,height,Issue,unchecked(Environment.TickCount-start)));
+            }
+        }
+
+        bool ReadSource(Segments.Layout split,bool tryParent,FrameSample sample)
+        {
             // 物理矩形校验和 PrintWindow 必须在同一缩放上下文，不能依赖线程池上一次使用的 DPI。
             IntPtr previous=SetThreadDpiAwarenessContext(new IntPtr(-4));
-            if(previous==IntPtr.Zero){Issue=FrameIssue.Geometry;return false;}
+            if(previous==IntPtr.Zero){Issue=FrameIssue.Dpi;return false;}
             try
             {
-                bool tryParent=TryParent(Issue,enabled,triedParent,split!=null);
                 Issue=FrameIssue.Changed;
                 if(split!=null && (split.Content!=child || split.Owner!=owner))
                 {
                     return false;
                 }
                 Bounds box;
-                if(probe.Owner(bar)!=owner || probe.Owner(child)!=owner || probe.Content(bar)!=child ||
-                    !GetWindowRect(child,out box) || !box.Equals(area) || IsHungAppWindow(bar))
-                {
-                    return false;
-                }
-                // 子层无法提供完整前景时，借用已有的第二次重试读取同屏任务栏父层。绝不读取桌面。
+                if(probe.Owner(bar)!=owner || probe.Owner(child)!=owner || probe.Content(bar)!=child)
+                    {Issue=FrameIssue.OwnerChanged;return false;}
+                if(!GetWindowRect(child,out box)){Issue=FrameIssue.Geometry;return false;}
+                if(!box.Equals(area)){Issue=FrameIssue.BoundsChanged;return false;}
+                if(IsHungAppWindow(bar)){Issue=FrameIssue.Hung;return false;}
+                // 同屏首帧仅允许补采一次父层，不读取桌面。
                 // 重新检查物理边界和所有权，清除上次残帧。成功后沿用一个来源，不逐帧双采。
                 bool parent=enabled?parentFrame:tryParent;
-                if(parent || (!enabled && triedParent))
+                if(parent || !enabled)
                 {
-                    if(!enabled)triedParent=true;
+                    if(!enabled && parent)triedParent=true;
                     Array.Clear(captured,0,captured.Length);
                     Marshal.Copy(captured,0,bits,captured.Length);
                 }
                 if(parent)
                 {
-                    if(!GetWindowRect(bar,out box) || !box.Equals(area) || !IsWindowVisible(bar) ||
-                        !IsWindowVisible(child) || (!enabled && HasExtra()))return false;
+                    if(!GetWindowRect(bar,out box)){Issue=FrameIssue.Geometry;return false;}
+                    if(!box.Equals(area)){Issue=FrameIssue.BoundsChanged;return false;}
+                    if(!IsWindowVisible(bar) || !IsWindowVisible(child)){Issue=FrameIssue.Hidden;return false;}
+                    if(!enabled && HasExtra()){Issue=FrameIssue.InUse;return false;}
                 }
                 Issue=FrameIssue.Print;
+                if(sample!=null)sample.Calls=1;
                 if(!PrintWindow(parent?bar:child,dc,2))return false;
-                GdiFlush();
+                bool flushed=GdiFlush();
+                if(sample!=null)sample.Calls=flushed?3:2;
                 Marshal.Copy(bits,captured,0,captured.Length);
                 // 沿用每屏单个后台查询，图标和时钟共用结果，避免逐帧请求辅助功能接口。
                 int now=Environment.TickCount;
@@ -907,14 +986,10 @@ namespace ClearBar
                     lastTray=now;
                     trayLookup=Task.Run((Func<TrayBounds>)LocateTray);
                 }
-                Issue=FrameIssue.Foreground;
-                if(!Separate(captured,width,height,histogram,split,tray.ClockLeft,tray.ClockRight,
-                    letters,pixels,tray.IconLeft,tray.IconRight,icons,leading,tray,input,arrow))
-                {
-                    return false;
-                }
+                Issue=SeparateResult(captured,width,height,histogram,split,tray.ClockLeft,tray.ClockRight,
+                    letters,pixels,tray.IconLeft,tray.IconRight,icons,leading,tray,input,arrow,sample);
+                if(Issue!=FrameIssue.None)return false;
                 if(!enabled)parentFrame=parent;
-                Issue=FrameIssue.None;
                 int tick=Environment.TickCount;
                 if(enabled && !parent && (lastExtra==0 || unchecked(tick-lastExtra)>=450))
                 {

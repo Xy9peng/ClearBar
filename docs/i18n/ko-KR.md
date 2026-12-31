@@ -67,7 +67,7 @@
 
 ## 📦 다운로드 및 설치
 
-[GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest)에서 파일 이름이 `win-x64-Setup.exe`로 끝나는 설치 파일을 내려받으세요. **Windows 11 x64**용이며 현재 코드 서명이 없습니다.
+[GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest)에서 파일 이름이 `win-x64-Setup.exe`로 끝나는 설치 파일을 내려받으세요. **Windows 11 x64**용이며 현재 코드 서명이 없습니다.　[작업 표시줄 진단](../RENDER-DIAGNOSTICS.md)
 
 패널을 닫아도 ClearBar는 시스템 트레이에서 계속 실행됩니다. 수동으로 업데이트하기 전에 트레이 메뉴에서 **종료 · ClearBar**를 선택하세요.
 

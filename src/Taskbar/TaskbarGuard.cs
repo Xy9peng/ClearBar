@@ -158,9 +158,6 @@ namespace ClearBar
             {
                 if(!Engine.Logging){return;}
                 var folder=Path.GetDirectoryName(Journal);
-                Directory.CreateDirectory(folder);
-                var file=new FileInfo(Path.Combine(folder,"recovery.log"));
-                if(file.Exists && (file.Attributes&FileAttributes.ReparsePoint)!=0){return;}
                 if(error!=null)
                 {
                     // 不记录可能夹带用户数据的异常消息或文件路径。
@@ -178,9 +175,8 @@ namespace ClearBar
                     }
                 }
                 using(var self=Process.GetCurrentProcess())
-                using(var writer=new StreamWriter(file.FullName,!file.Exists || file.Length<131072))
                 {
-                    writer.WriteLine(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    Diagnostics.RecoveryLine(Path.Combine(folder,"recovery.log"),string.Format(System.Globalization.CultureInfo.InvariantCulture,
                         "{0:yyyy-MM-dd HH:mm:ss.fff} [{1}] {2}",DateTime.Now,self.Id,eventName));
                 }
             }
@@ -269,6 +265,7 @@ namespace ClearBar
                     try{Engine.ReadStyle();}
                     catch(Exception){Engine.Logging=false;Engine.RestartOnCrash=false;}
                     // 2026/12/29 12:17:18  Xy9peng  无关闭通知时零退出码也可能伴随托盘失联。只记固定分类与数值，不据此推测原因或重启。
+                    RenderTrace.Host(true);
                     if(!closing && (code!=0 || !ending))
                     {
                         Diagnostics.Fault("unexpected exit",code);
@@ -366,6 +363,7 @@ namespace ClearBar
             {
                 return true;
             }
+            if(monitor!=null)RenderTrace.Guard("Lost");
             CloseMonitor();
             int process=Process.GetCurrentProcess().Id;
             // 匿名标准管道不监听网络端口，正常退出后保护进程随之结束。
@@ -376,9 +374,11 @@ namespace ClearBar
             var ready=monitor.StandardOutput.ReadLineAsync();
             if(!ready.Wait(3500) || ready.Result!="ClearBar.Ready" || !Alive)
             {
+                RenderTrace.Guard("Failed");
                 CloseMonitor();
                 return false;
             }
+            RenderTrace.Guard("Ready");
             return true;
         }
 

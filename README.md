@@ -65,7 +65,7 @@
 
 ## 📦 下载与安装
 
-**Windows 11 x64**　从 [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) 下载以 `win-x64-Setup.exe` 结尾的安装包。安装包尚未签名，发布页提供 SHA-256 校验值。
+**Windows 11 x64**　从 [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) 下载以 `win-x64-Setup.exe` 结尾的安装包。安装包尚未签名，发布页提供 SHA-256 校验值。　[任务栏诊断](docs/RENDER-DIAGNOSTICS.md)
 
 从 `.06` 起，可在「控制台 → 检查更新」检查并安装新版本，便携版可保留便携方式。从 .11 起，下载遇到临时网络错误时最多重试两次。更新后仅重新打开澄栏，电脑不会重启。手动升级前请在托盘选择「退出 · ClearBar」。若已隐藏托盘图标，可双击快捷方式打开面板，点「退出」。关闭面板后程序仍在运行。
 

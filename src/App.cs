@@ -48,8 +48,8 @@ using Forms=System.Windows.Forms;
 
 [assembly: AssemblyTitle("澄栏 ClearBar")]
 [assembly: AssemblyProduct("ClearBar")]
-[assembly: AssemblyVersion("1.0.23.0")]
-[assembly: AssemblyInformationalVersion("1.0.20261231.23")]
+[assembly: AssemblyVersion("1.0.24.0")]
+[assembly: AssemblyInformationalVersion("1.0.20261231.24")]
 [assembly: AssemblyCompany("Xy9peng")]
 
 namespace ClearBar {
@@ -929,8 +929,9 @@ namespace ClearBar {
             {
                 var mode=Engine.Source;
                 int revision=sourceGeneration;
-                previous=await Task.Run(()=>delivery.Previous(local,mode,()=>Updates.FetchPrevious(local)));
-                if(revision!=sourceGeneration) return;
+                var network=new NetTrace();
+                previous=await Task.Run(()=>delivery.Previous(local,mode,()=>Updates.FetchPrevious(local),network));
+                if(revision!=sourceGeneration){network.Mark(NetPoint.SourceChanged);return;}
             }
             catch(Exception error)
             {
@@ -1003,10 +1004,11 @@ namespace ClearBar {
             try
             {
                 var mode=Engine.Source;
+                RenderTrace.Life(rollback?"Rollback":"Update");
                 if(!delivery.Permits(update)) throw new System.IO.InvalidDataException();
                 var package=await Task.Run(()=>Upgrade.Prepare(update,portable,report,source.Token,rollback,delivery.Installer(mode)));
                 if(quitting || source.IsCancellationRequested){package.Dispose();}
-                else{pending=package;}
+                else{pending=package;RenderTrace.Life("Prepared");}
             }
             catch(Exception error)
             {
@@ -1139,10 +1141,11 @@ namespace ClearBar {
                 string version=Forms.Application.ProductVersion;
                 var mode=Engine.Source;
                 int revision=sourceGeneration;
-                var result=await Task.Run(()=>delivery.Release(version,mode,review,audit=>Updates.Fetch(version,1,false,"",null,true,audit)));
-                if(revision!=sourceGeneration) return;
+                var network=new NetTrace();
+                var result=await Task.Run(()=>delivery.Release(version,mode,review,audit=>Updates.Fetch(version,1,false,"",null,true,audit),network));
+                if(revision!=sourceGeneration){network.Mark(NetPoint.SourceChanged);return;}
                 bool viewing=Reading(4);
-                if(quitting || (generation!=releaseGeneration && !viewing)) return;
+                if(quitting || (generation!=releaseGeneration && !viewing)){network.Mark(quitting?NetPoint.Closing:NetPoint.Superseded);return;}
                 bool complete=result.ReleaseRead && !(result.WebOnly && result.NewVersion && Upgrade.SupportsUpdate);
                 schedule.ReleaseResult(launch.ElapsedMilliseconds,complete,complete && result.NewVersion);
                 // 正式版提醒已经展示过但更新未完成时，保留同版本入口，避免每次公告重复弹窗。
@@ -1201,9 +1204,10 @@ namespace ClearBar {
             try
             {
                 bool backup=schedule.AllowBackup(launch.ElapsedMilliseconds);
-                var result=await Task.Run(()=>delivery.Notice(mode,manual,(etag,audit)=>Updates.Fetch("",2,false,oldId,etag,backup,audit)));
-                if(revision!=sourceGeneration) return;
-                if(quitting || (generation!=noticeGeneration && page!=6)) return;
+                var network=new NetTrace();
+                var result=await Task.Run(()=>delivery.Notice(mode,manual,(etag,audit)=>Updates.Fetch("",2,false,oldId,etag,backup,audit),network));
+                if(revision!=sourceGeneration){network.Mark(NetPoint.SourceChanged);return;}
+                if(quitting || (generation!=noticeGeneration && page!=6)){network.Mark(quitting?NetPoint.Closing:NetPoint.Superseded);return;}
                 schedule.NoticeResult(launch.ElapsedMilliseconds,result.NoticeRead,result.BackupTried);
                 noticeFailed=!result.NoticeRead;
                 if(!result.NoticeRead) return;
@@ -1251,8 +1255,9 @@ namespace ClearBar {
                 int number=historyPage;
                 var mode=Engine.Source;
                 int revision=sourceGeneration;
-                var batch=await Task.Run(()=>delivery.History(number,mode,()=>NoticeHistory.Load(number,Updates.ReadHistory)));
-                if(quitting || revision!=sourceGeneration) return;
+                var network=new NetTrace();
+                var batch=await Task.Run(()=>delivery.History(number,mode,()=>NoticeHistory.Load(number,Updates.ReadHistory),network));
+                if(quitting || revision!=sourceGeneration){network.Mark(quitting?NetPoint.Closing:NetPoint.SourceChanged);return;}
                 history.Merge(batch);
                 if(batch.Items.Count!=0) StoreHistory();
                 historyFailed=batch.Incomplete;
@@ -1588,9 +1593,12 @@ namespace ClearBar {
         {
             saveTimer.Stop();
             // 定时写入遇到文件占用时保留未保存标记，正常退出前再试一次。
+            bool retry=saveFailed;
             saveFailed=true;
-            Engine.Save(normalStyle,Engine.RestartOnCrash);
+            try { Engine.Save(normalStyle,Engine.RestartOnCrash); }
+            catch(Exception error){RenderTrace.Settings("SaveFail",error.HResult);throw;}
             saveFailed=false;
+            if(retry)RenderTrace.Settings("Saved",0);
         }
 
         void Try(Action f) {
@@ -1612,13 +1620,10 @@ namespace ClearBar {
             if(ok && !Suspended && !readyLogged)
             {
                 readyLogged=true;
-                if(guard.Restarted)
-                {
-                    bool partial=screens.Exists(view=>view.Suspended || view.Fallback || view.route==Diagnostics.GaussianFallback ||
-                        view.AppearanceWarning!="");
-                    Diagnostics.Milestone(partial?RunState.ReadyFallback:RunState.Ready);
-                }
-                TaskbarGuard.Log("ready "+text+" "+more+" tray="+tray.Visible+" guard="+guard.Alive+
+                bool partial=screens.Exists(view=>view.Suspended || view.Fallback || view.route==Diagnostics.GaussianFallback ||
+                    view.AppearanceWarning!="");
+                Diagnostics.Milestone(partial?RunState.ReadyFallback:RunState.Ready);
+                TaskbarGuard.Log("ready route="+diagnosticRoute+" tray="+tray.Visible+" guard="+guard.Alive+
                     " elapsedMs="+launch.ElapsedMilliseconds+(atLogin?LoginShellAge():""));
             }
         }
@@ -1836,6 +1841,7 @@ namespace ClearBar {
             releaseGeneration++;
             noticeGeneration++;
             guard.BeginExit();
+            RenderTrace.Life(ending?"End":commandExit?"Command":"Exit");
             TaskbarGuard.Log(ending?"session ending":commandExit?"command exit":"user exit");
             timer.Stop();
             desktopWait.Stop();
@@ -1844,16 +1850,18 @@ namespace ClearBar {
             if(saveTimer.IsEnabled || saveFailed)
             {
                 try { SaveChanges(); }
-                catch(Exception ex) { saveFailed=true;Trace.WriteLine(ex.Message); }
+                catch(Exception) { saveFailed=true; }
             }
             while(true)
             {
                 if(ReleaseDisplays())
                 {
                     guard.CloseMonitor();
+                    RenderTrace.Life("Restored");
                     restoredForUpdate=!ending;
                     break;
                 }
+                RenderTrace.Life("Unrestored");
                 if(ending || commandExit)
                 {
                     // 命令行不弹模态窗口。未完成的恢复由保护进程接手，并向调用方返回失败。
@@ -1949,13 +1957,17 @@ namespace ClearBar {
                     int initialStyle=Engine.ReadStyle();
                     Diagnostics.Maintain();
                     Diagnostics.Milestone(restarting?RunState.Recover:RunState.Run);
+                    RenderTrace.Host(false);
+                    RenderTrace.Settings(Engine.ReadFormat,0);
                     TaskbarGuard.Log(restarting?"recovered startup":atLogin?"startup login":"startup");
                     Diagnostics.Record(initialStyle,0,0);
                     if(!TaskbarGuard.Recover(0))
                     {
+                        RenderTrace.Life("StartupFailed");
                         MessageBox.Show(Locale.Text("NoBar"),"ClearBar");
                         return;
                     }
+                    RenderTrace.Life("StartupRestore");
                     // 在载入主界面前复用还原监护，覆盖 XAML、字体及首次渲染故障。
                     try{monitor.EnsureMonitor();}
                     catch(Exception error){TaskbarGuard.Log("early monitor",error);}
@@ -1995,6 +2007,7 @@ namespace ClearBar {
                     // 2026/12/29 12:17:18  Xy9peng  无关闭通知时，记录 CLR 是否仍执行了托管退出。强制终止可能跳过此事件。
                     AppDomain.CurrentDomain.ProcessExit+=delegate
                     {
+                        Diagnostics.Flush();
                         if(!app.exitStarted)
                         {
                             TaskbarGuard.Log("managed exit without close request="+app.quitting+" sessionEnding="+app.ending);
@@ -2008,6 +2021,7 @@ namespace ClearBar {
                         Environment.ExitCode=TaskbarGuard.CrashExit;
                     }
                     app.icon.Dispose();
+                    Diagnostics.Flush();
                     if(app.commandExit)
                     {
                         show.Dispose();
@@ -2033,9 +2047,11 @@ namespace ClearBar {
                             {
                                 // 程序已关闭、托盘已恢复。释放单实例信号，让安装器和新版本正常启动。
                                 show.Dispose();
-                                if(!app.pending.Apply()){OfferManualDownload();}
+                                RenderTrace.Life("HandOff");
+                                Diagnostics.Flush();
+                                if(!app.pending.Apply()){RenderTrace.Life("Refused");OfferManualDownload();}
                             }
-                            else if(!app.ending){OfferManualDownload();}
+                            else if(!app.ending){RenderTrace.Life("Aborted");OfferManualDownload();}
                         }
                     }
 #endif

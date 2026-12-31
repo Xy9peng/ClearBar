@@ -17,6 +17,7 @@
 
 extern "C" IMAGE_DOS_HEADER __ImageBase;
 #include "FlyoutHost.h"
+#include "Observation.h"
 namespace clearbar {
 constexpr wchar_t channel[] = L"ClearBar.TaskbarBrush.v15";
 constexpr UINT request = WM_APP + 0x357;
@@ -166,12 +167,14 @@ struct Endpoint {
         }
         return DefWindowProcW(hwnd, msg, wp, lp);
     }
-    static HWND offer(Source const& island) {
+    static HWND offer(Source const& island,Observation* log=nullptr) {
         HWND bridge{};
         auto native = island.try_as<IDesktopWindowXamlSourceNative>();
-        if (!native || FAILED(native->get_WindowHandle(&bridge)) || !bridge) return nullptr;
+        HRESULT hr=native?native->get_WindowHandle(&bridge):E_NOINTERFACE;
+        if (FAILED(hr) || !bridge) { if (log) log->fail(FAILED(hr)?hr:E_HANDLE); return nullptr; }
         HWND bar = GetAncestor(bridge, GA_ROOT);
         if (!localTaskbar(bar) || GetWindowThreadProcessId(bridge, nullptr) != GetCurrentThreadId()) return nullptr;
+        if (log) log->add(Observation::local);
         wchar_t title[64];
         swprintf_s(title, L"%llu.%llu", reinterpret_cast<UINT_PTR>(bar), reinterpret_cast<UINT_PTR>(bridge));
         auto previous = FindWindowExW(HWND_MESSAGE, nullptr, channel, title);
@@ -179,23 +182,27 @@ struct Endpoint {
             DWORD pid{};
             if (GetWindowThreadProcessId(previous, &pid) != GetCurrentThreadId() ||
                 pid != GetCurrentProcessId() ||
-                GetClassLongPtrW(previous, GCLP_WNDPROC) != reinterpret_cast<ULONG_PTR>(dispatch)) return nullptr;
+                GetClassLongPtrW(previous, GCLP_WNDPROC) != reinterpret_cast<ULONG_PTR>(dispatch)) { if (log) log->fail(E_ACCESSDENIED); return nullptr; }
             auto existing = reinterpret_cast<Endpoint*>(GetWindowLongPtrW(previous, GWLP_USERDATA));
-            if (!existing || existing->updating) return nullptr;
-            if (existing->source.get() == island) return previous;
+            if (!existing || existing->updating) { if (log) log->fail(HRESULT_FROM_WIN32(ERROR_BUSY)); return nullptr; }
+            if (existing->source.get() == island) { if (log) log->add(Observation::reused); return previous; }
             DestroyWindow(previous);
         }
         WNDCLASSW wc{};
         wc.hInstance = reinterpret_cast<HMODULE>(&__ImageBase);
         wc.lpszClassName = channel;
         wc.lpfnWndProc = dispatch;
-        if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return nullptr;
+        if (!RegisterClassW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+            if (log) log->fail(HRESULT_FROM_WIN32(GetLastError()));
+            return nullptr;
+        }
         auto handler = std::make_unique<Endpoint>(bar, bridge, island);
         HWND receiver = CreateWindowExW(0, channel, title, 0, 0, 0, 0, 0,
             HWND_MESSAGE, nullptr, wc.hInstance, nullptr);
-        if (!receiver) return nullptr;
+        if (!receiver) { if (log) log->fail(HRESULT_FROM_WIN32(GetLastError())); return nullptr; }
         ++winrt::get_module_lock();
         SetWindowLongPtrW(receiver, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(handler.release()));
+        if (log) log->add(Observation::offered);
         return receiver;
     }
 };
@@ -206,6 +213,7 @@ constexpr GUID extensionId{0xc5c2988b,0xf365,0x4d8c,{0x94,0x9d,0xd1,0x35,0xa0,0x
 struct Islands : winrt::implements<Islands, IVisualTreeServiceCallback2, winrt::non_agile> {
     winrt::com_ptr<IXamlDiagnostics> diagnostics;
     const bool menuHost;
+    std::shared_ptr<Observation> log;
     std::mutex gate;
     std::map<InstanceHandle, HWND> endpoints;
     // Never destroy the receiver inline while its XAML thread is inside a callback.
@@ -219,7 +227,7 @@ struct Islands : winrt::implements<Islands, IVisualTreeServiceCallback2, winrt::
     ~Islands() {
         for (auto const& entry : endpoints) close(entry.second);
     }
-    Islands(winrt::com_ptr<IXamlDiagnostics> const& api,bool menu) : diagnostics(api),menuHost(menu) {}
+    Islands(winrt::com_ptr<IXamlDiagnostics> const& api,bool menu,std::shared_ptr<Observation> const& report) : diagnostics(api),menuHost(menu),log(report) {}
     HRESULT STDMETHODCALLTYPE OnElementStateChanged(InstanceHandle, VisualElementState, LPCWSTR) noexcept override {
         return S_OK;
     }
@@ -236,7 +244,7 @@ struct Islands : winrt::implements<Islands, IVisualTreeServiceCallback2, winrt::
                         endpoints.erase(it);
                     }
                 }
-                if (old) close(old);
+                if (old) { if (log && !FlyoutHost::owns(old)) log->add(Observation::removed); close(old); }
                 return S_OK;
             }
             if (event != Add || !element.Type) return S_OK;
@@ -245,13 +253,17 @@ struct Islands : winrt::implements<Islands, IVisualTreeServiceCallback2, winrt::
                     wcscmp(element.Name,L"AcrylicBorder")))return S_OK;
             } else if (wcscmp(element.Type,L"Windows.UI.Xaml.Hosting.DesktopWindowXamlSource"))return S_OK;
             winrt::Windows::Foundation::IInspectable item{nullptr};
-            if (SUCCEEDED(diagnostics->GetIInspectableFromHandle(element.Handle,
-                    reinterpret_cast<::IInspectable**>(winrt::put_abi(item))))) {
+            if (log) log->add(Observation::candidates);
+            HRESULT hr=diagnostics->GetIInspectableFromHandle(element.Handle,
+                    reinterpret_cast<::IInspectable**>(winrt::put_abi(item)));
+            if (log && FAILED(hr)) log->fail(hr);
+            if (SUCCEEDED(hr)) {
+                if (log) log->add(Observation::resolved);
                 HWND receiver{};
                 if (menuHost) {
                     receiver=FlyoutHost::offerMenu(item.try_as<xaml::FrameworkElement>());
                 } else if (auto island = item.try_as<Source>()) {
-                    receiver=Endpoint::offer(island);
+                    receiver=Endpoint::offer(island,log.get());
                     if (!receiver)receiver=FlyoutHost::offerOverflow(island);
                 }
                 if (receiver) {
@@ -259,7 +271,7 @@ struct Islands : winrt::implements<Islands, IVisualTreeServiceCallback2, winrt::
                     endpoints[element.Handle] = receiver;
                 }
             }
-        } catch (...) { /* Ignore unavailable or already closed islands. */ }
+        } catch (...) { if (log) log->fail(winrt::to_hresult()); }
         return S_OK;
     }
 };
@@ -269,21 +281,25 @@ struct Site : winrt::implements<Site, IObjectWithSite> {
     winrt::com_ptr<IUnknown> site;
     winrt::com_ptr<IVisualTreeServiceCallback2> listener;
     std::atomic_bool cancelled{};
+    std::shared_ptr<Observation> log;
     winrt::fire_and_forget subscribe(winrt::com_ptr<IVisualTreeService3> service,
                                      winrt::com_ptr<IVisualTreeServiceCallback2> callback) {
         auto keep = get_strong();
         try {
             co_await winrt::resume_background();
             if (!cancelled) {
+                if (log) log->state(Observation::Advise);
                 HRESULT hr = service->AdviseVisualTreeChange(callback.get());
+                if (log) log->state(cancelled?Observation::Cancelled:FAILED(hr)?Observation::AdviseError:Observation::Subscribed,hr);
                 if (SUCCEEDED(hr) && cancelled) service->UnadviseVisualTreeChange(callback.get());
             }
-        } catch (...) {}
+        } catch (...) { if (log) log->state(Observation::AdviseError,winrt::to_hresult()); }
     }
     HRESULT STDMETHODCALLTYPE SetSite(IUnknown* value) noexcept override {
         try {
             if (!value) {
                 cancelled = true;
+                if (log) log->state(Observation::Detached);
                 if (site && listener) site.as<IVisualTreeService3>()->UnadviseVisualTreeChange(listener.get());
                 listener = nullptr;
                 site = nullptr;
@@ -301,10 +317,24 @@ struct Site : winrt::implements<Site, IObjectWithSite> {
 #endif
             if (site) return E_UNEXPECTED;
             site.copy_from(value);
-            listener = winrt::make<Islands>(site.as<IXamlDiagnostics>(),menu);
-            subscribe(site.as<IVisualTreeService3>(), listener);
+            auto api=site.as<IXamlDiagnostics>();
+            if (!menu && !log) {
+                try {
+                    auto report=std::make_shared<Observation>();
+                    report->open(api.get());
+                    if (report->cells) log=report;
+                } catch (...) { /* 诊断不可用不阻止接管。 */ }
+            }
+            listener = winrt::make<Islands>(api,menu,log);
+            auto service=site.as<IVisualTreeService3>();
+            if (log) log->state(Observation::Queued);
+            subscribe(service, listener);
             return S_OK;
-        } catch (...) { return winrt::to_hresult(); }
+        } catch (...) {
+            HRESULT hr=winrt::to_hresult();
+            if (log) log->state(Observation::SiteError,hr);
+            return hr;
+        }
     }
     HRESULT STDMETHODCALLTYPE GetSite(REFIID iid, void** result) noexcept override {
         if (!result) return E_POINTER;

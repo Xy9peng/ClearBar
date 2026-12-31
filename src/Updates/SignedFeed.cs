@@ -149,11 +149,21 @@ namespace ClearBar
 
         internal static SignedFeed Open(DeliveryProfile profile,byte[] bytes,string expected,long now)
         {
+            var phase=NetPoint.FeedSchema;
+            return OpenTracked(profile,bytes,expected,now,ref phase);
+        }
+
+        internal static SignedFeed OpenTracked(DeliveryProfile profile,byte[] bytes,string expected,long now,ref NetPoint phase)
+        {
+            phase=NetPoint.FeedSchema;
             var envelope=Decode<Envelope>(bytes);
             var payload=Convert.FromBase64String(envelope.payload??"");
+            phase=NetPoint.FeedVerify;
             if(!profile.Verify(payload,Convert.FromBase64String(envelope.signature??""))) throw new InvalidDataException();
+            phase=NetPoint.FeedSchema;
             var feed=Decode<SignedFeed>(payload);
             if(feed.kind!=expected || feed.schema!=1) throw new InvalidDataException();
+            phase=NetPoint.FeedTime;
             feed.CheckTime(now);
             using(var sha=SHA256.Create())
                 feed.Fingerprint=BitConverter.ToString(sha.ComputeHash(payload)).Replace("-","");

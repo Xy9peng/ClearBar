@@ -66,7 +66,7 @@ Use Clear on the main display and Acrylic on the other. Select a screen on the m
 
 ## 📦 Download and install
 
-Download the installer ending in `win-x64-Setup.exe` from [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest). It runs on **Windows 11 x64** and is currently unsigned.
+Download the installer ending in `win-x64-Setup.exe` from [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest). It runs on **Windows 11 x64** and is currently unsigned.　[Taskbar diagnostics](../RENDER-DIAGNOSTICS.md)
 
 Closing the panel leaves ClearBar running in the system tray. Before a manual update, choose **Exit · ClearBar** from the tray menu.
 

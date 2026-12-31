@@ -891,6 +891,30 @@ partial class Tests
             !BarImage.TryParent(FrameIssue.Print,false,true,false) &&
             !BarImage.TryParent(FrameIssue.Print,true,false,false) &&
             !BarImage.TryParent(FrameIssue.Print,false,false,true),"one verified parent retry only on missing first frame");
+        var synthetic=new int[1920*48];
+        Assert(BarImage.SeparateResult(synthetic,1920,48,histogram)==FrameIssue.NoNeutralBase,"blank DIB has no neutral base");
+        for(int i=0;i<synthetic.Length;i++)synthetic[i]=0x303030;
+        Assert(BarImage.SeparateResult(synthetic,1920,48,histogram)==FrameIssue.SparseInk,"uniform background has no ink");
+        for(int i=0;i<synthetic.Length;i++)synthetic[i]=i%4==0?0x303030:0x008b99;
+        Assert(BarImage.SeparateResult(synthetic,1920,48,histogram)==FrameIssue.DenseInk,"opaque foreground rejected");
+        foreach(var reason in new[]{FrameIssue.NoNeutralBase,FrameIssue.SparseInk,FrameIssue.DenseInk})
+            Assert(BarImage.TryParent(reason,false,false,false) && !BarImage.TryParent(reason,false,true,false) &&
+                Diagnostics.ValidLine("20261231093000 ~ Capture "+reason),"bounded parent retry and fixed reason "+reason);
+        foreach(var reason in new[]{FrameIssue.MissingChild,FrameIssue.OwnerChanged,FrameIssue.Hidden,
+            FrameIssue.Hung,FrameIssue.BoundsChanged,FrameIssue.Dpi})
+            Assert(!BarImage.TryParent(reason,false,false,false) && Diagnostics.ValidLine("20261231093000 ~ Capture "+reason),
+                "geometry never redirects capture "+reason);
+        // 第二次只有子层短暂恢复。父层为空时也不能占用原有的子层补采机会。
+        int childReads=0,parentReads=0;
+        Func<bool,bool> sample=parent=>{
+            if(parent)parentReads++;else childReads++;
+            return !parent && childReads==2;
+        };
+        bool recovered=Task.Run(()=>TaskbarLayer.FirstFrame(
+            ()=>Task.FromResult(childReads==0?sample(false):BarImage.RetrySource(sample,()=>true)),()=>true)).Result;
+        Assert(recovered && childReads==2 && parentReads==0,"transient child recovery precedes parent fallback");
+        Assert(BarImage.RetrySource(parent=>parent,()=>true),"parent fallback after repeated child failure");
+        Assert(!BarImage.RetrySource(parent=>parent,()=>false),"invalidated child prevents parent fallback");
         int delay=0;
         foreach(int expected in new[]{5,10,20,30,30})
         {
@@ -2527,6 +2551,10 @@ partial class Tests
         var rollback23=Updates.Previous(stable23,(url,limit)=>list(entry(stable23)+","+entry(nextStable)+","+entry(current)));
         Assert(Updates.Decode(System.Text.Encoding.UTF8.GetBytes(entry(stable23)),nextStable).NewVersion &&
             rollback23.Tag==nextStable && Upgrade.SelectPrevious(rollback23,stable23)!=null,".22 upgrades to .23 and remains the rollback target");
+        const string stable24="1.0.20261231.24";
+        var rollback24=Updates.Previous(stable24,(url,limit)=>list(entry(stable24)+","+entry(stable23)+","+entry(nextStable)));
+        Assert(Updates.Decode(System.Text.Encoding.UTF8.GetBytes(entry(stable24)),stable23).NewVersion &&
+            rollback24.Tag==stable23 && Upgrade.SelectPrevious(rollback24,stable24)!=null,".23 upgrades to .24 and remains the rollback target");
     }
 
     // 用隔离的候选文件回放升级、撤销与降级。不会启动日志工具、安装器或读取真实设置。
@@ -2606,7 +2634,7 @@ partial class Tests
     static void CheckUpgrade(string path)
     {
         CheckRollback();
-        const string next="1.0.20261231.23",before="1.0.20261230.22";
+        const string next="1.0.20261231.24",before="1.0.20261231.23";
         string name="ClearBar-"+next+"-win-x64-Setup.exe";
         string url="https://github.com/Xy9peng/ClearBar/releases/download/"+next+"/"+name;
         var file=new ReleaseFile{Name=name,State="uploaded",Url=url,Size=new FileInfo(path).Length};
@@ -3452,6 +3480,7 @@ partial class Tests
     {
         if(args.Length==3 && args[0]=="--delivery-fixtures") return CheckDeliveryFixtures(args[1],args[2]);
         if(args.Length==3 && args[0]=="--delivery-embedded") return CheckEmbeddedFeed(args[1],args[2]);
+        if(args.Length==1 && args[0]=="--render-sample"){Console.WriteLine(RenderSample());return 0;}
         if(Array.IndexOf(args,"--bench")>=0) return MeasureForeground();
         if(Array.IndexOf(args,"--scheduler")>=0)
         {
@@ -3547,6 +3576,7 @@ partial class Tests
         CheckFlyoutSettings();
         CheckGlassSettings();
         CheckFailureReport();
+        CheckRenderTrace();
         CheckForeground();
         CheckColorEdges();
         CheckSolidIcons();
@@ -3603,8 +3633,8 @@ partial class Tests
         CheckUpgrade(path);
         if(!storeBuild)CheckHandoff(path,app);
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.0.23.0","candidate version");
-        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261231.23","candidate product version");
+        Assert(app.GetName().Version.ToString()=="1.0.24.0","candidate version");
+        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261231.24","candidate product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||

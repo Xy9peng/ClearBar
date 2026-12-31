@@ -40,11 +40,13 @@ namespace ClearBar
                                 Environment.OSVersion.Version.Build,Diagnostics.ReportEvents());
                             if(body==null || endpoint==null)
                             {
+                                if(body!=null)NetTrace.Begin(NetPoint.Quick).Finish(false,NetPoint.MissingService);
                                 status.Text=Locale.Text(body==null?"NoRecentLog":"NoService");
                                 return;
                             }
+                            var trace=NetTrace.Begin(NetPoint.Quick);
                             status.Text=Locale.Text("Sending");
-                            bool ok=await Feedback.SendOnce(token=>Feedback.Post(endpoint,body,true,false,token,attempt),stop,45000);
+                            bool ok=await Feedback.SendOnce(token=>Feedback.Post(endpoint,body,true,false,token,attempt),stop,45000,trace);
                             if(!form.IsDisposed)status.Text=Locale.Text(ok?"Sent":attempt.Status);
                         }
                         catch(Exception)

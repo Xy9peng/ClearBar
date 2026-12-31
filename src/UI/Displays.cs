@@ -93,7 +93,7 @@ namespace ClearBar
             for(int i=0;i<screens.Count;i++)
             {
                 var view=screens[i];
-                Diagnostics.ScreenState(i,view.target,view.style,view.route,view.native.LastError);
+                Diagnostics.ScreenState(i,view.target,view.style,view.route,view.RouteError);
             }
         }
 

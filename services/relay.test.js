@@ -10,7 +10,36 @@ for(let i=0;i<20;i++){
     packet["type"+i]="txt";
     packet["file"+i]=Buffer.from("file"+i).toString("base64url");
 }
+// 模拟 SMTP 回执延迟、客户端放弃等待及随后手动重试，不接触真实邮箱。
+async function delayedReceipt(){
+    let accept,entered,calls=0;
+    const started=new Promise(resolve=>{entered=resolve;});
+    const accepted=new Promise(resolve=>{accept=resolve;});
+    const server=createRelay({to,from,send:async ()=>{
+        calls++;
+        entered();
+        await accepted;
+        return {accepted:[to]};
+    }});
+    server.listen(0,"127.0.0.1");
+    await once(server,"listening");
+    try{
+        const url="http://127.0.0.1:"+server.address().port+"/v1/feedback";
+        const send=async signal=>(await fetch(url,{method:"POST",body:new URLSearchParams(packet),signal})).text();
+        const client=new AbortController();
+        const first=send(client.signal);
+        await Promise.race([started,first.then(()=>assert.fail("no SMTP call"))]);
+        assert.equal(await send(),"Busy");
+        client.abort();
+        await assert.rejects(first,{name:"AbortError"});
+        accept();
+        assert.equal(await send(),"ClearBar.Files.OK");
+        assert.equal(calls,1);
+        console.log("OK CN relay: in-flight duplicate, lost receipt, manual retry, one mock submission");
+    }finally{accept();server.close();}
+}
 async function test(){
+    await delayedReceipt();
     const server=createRelay({to,from,send:async mail=>{
         messages.push(mail);
         if(mail.subject.includes("refused"))return {accepted:[]};

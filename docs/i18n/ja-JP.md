@@ -67,7 +67,7 @@
 
 ## 📦 ダウンロードとインストール
 
-[GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) から、ファイル名が `win-x64-Setup.exe` で終わるインストーラーをダウンロードしてください。**Windows 11 x64** 用で、現在は署名されていません。
+[GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) から、ファイル名が `win-x64-Setup.exe` で終わるインストーラーをダウンロードしてください。**Windows 11 x64** 用で、現在は署名されていません。　[タスクバーの診断](../RENDER-DIAGNOSTICS.md)
 
 パネルを閉じても ClearBar はタスクトレイに常駐します。手動で更新する前に、トレイのメニューから「終了 · ClearBar」を選んでください。
 

@@ -131,7 +131,7 @@ Type: dirifempty; Name: "{app}"
 [Code]
 type
     TInstallFile = record
-        Dest, Staged, Backup, BeforeHash, AfterHash: String;
+        Dest, Staged, Backup, BeforeHash, AfterHash, Role: String;
         Changed: Boolean;
     end;
 
@@ -140,6 +140,8 @@ var
     RemovalEvent: THandle;
     InstallStarted, ProgramWritten, InstallDone, CancelledByUser: Boolean;
     Staging: String;
+    PrepareStarted: Int64;
+    PendingRecovery: Boolean;
     MainFile, ReportFile: TInstallFile;
 
 function PortableUpdate: Boolean; forward;
@@ -152,78 +154,156 @@ function MoveLocal(FromPath, ToPath: String; Flags: Cardinal): Boolean;
 function TickCount: Int64;
     external 'GetTickCount64@kernel32.dll stdcall';
 
-// 若扫描或解压程序短暂独占文件，等待其可读。拒绝目录、重解析点和超出发行上限的文件。
-function ReadDigest(Path: String; var Digest: String): Boolean;
+// CBI1 只使用固定角色和状态。-1 表示没有可靠的 Win32 错误码。
+// /LOG 由调用方显式开启。不要把 Inno 自身的原始日志作为脱敏附件。
+procedure Audit(Role, Phase, State: String; Attempt: Integer; Start: Int64; Code: Integer);
+begin
+    try
+        Log(Format('CBI1 %s %s %s n=%d ms=%d win=%d', [Role, Phase, State, Attempt, TickCount - Start, Code]));
+    except
+        // 记录失败不改变安装与还原结果。
+    end;
+end;
+
+function Outcome(Ok: Boolean): String;
+begin
+    if Ok then Result := 'ok' else Result := 'failed';
+end;
+
+// 摘要 API 只报告异常，不将无关的线程错误或异常文本写入诊断。
+function ReadDigest(Path: String; var Digest: String; Role, Phase: String): Boolean;
 var
     Info: TFindRec;
     Started: Int64;
-    Delay: Integer;
+    Delay, Attempt: Integer;
+    State: String;
 begin
     Result := False;
     Delay := 100;
+    Attempt := 0;
     Started := TickCount;
-    repeat
-        if not FindFirst(Path, Info) then Exit;
-        try
-            if ((Info.Attributes and $410) <> 0) or (Info.SizeHigh <> 0) or (Info.SizeLow > 33554432) then Exit;
-        finally
-            FindClose(Info);
-        end;
-        try
-            Digest := GetSHA256OfFile(Path);
-            Result := Length(Digest) = 64;
-            Exit;
-        except
-            if TickCount - Started >= 3000 then Exit;
-            Log('ClearBar retry reading ' + ExtractFileName(Path));
-            Sleep(Delay);
-            if Delay < 800 then Delay := Delay * 2;
-        end;
-    until False;
+    State := 'missing';
+    try
+        repeat
+            Attempt := Attempt + 1;
+            if not FindFirst(Path, Info) then Exit;
+            try
+                State := 'unsafe';
+                if ((Info.Attributes and $410) <> 0) or (Info.SizeHigh <> 0) or (Info.SizeLow > 33554432) then Exit;
+            finally
+                FindClose(Info);
+            end;
+            try
+                Digest := GetSHA256OfFile(Path);
+                Result := Length(Digest) = 64;
+                State := Outcome(Result);
+                Exit;
+            except
+                State := 'readBudget';
+                if TickCount - Started >= 3000 then Exit;
+                Audit(Role, Phase, 'readRetry', Attempt, Started, -1);
+                Sleep(Delay);
+                if Delay < 800 then Delay := Delay * 2;
+                State := 'missing';
+            end;
+        until False;
+    finally
+        Audit(Role, Phase, State, Attempt, Started, -1);
+    end;
 end;
 
-function Matches(Path, Digest: String): Boolean;
+function Matches(Path, Digest, Role, Phase: String): Boolean;
 var
     Actual: String;
+    Started: Int64;
 begin
-    Result := (Digest <> '') and ReadDigest(Path, Actual) and (CompareText(Actual, Digest) = 0);
+    Started := TickCount;
+    Result := (Digest <> '') and ReadDigest(Path, Actual, Role, Phase + 'Read');
+    if not Result then
+    begin
+        if Digest <> '' then Audit(Role, Phase, 'failed', 1, Started, -1);
+        Exit;
+    end;
+    Result := CompareText(Actual, Digest) = 0;
+    if Result then Audit(Role, Phase, 'ok', 1, Started, -1);
+    if not Result then Audit(Role, Phase, 'mismatch', 1, Started, -1);
 end;
 
-// 只在本目录内提交。已有目标一次替换，目标原先不存在时绝不覆盖新出现的文件。
-function PublishFile(Source, Dest, Previous: String): Boolean;
+// 保留原有轮次和计时范围。预算从首次目标校验前开始，不含解包和先前的暂存校验。
+function PublishFile(Source, Dest, Previous, Role, Action: String): Boolean;
 var
-    Started: Int64;
+    Started, CallStart: Int64;
     Flags, Delay: Cardinal;
-    Code: Integer;
+    Code, Attempt: Integer;
+    State: String;
 begin
     Flags := 8;  // MOVEFILE_WRITE_THROUGH，不允许跨卷复制后删除
     if Previous <> '' then Flags := Flags or 1;
+    if Previous <> '' then Audit(Role, Action + 'Mode', 'existing', 0, TickCount, -1)
+    else Audit(Role, Action + 'Mode', 'absent', 0, TickCount, -1);
     Started := TickCount;
     Delay := 100;
-    repeat
-        if (Previous <> '') and not Matches(Dest, Previous) then
-        begin
-            Result := False;
-            Exit;
-        end;
-        Result := MoveLocal(Source, Dest, Flags);
-        if Result then Exit;
-        Code := DLLGetLastError;
-        Log(Format('ClearBar move %s error=%d', [ExtractFileName(Dest), Code]));
-        if ((Code <> 5) and (Code <> 32) and (Code <> 33)) or
-            (TickCount - Started >= 3000) then Exit;
-        Log('ClearBar retry');
-        Sleep(Delay);
-        if Delay < 800 then Delay := Delay * 2;
-    until False;
+    Attempt := 0;
+    Code := -1;
+    State := 'exception';
+    Result := False;
+    try
+        repeat
+            Code := -1;
+            if (Previous <> '') and not Matches(Dest, Previous, Role, Action + 'Target') then
+            begin
+                State := 'targetInvalid';
+                Exit;
+            end;
+            Attempt := Attempt + 1;
+            Audit(Role, Action + 'Call', 'begin', Attempt, Started, -1);
+            CallStart := TickCount;
+            Result := MoveLocal(Source, Dest, Flags);
+            if Result then Code := 0 else Code := DLLGetLastError;
+            Audit(Role, Action + 'Call', Outcome(Result), Attempt, CallStart, Code);
+            if Result then
+            begin
+                State := 'ok';
+                Exit;
+            end;
+            if (Code <> 32) and (Code <> 33) then
+            begin
+                State := 'notRetryable';
+                Exit;
+            end;
+            if TickCount - Started >= 3000 then
+            begin
+                State := 'budget';
+                Exit;
+            end;
+            Audit(Role, Action, 'retry', Attempt, Started, Code);
+            Sleep(Delay);
+            if Delay < 800 then Delay := Delay * 2;
+        until False;
+    finally
+        Audit(Role, Action, State, Attempt, Started, Code);
+    end;
+end;
+
+function CopyChecked(FromPath, ToPath, Digest, Role, Phase: String): Boolean;
+var
+    Started: Int64;
+begin
+    Started := TickCount;
+    Result := CopyFile(FromPath, ToPath, True);
+    Audit(Role, Phase, Outcome(Result), 1, Started, -1);
+    Result := Result and Matches(ToPath, Digest, Role, Phase + 'Hash');
 end;
 
 // 备份和待安装文件都位于目标卷。两份新文件及原件副本全部通过校验后才提交。
-function StageFile(var Item: TInstallFile; Name, Digest: String): Boolean;
+function StageFile(var Item: TInstallFile; Name, Digest, Role: String): Boolean;
 var
     Source, Version: String;
+    Started: Int64;
+    Extracted: Boolean;
 begin
     Result := False;
+    Item.Role := Role;
     Item.Dest := ExpandConstant('{app}\') + Name;
     Item.Staged := Staging + '\' + Name + '.new';
     Item.Backup := Staging + '\' + Name + '.bak';
@@ -232,22 +312,89 @@ begin
     Item.Changed := False;
     if FileExists(Item.Dest) then
     begin
-        if not ReadDigest(Item.Dest, Item.BeforeHash) then Exit;
-        if not GetVersionNumbersString(Item.Dest, Version) then Exit;
+        if not ReadDigest(Item.Dest, Item.BeforeHash, Role, 'oldHash') then Exit;
+        Started := TickCount;
+        if not GetVersionNumbersString(Item.Dest, Version) then
+        begin
+            Audit(Role, 'oldVersion', 'failed', 1, Started, -1);
+            Exit;
+        end;
         if CompareText(Item.BeforeHash, Digest) = 0 then
         begin
-            Log('ClearBar identical ' + Name);
+            Audit(Role, 'stage', 'identical', 1, Started, -1);
             Result := True;
             Exit;
         end;
-        if not CopyFile(Item.Dest, Item.Backup, True) or not Matches(Item.Backup, Item.BeforeHash) then Exit;
+        if not CopyChecked(Item.Dest, Item.Backup, Item.BeforeHash, Role, 'backup') then Exit;
     end;
     Source := ExpandConstant('{tmp}\') + Name;
-    if not FileExists(Source) then ExtractTemporaryFile(Name);
-    Result := CopyFile(Source, Item.Staged, True) and Matches(Item.Staged, Digest);
+    Started := TickCount;
+    if not FileExists(Source) then
+    begin
+        Extracted := False;
+        Audit(Role, 'extract', 'begin', 1, Started, -1);
+        try
+            ExtractTemporaryFile(Name);
+            Extracted := True;
+        finally
+            Audit(Role, 'extract', Outcome(Extracted), 1, Started, -1);
+        end;
+    end
+    else Audit(Role, 'extract', 'reuse', 0, Started, -1);
+    Result := CopyChecked(Source, Item.Staged, Digest, Role, 'stage');
 end;
 
-// 对已登记的路径再核对一次。即使写后校验失败，也保留本次变更标志以便恢复。
+function CloseHandle(Handle: THandle): Boolean;
+    external 'CloseHandle@kernel32.dll stdcall';
+
+// 在改写任一目标前检查成对更新所需的删除访问及共享模式。OPEN_EXISTING，
+// 不写入、不删除、不跟随重解析点，也不保留句柄。检查通过后仍须校验与提交。
+function CheckExisting(Path: String; Access, Sharing: Cardinal; Security: THandle;
+    Disposition, Flags: Cardinal; Template: THandle): THandle;
+    external 'CreateFileW@kernel32.dll stdcall';
+
+function CanReplace(var Item: TInstallFile): Boolean;
+var
+    Handle: THandle;
+    Started, CallStart: Int64;
+    Attempt, Delay, Code: Integer;
+begin
+    Result := True;
+    if (Item.Dest = '') or (Item.BeforeHash = '') or
+        (CompareText(Item.BeforeHash, Item.AfterHash) = 0) then Exit;
+    Result := False;
+    Started := TickCount;
+    Attempt := 0;
+    Delay := 100;
+    repeat
+        Attempt := Attempt + 1;
+        CallStart := TickCount;
+        Handle := CheckExisting(Item.Dest, $10000, 7, 0, 3, $00200000, 0);
+        if Handle <> THandle(-1) then
+        begin
+            CloseHandle(Handle);
+            Audit(Item.Role, 'access', 'ok', Attempt, Started, 0);
+            Result := True;
+            Exit;
+        end;
+        Code := DLLGetLastError;
+        Audit(Item.Role, 'accessCall', 'failed', Attempt, CallStart, Code);
+        if (Code <> 32) and (Code <> 33) then
+        begin
+            Audit(Item.Role, 'access', 'notRetryable', Attempt, Started, Code);
+            Exit;
+        end;
+        if TickCount - Started >= 3000 then
+        begin
+            Audit(Item.Role, 'access', 'budget', Attempt, Started, Code);
+            Exit;
+        end;
+        Audit(Item.Role, 'access', 'retry', Attempt, Started, Code);
+        Sleep(Delay);
+        if Delay < 800 then Delay := Delay * 2;
+    until False;
+end;
+
 function CommitFile(var Item: TInstallFile): Boolean;
 begin
     Result := True;
@@ -255,11 +402,11 @@ begin
     Result := False;
     if CompareText(Item.BeforeHash, Item.AfterHash) <> 0 then
     begin
-        if not Matches(Item.Staged, Item.AfterHash) then Exit;
-        if not PublishFile(Item.Staged, Item.Dest, Item.BeforeHash) then Exit;
+        if not Matches(Item.Staged, Item.AfterHash, Item.Role, 'source') then Exit;
+        if not PublishFile(Item.Staged, Item.Dest, Item.BeforeHash, Item.Role, 'replace') then Exit;
         Item.Changed := True;
     end;
-    Result := Matches(Item.Dest, Item.AfterHash);
+    Result := Matches(Item.Dest, Item.AfterHash, Item.Role, 'installed');
 end;
 
 // 失败时只撤销本事务写出的内容。回退也受阻时留下经过校验的备份，绝不强删。
@@ -267,69 +414,119 @@ procedure FinishFile(var Item: TInstallFile; Committed: Boolean);
 var
     Safe: Boolean;
     Expected: String;
+    Started: Int64;
 begin
     if Item.Dest = '' then Exit;
+    Started := TickCount;
     Safe := Committed or not Item.Changed;
     if not Safe then
     begin
         if Item.BeforeHash = '' then
-            Safe := Matches(Item.Dest, Item.AfterHash) and DeleteFile(Item.Dest)
-        else if Matches(Item.Backup, Item.BeforeHash) then
+            Safe := Matches(Item.Dest, Item.AfterHash, Item.Role, 'removeTarget') and DeleteFile(Item.Dest)
+        else if Matches(Item.Backup, Item.BeforeHash, Item.Role, 'rollbackSource') then
         begin
             Expected := '';
             if FileExists(Item.Dest) then Expected := Item.AfterHash;
-            Safe := PublishFile(Item.Backup, Item.Dest, Expected) and Matches(Item.Dest, Item.BeforeHash);
+            Safe := PublishFile(Item.Backup, Item.Dest, Expected, Item.Role, 'restore') and
+                Matches(Item.Dest, Item.BeforeHash, Item.Role, 'restored');
         end;
-        if not Safe then Log('ClearBar recovery pending: ' + Item.Backup);
-    end;
-    if Safe and Matches(Item.Backup, Item.BeforeHash) then DeleteFile(Item.Backup);
-    if Matches(Item.Staged, Item.AfterHash) then DeleteFile(Item.Staged);
+        if Safe then Audit(Item.Role, 'rollback', 'ok', 1, Started, -1)
+        else begin
+            PendingRecovery := True;
+            Audit(Item.Role, 'rollback', 'pending', 1, Started, -1);
+        end;
+    end
+    else if not Committed then Audit(Item.Role, 'rollback', 'unchanged', 0, Started, -1);
+    if Safe and Matches(Item.Backup, Item.BeforeHash, Item.Role, 'cleanupBackup') then DeleteFile(Item.Backup);
+    if Matches(Item.Staged, Item.AfterHash, Item.Role, 'cleanupStage') then DeleteFile(Item.Staged);
     Item.Dest := '';
 end;
 
 procedure FinishFiles(Committed: Boolean);
+var
+    Started: Int64;
+    Removed: Boolean;
 begin
+    Started := TickCount;
     if Staging = '' then Exit;
     FinishFile(MainFile, Committed);
     FinishFile(ReportFile, Committed);
-    RemoveDir(Staging);
+    Removed := RemoveDir(Staging);
+    Audit('pair', 'cleanup', Outcome(Removed), 1, Started, -1);
     Staging := '';
+    if Committed then Audit('pair', 'files', 'committed', 1, PrepareStarted, -1)
+    else if PendingRecovery then Audit('pair', 'files', 'pending', 1, PrepareStarted, -1)
+    else Audit('pair', 'files', 'rolledBack', 1, PrepareStarted, -1);
 end;
 
 // 在写入卸载登记或快捷方式之前处理两项程序。准备失败可直接重试，不启动其他程序。
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-    Folder, Work: String;
+    Folder, Work, State: String;
+    Attributes: Cardinal;
+    Code: Integer;
 begin
     Result := CustomMessage('InstallBusy');
-    if not ClearBarStopped then Exit;
-    Folder := ExpandConstant('{app}');
-    if not ForceDirectories(Folder) or ((FileAttributes(Folder) and $400) <> 0) then Exit;
-    Work := Folder + '\.ClearBar.install-' + ExtractFileName(ExpandConstant('{tmp}'));
-    if not CreateDir(Work) then Exit;
-    Staging := Work;
-    InstallStarted := True;
+    PrepareStarted := TickCount;
+    PendingRecovery := False;
+    Code := -1;
+    State := 'busy';
+    Audit('pair', 'prepare', 'begin', 1, PrepareStarted, -1);
     try
+        if not ClearBarStopped then Exit;
+        State := 'folder';
+        Folder := ExpandConstant('{app}');
+        if not ForceDirectories(Folder) then Exit;
+        Attributes := FileAttributes(Folder);
+        if Attributes = $FFFFFFFF then
+        begin
+            Code := DLLGetLastError;
+            Exit;
+        end;
+        if (Attributes and $400) <> 0 then Exit;
+        State := 'work';
+        Work := Folder + '\.ClearBar.install-' + ExtractFileName(ExpandConstant('{tmp}'));
+        if not CreateDir(Work) then Exit;
+        Staging := Work;
+        InstallStarted := True;
         try
-            if not StageFile(MainFile, 'ClearBar.exe', '{#MainHash}') then Exit;
+            State := 'stageMain';
+            if not StageFile(MainFile, 'ClearBar.exe', '{#MainHash}', 'main') then Exit;
+            State := 'stageReporter';
             if not PortableUpdate then
-                if not StageFile(ReportFile, '{#ReporterName}', '{#ReportHash}') then Exit;
+                if not StageFile(ReportFile, '{#ReporterName}', '{#ReportHash}', 'reporter') then Exit;
+            State := 'busy';
             if not ClearBarStopped then Exit;
-            if not CommitFile(ReportFile) or not CommitFile(MainFile) then Exit;
+            State := 'accessMain';
+            if not CanReplace(MainFile) then Exit;
+            State := 'accessReporter';
+            if not CanReplace(ReportFile) then Exit;
+            State := 'busy';
+            if not ClearBarStopped then Exit;
+            State := 'commitReporter';
+            if not CommitFile(ReportFile) then Exit;
+            State := 'commitMain';
+            if not CommitFile(MainFile) then Exit;
             ProgramWritten := True;
             Result := '';
+            State := 'ok';
         except
-            Log('ClearBar preparation failed: ' + GetExceptionMessage);
+            Audit('pair', State, 'exception', 1, PrepareStarted, -1);
         end;
     finally
+        Audit('pair', 'prepare', State, 1, PrepareStarted, Code);
         if Result <> '' then FinishFiles(False);
     end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-    if CurStep = ssPostInstall then FinishFiles(True);  // 已完成实际安装并写入卸载登记。
-    if CurStep = ssDone then InstallDone := True;
+    if CurStep = ssPostInstall then FinishFiles(True);
+    if CurStep = ssDone then
+    begin
+        InstallDone := True;
+        Audit('pair', 'setup', 'ok', 1, PrepareStarted, -1);
+    end;
 end;
 
 procedure CancelButtonClick(CurPageID: Integer; var Cancel, Confirm: Boolean);
@@ -352,11 +549,12 @@ var
     Status: Integer;
 begin
     FinishFiles(False);
+    if (PrepareStarted <> 0) and not InstallDone then Audit('pair', 'setup', 'failed', 1, PrepareStarted, -1);
     if (not InstallStarted) or InstallDone or CancelledByUser or WizardSilent then Exit;
     if ProgramWritten then Stage := 'InstallFinish' else Stage := 'InstallFiles';
     try
         if not FileExists(ExpandConstant('{tmp}\ClearBar.exe')) then ExtractTemporaryFile('ClearBar.exe');
-        if not Matches(ExpandConstant('{tmp}\ClearBar.exe'), '{#MainHash}') then Exit;
+        if not Matches(ExpandConstant('{tmp}\ClearBar.exe'), '{#MainHash}', 'main', 'support') then Exit;
         if not Exec(ExpandConstant('{tmp}\ClearBar.exe'), '--failure-report ' + Stage + ' 00000000',
             ExpandConstant('{tmp}'), SW_SHOWNORMAL, ewWaitUntilTerminated, Status) then
             Log('ClearBar feedback unavailable');
@@ -434,8 +632,6 @@ function OpenEvent(Access: Cardinal; Inherit: Boolean; Name: String): THandle;
     external 'OpenEventW@kernel32.dll stdcall';
 
 // 释放 Handle 对应的事件句柄，成功时返回真。
-function CloseHandle(Handle: THandle): Boolean;
-    external 'CloseHandle@kernel32.dll stdcall';
 
 // 检查主程序是否已退出。无参数，运行时给出提示并返回假，不发送唤醒事件或强制结束进程。
 function ClearBarStopped: Boolean;

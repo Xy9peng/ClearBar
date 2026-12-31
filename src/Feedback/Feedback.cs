@@ -14,7 +14,18 @@ namespace ClearBar
     // 开始写入后，网络故障不能证明邮件未送达。每次发送独立记录，不自动重放。
     internal sealed class FeedbackAttempt
     {
-        internal volatile string Status="UploadOffline";
+        volatile string status="UploadOffline";
+        internal string Status
+        {
+            get{return status;}
+            set
+            {
+                // 故障窗口会复用本对象。已超时的旧工作线程不能覆盖新尝试的状态。
+                var trace=Feedback.Active;
+                if(trace==null)status=value;
+                else trace.IfOpen(delegate{status=value;});
+            }
+        }
         internal void Receipt(string result)
         {
             Status=result=="Busy"?"UploadBusy":result=="Invalid"?"UploadRejected":
@@ -22,8 +33,97 @@ namespace ClearBar
         }
     }
 
+    // 仅本次操作有效。观察器只接收固定枚举和数值，测试不触及实际日志。
+    internal enum NetPoint
+    {
+        Form, Incident, Quick, MissingService, NoSnapshot, Preparing, RouteRelay, RouteScript,
+        OpenRequest, Writing, WriteDone, AwaitResponse, ReceiptQuery, ReadReceipt, RequestTimeout, TransportFault,
+        Busy, Rejected, DeliveryFailed, Cancelled, Deadline, EndConfirmed, EndUnsent, EndUnknown,
+        EndRefused, LateIgnored, ReviewRelease, PollRelease, ManualNotice, PollNotice, Previous, History,
+        MirrorAttempt, MirrorFailed, MirrorAudit, FeedVerify, FeedSchema, FeedTime, FeedAccept, FeedVerified,
+        OfficialDirect, OfficialFallback, PartialHistory, UseMirror, UseOfficial, UseBackup,
+        UsePage, UseCache, NoResult, QueryFailed, SourceChanged, Superseded, Closing,
+        Upgrade, Rollback, Selected, Portable, Installed, Convert, MirrorDownload, OfficialDownload,
+        RetrySecond, RetryThird, VerifyFile, Prepared, PrepareFailed, PrepareCancelled, PrepareDeadline,
+        Handoff, ReporterStage, Backup, InstallerStart, InstallerOK, InstallerFail, CheckVersion,
+        VersionOK, InstallFault, RestoreBegin, RestoreOK, RestoreFailed, ReporterFailed, Unconfirmed,
+        LaunchNew, LaunchPrior, LaunchFailed, EarlyExit, StillRunning, DownloadFault, OfficialFault, LateReceipt, FileRetry
+    }
+
+    internal sealed class NetTrace
+    {
+        static int sequence;
+        readonly int number=Interlocked.Increment(ref sequence)&65535;
+        readonly System.Diagnostics.Stopwatch clock=System.Diagnostics.Stopwatch.StartNew();
+        readonly Action<NetPoint> observe;
+        readonly int epoch=Diagnostics.Epoch;
+        readonly object gate=new object();
+        bool closed;
+        internal volatile bool StartedWrite,Refused,ReportedFault;
+        internal NetTrace(Action<NetPoint> observer=null){observe=observer;}
+
+        internal void IfOpen(Action action){lock(gate)if(!closed)action();}
+
+        internal void Mark(NetPoint point,int http=0,Exception error=null)
+        {
+            lock(gate)
+            {
+                if(closed)return;
+                if(error!=null)ReportedFault=true;
+                if(point==NetPoint.Writing)StartedWrite=true;
+                if(point==NetPoint.Busy || point==NetPoint.Rejected)Refused=true;
+                Emit(point,http,error);
+            }
+        }
+
+        internal void Fault(Step stage,int status,Exception error)
+        {
+            var failure=error as WebException;
+            var reason=stage==Step.Busy || (stage==Step.Upload && status==429)?NetPoint.Busy:
+                stage==Step.Rejected || (stage==Step.Upload && (status==400 || status==413))?NetPoint.Rejected:
+                stage==Step.Delivery?NetPoint.DeliveryFailed:
+                failure!=null && failure.Status==WebExceptionStatus.Timeout?NetPoint.RequestTimeout:NetPoint.TransportFault;
+            Mark(reason,status,error);
+        }
+
+        void Emit(NetPoint point,int http=0,Exception error=null)
+        {
+            try
+            {
+                if(observe!=null)observe(point);
+                else if(Diagnostics.Current(epoch))Diagnostics.Network(number,point,clock.ElapsedMilliseconds,http,error,epoch);
+            }
+            catch(Exception){/* 记录失败不能改变发送、验签、安装和取消结果。 */}
+        }
+
+        // 只有 SendOnce 决定本地最终状态。超时、取消、迟到均不触发补发。
+        internal void Finish(bool confirmed,NetPoint? reason=null)
+        {
+            lock(gate)
+            {
+                if(closed)return;
+                closed=true;
+                if(reason.HasValue)Emit(reason.Value);
+                Emit(confirmed?NetPoint.EndConfirmed:Refused?NetPoint.EndRefused:
+                    StartedWrite?NetPoint.EndUnknown:NetPoint.EndUnsent);
+            }
+        }
+
+        internal static NetTrace Begin(NetPoint point)
+        {
+            var trace=new NetTrace();
+            trace.Mark(point);
+            return trace;
+        }
+
+        internal void Late(bool receipt){Emit(receipt?NetPoint.LateReceipt:NetPoint.LateIgnored);}
+    }
+
     internal static class Feedback
     {
+        // Post 同步运行在 SendOnce 的工作线程内，不跨 await，也不传播到统计请求。
+        [ThreadStatic] static NetTrace active;
+        internal static NetTrace Active {get{return active;}}
         /// <summary>只编码表单与版本。诊断日志由 IncludeFiles 作为一个可取消的附件添加。</summary>
         internal static string Encode(int type,string title,string body,string contact,string version)
         {
@@ -119,42 +219,67 @@ namespace ClearBar
         }
 
         /// <summary>在工作线程执行一次 send。stop 由界面取消，milliseconds 限制总等待时长。取消和超时均保留草稿。</summary>
-        internal static async Task<bool> SendOnce(Func<CancellationToken,bool> send,CancellationTokenSource stop,int milliseconds)
+        internal static async Task<bool> SendOnce(Func<CancellationToken,bool> send,CancellationTokenSource stop,
+            int milliseconds,NetTrace trace=null)
         {
             var token=stop.Token;
+            var operation=trace??new NetTrace();
             var work=Task.Run(delegate
             {
+                var previous=active;
+                active=operation;
                 try
                 {
+                    operation.Mark(NetPoint.Preparing);
                     token.ThrowIfCancellationRequested();
                     return send(token);
                 }
                 catch(Exception error)
                 {
-                    if(!token.IsCancellationRequested){TaskbarGuard.Log("feedback transport",error);}
+                    if(!token.IsCancellationRequested)
+                    {
+                        if(!operation.ReportedFault)operation.Fault(Step.Upload,0,error);
+                        TaskbarGuard.Log("feedback transport",error);
+                    }
                     return false;
                 }
+                finally{active=previous;}
             });
             var elapsed=Task.Delay(milliseconds,token);
             if(await Task.WhenAny(work,elapsed).ConfigureAwait(false)==work)
             {
-                return await work.ConfigureAwait(false);
+                bool result=await work.ConfigureAwait(false);
+                operation.Finish(result,!result && token.IsCancellationRequested?(NetPoint?)NetPoint.Cancelled:null);
+                return result;
             }
             bool timeout=!token.IsCancellationRequested;
             stop.Cancel();
-            if(timeout){Diagnostics.Trace(Step.Upload,milliseconds,0,new TimeoutException());}
+            operation.Finish(false,timeout?NetPoint.Deadline:NetPoint.Cancelled);
+            ObserveLate(work,operation);
             return false;
+        }
+
+        static void ObserveLate(Task<bool> work,NetTrace operation)
+        {
+            work.ContinueWith(done=>operation.Late(done.Status==TaskStatus.RanToCompletion && done.Result),CancellationToken.None,
+                TaskContinuationOptions.None,TaskScheduler.Default);
         }
 
         /// <summary>向部署地址 endpoint 一次性发送 payload。只对 Google 内容域发起无正文的结果查询，attached 指明有附件，count 选择独立安装回执并跳过反馈日志，返回是否确认。</summary>
         internal static bool Post(string endpoint,string payload,bool attached=false,bool count=false,CancellationToken stop=default(CancellationToken),FeedbackAttempt attempt=null)
         {
             var watch=System.Diagnostics.Stopwatch.StartNew();
+            var operation=count?null:active;
             Step stage=Step.Upload;
             int status=0;
             try
             {
                 ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
+                // 仅标记本次选择的通道，投递结果仍以回执为准。统计不记入反馈日志。
+                bool relay=!count && Domestic(endpoint,"CN");
+                stop.ThrowIfCancellationRequested();
+                if(operation!=null)operation.Mark(relay?NetPoint.RouteRelay:NetPoint.RouteScript);
+                else if(!count)Diagnostics.Trace(relay?Step.RouteRelay:Step.RouteScript,0,0);
                 var request=(HttpWebRequest)WebRequest.Create(endpoint);
                 request.Method="POST";
                 request.Timeout=request.ReadWriteTimeout=!attached?16000:payload.Length>1024*1024?90000:30000;
@@ -167,15 +292,19 @@ namespace ClearBar
                 stop.ThrowIfCancellationRequested();
                 using(stop.Register(request.Abort))
                 {
+                    if(operation!=null)operation.Mark(NetPoint.OpenRequest);
                     using(var stream=request.GetRequestStream())
                     {
                         if(attempt!=null)attempt.Status="UploadUnknown";
+                        if(operation!=null)operation.Mark(NetPoint.Writing);
                         stream.Write(data,0,data.Length);
+                        if(operation!=null)operation.Mark(NetPoint.WriteDone);
                     }
+                    if(operation!=null)operation.Mark(NetPoint.AwaitResponse);
                     using(var response=(HttpWebResponse)request.GetResponse())
                     {
                         status=(int)response.StatusCode;
-                        if(!count && Domestic(endpoint,"CN"))
+                        if(relay)
                         {
                             stage=Step.Receipt;
                             return ReadReceipt(response,attached,false,attempt,watch,ref stage);
@@ -187,7 +316,8 @@ namespace ClearBar
                         {
                             throw new InvalidDataException();
                         }
-                        if(!count){Diagnostics.Trace(stage,watch.ElapsedMilliseconds,status);}
+                        if(operation!=null)operation.Mark(NetPoint.ReceiptQuery,status);
+                        else if(!count)Diagnostics.Trace(stage,watch.ElapsedMilliseconds,status);
                         stage=Step.Receipt;
                         watch.Restart();
                         status=0;
@@ -220,7 +350,11 @@ namespace ClearBar
                         if(status==400 || status==413)attempt.Status="UploadRejected";
                     }
                 }
-                if(!count)Diagnostics.Trace(stage,watch.ElapsedMilliseconds,status,error);
+                if(operation!=null && !stop.IsCancellationRequested)
+                {
+                    operation.Fault(stage,status,error);
+                }
+                else if(!count && operation==null)Diagnostics.Trace(stage,watch.ElapsedMilliseconds,status,error);
                 throw;
             }
         }
@@ -229,6 +363,7 @@ namespace ClearBar
         static bool ReadReceipt(HttpWebResponse reply,bool attached,bool count,FeedbackAttempt attempt,
             System.Diagnostics.Stopwatch watch,ref Step stage)
         {
+            if(!count && active!=null)active.Mark(NetPoint.ReadReceipt,(int)reply.StatusCode);
             using(var reader=new StreamReader(reply.GetResponseStream()))
             {
                 var token=new char[32];
@@ -242,7 +377,7 @@ namespace ClearBar
                     if(outcome=="Failed")stage=Step.Delivery;
                     throw new InvalidDataException();
                 }
-                if(!count)Diagnostics.Trace(stage,watch.ElapsedMilliseconds,(int)reply.StatusCode);
+                if(!count && active==null)Diagnostics.Trace(stage,watch.ElapsedMilliseconds,(int)reply.StatusCode);
                 return true;
             }
         }

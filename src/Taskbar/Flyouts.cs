@@ -353,7 +353,10 @@ namespace ClearBar
                 }
                 if(waiting)RetrySoon(sinceOpen);
                 else if(Engine.Logging && slot.Result!="FlyoutUnavailable")
+                {
+                    RenderTrace.Flyout(slot.Menu,"NoReceiver");
                     TaskbarGuard.Log((slot.Menu?"Start menu ":"Tray overflow ")+"NoReceiver");
+                }
                 Report(slot,monitor,material,waiting?"Loading":"FlyoutUnavailable");
                 return;
             }
@@ -411,7 +414,10 @@ namespace ClearBar
             {
                 // 使用本次请求的固定结果，不另行连接，不记录窗口、标题或用户内容。
                 if(Engine.Logging && (slot.Result!="FlyoutUnavailable" || slot.LastMaterial!=material || slot.LastMonitor!=monitor))
+                {
+                    RenderTrace.Flyout(slot.Menu,reason.ToString());
                     TaskbarGuard.Log((slot.Menu?"Start menu ":"Tray overflow ")+reason);
+                }
                 // 原生端给出失败原因时已撤销动画。保留本次打开时间，不能让每次心跳重启重试期。
                 // 超时或未知回执仍需主动撤销。
                 if(reason==FlyoutReadiness.Unknown)Release(slot);
@@ -420,7 +426,10 @@ namespace ClearBar
             }
             // 只在结果改变时记录固定回执，避免把连接、编译或准备状态当成已应用。
             if(Engine.Logging && (slot.Result!="FlyoutApplied" || slot.LastMaterial!=material || slot.LastMonitor!=monitor))
+            {
+                RenderTrace.Flyout(slot.Menu,"Applied");
                 TaskbarGuard.Log((slot.Menu?"Start menu ":"Tray overflow ")+"Applied");
+            }
             Report(slot,monitor,material,"FlyoutApplied");
         }
 

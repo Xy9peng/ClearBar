@@ -67,7 +67,7 @@ Auf dem Hauptbildschirm ist die Taskleiste transparent, auf dem zweiten erschein
 
 ## 📦 Download und Installation
 
-Lade unter [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) die Installationsdatei mit der Endung `win-x64-Setup.exe` herunter. Sie ist für **Windows 11 x64** vorgesehen und derzeit nicht signiert.
+Lade unter [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) die Installationsdatei mit der Endung `win-x64-Setup.exe` herunter. Sie ist für **Windows 11 x64** vorgesehen und derzeit nicht signiert.　[Taskleistendiagnose](../RENDER-DIAGNOSTICS.md)
 
 Wenn du das Fenster schließt, läuft ClearBar im Infobereich weiter. Wähle vor einem manuellen Update im Kontextmenü des Symbols **Beenden · ClearBar**.
 

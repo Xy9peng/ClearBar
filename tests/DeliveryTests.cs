@@ -115,8 +115,172 @@ partial class Tests
     }
 
     // 只用临时密钥和内存响应。没有生产密钥、网络请求或对用户安装目录的写入。
+    // No external transport. Gates let the caller finish before an old worker returns.
+    static void CheckNetworkDiagnostics()
+    {
+        const string lure=@"PRIVATE https://example.invalid/secret C:\private\data a@example.invalid";
+        var timeout=new WebException(lure,WebExceptionStatus.Timeout);
+        const string prefix="20261231120000 ";
+        foreach(NetPoint point in Enum.GetValues(typeof(NetPoint)))
+        {
+            string line=prefix+Diagnostics.NetworkEvent(65537,point,long.MaxValue,999,timeout);
+            Assert(line.Length<=72 && Diagnostics.ValidLine(line) && line.Contains("N0001 ") &&
+                line.Contains("999999 599 Timeout") && !line.Contains("PRIVATE") && !line.Contains("example") &&
+                !line.Contains("private"),"bounded network field "+point);
+            Assert(!Diagnostics.ValidLine(line+" "+lure),"no arbitrary suffix");
+        }
+        Assert(!Diagnostics.ValidLine(prefix+Diagnostics.NetworkEvent(1,(NetPoint)999,0,0,null)) &&
+            Diagnostics.ValidLine(prefix+Diagnostics.Event(Step.Upload,0,200,null)),"closed format, accepts legacy lines");
+        // The reviewed snapshot is the only diagnostic payload, even if new events arrive later.
+        string path=Path.Combine(Path.GetTempPath(),"ClearBar-test-"+Guid.NewGuid().ToString("N"),"events.log");
+        try
+        {
+            var now=DateTime.UtcNow;
+            var sample=new string[96];
+            for(int n=0;n<sample.Length;n++)sample[n]=Diagnostics.NetworkEvent(n,NetPoint.Writing,10,0,timeout);
+            for(int n=0;n<16;n++)Diagnostics.WriteEvents(path,now,sample);
+            Diagnostics.WriteEvents(path,now,new[]{lure,Diagnostics.NetworkEvent(7,NetPoint.EndUnknown,10,0,null)});
+            var valid=Diagnostics.Recent(path,1,now);
+            Assert(valid.Length>0 && new FileInfo(path).Length<=32768 && !File.ReadAllText(path).Contains("PRIVATE") &&
+                valid[valid.Length-1].Contains("EndUnknown"),"rotation keeps complete allowlisted events");
+            var report=new FailureReport(FailureStage.Update,0,Version14,26200,new[]{valid[valid.Length-1]});
+            string reviewed=report.Payload(true);
+            string lateLine=prefix+Diagnostics.NetworkEvent(7,NetPoint.LateReceipt,11,200,null);
+            Assert(report.Refresh(()=>new[]{valid[valid.Length-1],lateLine})!=null &&
+                report.Payload(true)==reviewed && !report.Preview(true).Contains("LateReceipt") &&
+                report.Refresh(()=>new string[0])==null,"recheck never appends unreviewed data");
+            var many=new string[2000];
+            for(int n=0;n<many.Length;n++)many[n]=valid[n%valid.Length];
+            string detail=Diagnostics.LogText("Windows 26200",many);
+            Assert(Encoding.UTF8.GetByteCount(detail)<=36*1024 && detail.EndsWith(many[many.Length-1]),
+                "export bounded with complete last line");
+        }
+        finally
+        {
+            if(File.Exists(path))File.Delete(path);
+            if(Directory.Exists(Path.GetDirectoryName(path)))Directory.Delete(Path.GetDirectoryName(path));
+        }
+        var points=new List<NetPoint>();
+        var trace=new NetTrace(points.Add);
+        using(var stop=new CancellationTokenSource())
+        {
+            Assert(!Feedback.SendOnce(token=>{throw timeout;},stop,5000,trace).GetAwaiter().GetResult() &&
+                string.Join(",",points)=="Preparing,RequestTimeout,EndUnsent","failed before write");
+            trace.Finish(true);
+            trace.Mark(NetPoint.AwaitResponse);
+            Assert(points.Count==3 && Feedback.Active==null,"one terminal and no thread context leak");
+        }
+        points.Clear();
+        using(var stop=new CancellationTokenSource())
+        {
+            stop.Cancel();
+            int calls=0;
+            Assert(!Feedback.SendOnce(token=>{calls++;return true;},stop,5000,new NetTrace(p=>{
+                lock(points)points.Add(p);
+            })).GetAwaiter().GetResult() && calls==0,"cancel before preparing");
+            lock(points)Assert(points.Contains(NetPoint.Cancelled) && points.Contains(NetPoint.EndUnsent),"explicit cancel");
+        }
+        foreach(bool cancel in new[]{true,false})
+        {
+            var first=new List<NetPoint>();
+            int calls=0;
+            using(var entered=new ManualResetEventSlim())
+            using(var resume=new ManualResetEventSlim())
+            using(var late=new ManualResetEventSlim())
+            using(var stop=new CancellationTokenSource())
+            {
+                var sharedStatus=new FeedbackAttempt();
+                var attempt=new NetTrace(p=>{first.Add(p);if(p==NetPoint.LateReceipt)late.Set();});
+                var task=Feedback.SendOnce(token=>{
+                    Interlocked.Increment(ref calls);
+                    Feedback.Active.Mark(NetPoint.RouteScript);
+                    Feedback.Active.Mark(NetPoint.Writing);
+                    Feedback.Active.Mark(NetPoint.AwaitResponse);
+                    Feedback.Active.Mark(NetPoint.ReceiptQuery,302);
+                    entered.Set();
+                    bool result=resume.Wait(10000);
+                    sharedStatus.Receipt("Invalid");
+                    return result;
+                },stop,cancel?8000:700,attempt);
+                try
+                {
+                    Assert(entered.Wait(5000),"mock transport started");
+                    if(cancel)stop.Cancel();
+                    Assert(!task.GetAwaiter().GetResult() && calls==1 && first[first.Count-1]==NetPoint.EndUnknown &&
+                        first.Contains(cancel?NetPoint.Cancelled:NetPoint.Deadline),"no resend on receipt loss");
+                    var second=new List<NetPoint>();
+                    using(var retry=new CancellationTokenSource())
+                    {
+                        Assert(Feedback.SendOnce(token=>{
+                            Interlocked.Increment(ref calls);
+                            Feedback.Active.Mark(NetPoint.RouteRelay);
+                            Feedback.Active.Mark(NetPoint.Writing);
+                            Feedback.Active.Mark(NetPoint.ReadReceipt,200);
+                            sharedStatus.Status="UploadUnknown";
+                            return Feedback.Confirmed("ClearBar.Files.OK",true);
+                        },retry,5000,new NetTrace(second.Add)).GetAwaiter().GetResult() &&
+                            string.Join(",",second)=="Preparing,RouteRelay,Writing,ReadReceipt,EndConfirmed",
+                            "new manual attempt gets independent receipt");
+                    }
+                }
+                finally{resume.Set();}
+                Assert(late.Wait(5000) && sharedStatus.Status=="UploadUnknown" && calls==2 && first.FindAll(p=>p.ToString().StartsWith("End")).Count==1 &&
+                    !first.Contains(NetPoint.EndConfirmed),"late success cannot replace terminal or trigger a send");
+            }
+        }
+        foreach(int code in new[]{400,413,429,503})
+        {
+            var events=new List<NetPoint>();
+            trace=new NetTrace(events.Add);
+            trace.Mark(NetPoint.Writing);
+            trace.Fault(Step.Upload,code,new WebException(lure,WebExceptionStatus.ProtocolError));
+            trace.Finish(false);
+            Assert(events[2]==(code==503?NetPoint.EndUnknown:NetPoint.EndRefused),"explicit refusal versus unknown");
+        }
+        using(var stop=new CancellationTokenSource())
+            Assert(Feedback.SendOnce(token=>true,stop,5000,new NetTrace(p=>{throw new IOException(lure);}))
+                .GetAwaiter().GetResult(),"diagnostic failure does not change result");
+        var client=new Delivery(null,null,null,()=>10,()=>"CN");
+        var routes=new List<NetPoint>();
+        trace=new NetTrace(routes.Add);
+        client.Notice(DeliveryMode.GitHub,false,(tag,quick)=>new Updates{NoticeRead=true,NoticeETag="test"},trace);
+        client.Notice(DeliveryMode.GitHub,false,(tag,quick)=>new Updates{NoticeRead=true,NoticeUnchanged=true},trace);
+        client.Notice(DeliveryMode.GitHub,true,(tag,quick)=>new Updates{NoticeRead=true,BackupTried=true},trace);
+        Assert(routes.Contains(NetPoint.UseOfficial) && routes.Contains(NetPoint.UseCache) &&
+            routes.Contains(NetPoint.UseBackup),"actual notice source");
+        int emitted=0;
+        for(int i=0;i<10000;i++)if(client.ReportNotice(NetPoint.UseMirror,100+i/10))emitted++;
+        Assert(emitted==1 && client.ReportNotice(NetPoint.UseMirror,3700) &&
+            client.ReportNotice(NetPoint.UseBackup,3701),"stable automatic source limited to hourly");
+        var key=new byte[384];
+        key[0]=128;key[383]=1;
+        var profile=DeliveryProfile.Parse(TestOrigin+"|"+Convert.ToBase64String(key)+"|n",true);
+        var invalid=Encoding.UTF8.GetBytes("{\"payload\":\"e30=\",\"signature\":\"AA==\"}");
+        var mirror=new Delivery(profile,new DeliveryState(null),(url,size,etag)=>Tuple.Create(invalid,"tag"),()=>10,()=>"CN");
+        routes.Clear();
+        mirror.Notice(DeliveryMode.Auto,false,(tag,quick)=>new Updates(),trace);
+        Assert(routes.Contains(NetPoint.FeedVerify) && routes.Contains(NetPoint.OfficialFallback) &&
+            routes.Contains(NetPoint.NoResult),"invalid signed envelope never selected");
+        routes.Clear();
+        for(int i=0;i<20;i++)mirror.Notice(DeliveryMode.Auto,false,(tag,quick)=>new Updates(),new NetTrace(routes.Add));
+        Assert(routes.Count==0,"repeated automatic failure does not flood the log");
+        mirror.Notice(DeliveryMode.Auto,false,(tag,quick)=>new Updates{NoticeRead=true},new NetTrace(routes.Add));
+        Assert(routes.Contains(NetPoint.UseOfficial),"recovery visible immediately");
+#if !MSIX
+        routes.Clear();
+        int downloads=0;
+        Upgrade.TransferSources(cloud=>{if(++downloads<3)throw timeout;},i=>{},CancellationToken.None,true,trace);
+        Assert(string.Join(",",routes)=="MirrorDownload,DownloadFault,RetrySecond,OfficialDownload,DownloadFault,RetryThird,MirrorDownload",
+            "record first download failure and bounded failover");
+        routes.Clear();
+        client.Release("1.0.20261231.24",DeliveryMode.GitHub,true,quick=>new Updates{ReleaseRead=true,FromReleasePage=true},trace);
+        Assert(routes.Contains(NetPoint.UsePage),"release page fallback attributed");
+#endif
+    }
+
     static void CheckMirror()
     {
+        CheckNetworkDiagnostics();
         var prefs=Engine.Encode(0,Engine.RestartOnCrash);
         try
         {
@@ -198,8 +362,10 @@ partial class Tests
             response=Encoding.UTF8.GetBytes(bad.Substring(0,at)+(bad[at]=='A'?"B":"A")+bad.Substring(at+1));
             Assert(InvalidFeed(()=>SignedFeed.Open(profile,response,"latest",time)),"tampered signature refused");
             official=0;
-            client.Release(Version13,auto,false,fallback);
-            Assert(official==1,"invalid signature uses independent official source");
+            var invalidRoute=new List<NetPoint>();
+            client.Release(Version13,auto,false,fallback,new NetTrace(invalidRoute.Add));
+            Assert(official==1 && invalidRoute.Contains(NetPoint.FeedVerify) && invalidRoute.Contains(NetPoint.OfficialFallback),
+                "invalid signature uses independent official source");
             response=SignFeed(rsa,latest.Replace("x64","arm64"));
             client.Release(Version13,auto,false,fallback);
             Assert(official==2,"wrong architecture cannot be selected");

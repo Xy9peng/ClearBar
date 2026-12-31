@@ -67,7 +67,7 @@
 
 ## 📦 下載與安裝
 
-前往 [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) 下載檔名以 `win-x64-Setup.exe` 結尾的安裝程式，適用於 **Windows 11 x64**。目前尚無數位簽章。
+前往 [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) 下載檔名以 `win-x64-Setup.exe` 結尾的安裝程式，適用於 **Windows 11 x64**。目前尚無數位簽章。　[工作列診斷](../RENDER-DIAGNOSTICS.md)
 
 關閉面板後，澄欄會留在系統匣執行。手動更新前，請先在系統匣選單選取「結束 · ClearBar」。
 

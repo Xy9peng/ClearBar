@@ -273,7 +273,7 @@ namespace ClearBar
             if(!Engine.Logging) includeLog.IsChecked=false;
             // 进入表单时不读磁盘。预览或实际提交才取样，已预览的快照保留到发出或主动清理。
             diagnosticFile=includeLog.IsChecked==true && (page==5 || submitting)?
-                Diagnostics.Snapshot(style,diagnosticRoute,native.LastError):"";
+                Diagnostics.Snapshot(style,diagnosticRoute,editing.RouteError):"";
             // 预览页隐藏时不解析长文本、不滚动，避免在首次输入时争用 UI 线程。
             var preview=(TextBox)((Grid)Content).FindName("Report");
             if(page==5)
@@ -308,6 +308,7 @@ namespace ClearBar
                     if(!old && Engine.Logging)
                     {
                         Diagnostics.Milestone(RunState.Run);
+                        RenderTrace.Host(false);
                         CaptureDisplayState();
                         includeLog.IsChecked=true;
                     }
@@ -474,7 +475,7 @@ namespace ClearBar
             if(page==3 && previous!=5 && !sending){RefreshReport();}
             if(page==5)
             {
-                if(sending && diagnosticFile.Length>0)((TextBox)((Grid)Content).FindName("Report")).Text=diagnosticFile;
+                if(Engine.Logging && includeLog.IsChecked==true && diagnosticFile.Length>0)((TextBox)((Grid)Content).FindName("Report")).Text=diagnosticFile;
                 else RefreshReport();
             }
             if(previous==5 && page!=5){((TextBox)((Grid)Content).FindName("Report")).Clear();}
@@ -681,9 +682,12 @@ namespace ClearBar
                 state.SetResourceReference(TextBlock.TextProperty,"CBIncomplete");
                 return;
             }
+            var trace=new NetTrace();
             string endpoint=Feedback.Endpoint();
             if(endpoint==null)
             {
+                trace.Mark(NetPoint.Form);
+                trace.Finish(false,NetPoint.MissingService);
                 state.SetResourceReference(TextBlock.TextProperty,"CBNoService");
                 return;
             }
@@ -692,10 +696,13 @@ namespace ClearBar
             string detail=includeLog.IsChecked==true && Engine.Logging?diagnosticFile:"";
             if(includeLog.IsChecked==true && detail.Length==0)
             {
+                trace.Mark(NetPoint.Form);
+                trace.Finish(false,NetPoint.NoSnapshot);
                 state.SetResourceReference(TextBlock.TextProperty,"CBNoRecentLog");
                 return;
             }
             bool attached=files.Length!=0 || detail.Length!=0;
+            trace.Mark(NetPoint.Form);
             var submit=(Button)panel.FindName("Submit");
             var progress=(ProgressBar)panel.FindName("SendProgress");
             var stop=new System.Threading.CancellationTokenSource();
@@ -715,9 +722,9 @@ namespace ClearBar
             {
                 ok=await Feedback.SendOnce(token=>Feedback.Post(endpoint,
                     Feedback.IncludeFiles(payload,files,detail),attached,false,token,attempt),stop,
-                    files.Length>0?105000:attached?45000:28000);
+                    files.Length>0?105000:attached?45000:28000,trace);
             }
-            catch(Exception error){TaskbarGuard.Log("feedback transport",error);}
+            catch(Exception error){trace.Finish(false);TaskbarGuard.Log("feedback transport",error);}
             finally
             {
                 cancelled=feedbackCancelled;
