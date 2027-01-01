@@ -28,7 +28,7 @@
 [![Windows 11 x64](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%2011%20x64-0078D4)](#download)
 [![自訂授權 · 非商業用途 + NO CLAUDE](https://img.shields.io/badge/%E8%87%AA%E8%A8%82%E6%8E%88%E6%AC%8A-%E9%9D%9E%E5%95%86%E6%A5%AD%E7%94%A8%E9%80%94%20%2B%20NO%20CLAUDE-6659A8)](../../LICENSE)
 
-[**下載最新版本**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[工作列效果](#effects)　·　[建置與私隱](../../docs/DESKTOP.md)　·　[報告問題](https://github.com/Xy9peng/ClearBar/issues)
+[**GitHub 桌面版**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[**中國內地直連 .24**](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20261231.24/ClearBar-1.0.20261231.24-win-x64-Setup.exe)　·　[**Microsoft Store 商店版**](https://apps.microsoft.com/detail/9pcf1f2sv5dp)　·　[工作列效果](#effects)　·　[建置與私隱](../../docs/DESKTOP.md)　·　[報告問題](https://github.com/Xy9peng/ClearBar/issues)
 
 <br>
 
@@ -67,7 +67,13 @@
 
 ## 📦 下載及安裝
 
-在 [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) 下載檔名以 `win-x64-Setup.exe` 結尾的安裝程式，適用於 **Windows 11 x64**。目前尚未加上數碼簽署。　[工作列診斷](../RENDER-DIAGNOSTICS.md)
+**GitHub 桌面版**　在 [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) 下載檔名以 `win-x64-Setup.exe` 結尾的安裝程式，適用於 **Windows 11 x64** (22000+)。目前尚未加上數碼簽署。　[工作列診斷](../RENDER-DIAGNOSTICS.md)
+
+**中國內地直連 · 桌面版 .24**　中國內地的新用戶亦可直接[下載安裝程式 1.0.20261231.24](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20261231.24/ClearBar-1.0.20261231.24-win-x64-Setup.exe)。與 GitHub 同版本安裝程式相同；請在[此版本發佈頁](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261231.24)核對 SHA-256。此連結固定指向 `.24`，不會自動轉至最新版本。
+
+**Microsoft Store 商店版**　從 [Microsoft Store](https://apps.microsoft.com/detail/9pcf1f2sv5dp) 安裝，需要 Windows 11 x64（組建 22621 或更新版本）。商店版由商店獨立更新，版本及部分功能與 GitHub 桌面版不同。截至 2027-01-01，桌面版為 `.24`，商店版為 `.22`（`1.0.22.0`）。
+
+下方手動更新說明適用於 GitHub 桌面版。
 
 關閉面板後，澄欄會留在通知區運行。手動更新前，請先在通知區選單選擇「退出 · ClearBar」。
 

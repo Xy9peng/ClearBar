@@ -28,7 +28,7 @@
 [![Windows 11 x64](https://img.shields.io/badge/N%E1%BB%81n%20t%E1%BA%A3ng-Windows%2011%20x64-0078D4)](#download)
 [![Giấy phép riêng · Phi thương mại + NO CLAUDE](https://img.shields.io/badge/Gi%E1%BA%A5y%20ph%C3%A9p%20ri%C3%AAng-Phi%20th%C6%B0%C6%A1ng%20m%E1%BA%A1i%20%2B%20NO%20CLAUDE-6659A8)](../../LICENSE)
 
-[**Tải bản mới nhất**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[Hiệu ứng thanh tác vụ](#effects)　·　[Biên dịch và quyền riêng tư](../../docs/DESKTOP.md)　·　[Báo lỗi](https://github.com/Xy9peng/ClearBar/issues)
+[**Bản desktop GitHub**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[**Máy chủ Trung Quốc .24**](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20261231.24/ClearBar-1.0.20261231.24-win-x64-Setup.exe)　·　[**Microsoft Store**](https://apps.microsoft.com/detail/9pcf1f2sv5dp)　·　[Hiệu ứng thanh tác vụ](#effects)　·　[Biên dịch và quyền riêng tư](../../docs/DESKTOP.md)　·　[Báo lỗi](https://github.com/Xy9peng/ClearBar/issues)
 
 <br>
 
@@ -67,7 +67,13 @@ Thanh tác vụ trong suốt trên màn hình chính và dùng Acrylic trên mà
 
 ## 📦 Tải xuống và cài đặt
 
-Truy cập [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) và tải tệp cài đặt có tên kết thúc bằng `win-x64-Setup.exe`. Tệp dành cho **Windows 11 x64** và hiện chưa có chữ ký số.　[Chẩn đoán thanh tác vụ](../RENDER-DIAGNOSTICS.md)
+**Bản desktop GitHub**　Truy cập [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) và tải tệp cài đặt có tên kết thúc bằng `win-x64-Setup.exe`. Tệp dành cho **Windows 11 x64** (22000+) và hiện chưa có chữ ký số.　[Chẩn đoán thanh tác vụ](../RENDER-DIAGNOSTICS.md)
+
+**Máy chủ tải xuống tại Trung Quốc đại lục · bản desktop .24**　Người dùng mới tại Trung Quốc đại lục có thể [tải trực tiếp trình cài đặt 1.0.20261231.24](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20261231.24/ClearBar-1.0.20261231.24-win-x64-Setup.exe). Tệp giống hệt trình cài đặt cùng phiên bản trên GitHub; kiểm tra SHA-256 tại [trang phát hành phiên bản này](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261231.24). Liên kết cố định ở `.24`, không tự động chuyển sang bản mới nhất.
+
+**Phiên bản Microsoft Store**　Cài đặt từ [Microsoft Store](https://apps.microsoft.com/detail/9pcf1f2sv5dp). Yêu cầu Windows 11 x64 (bản dựng 22621 trở lên). Phiên bản Store được cập nhật riêng qua cửa hàng; số phiên bản và một số tính năng khác bản desktop GitHub. Tính đến 2027-01-01, bản desktop là `.24`, bản Store là `.22` (`1.0.22.0`).
+
+Hướng dẫn cập nhật thủ công bên dưới áp dụng cho bản desktop GitHub.
 
 Khi đóng bảng, ClearBar vẫn chạy trong khay hệ thống. Trước khi cập nhật thủ công, hãy chọn **Thoát · ClearBar** trong menu khay hệ thống.
 

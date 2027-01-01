@@ -28,7 +28,7 @@
 [![Windows 11 x64](https://img.shields.io/badge/%EC%A7%80%EC%9B%90%20%ED%99%98%EA%B2%BD-Windows%2011%20x64-0078D4)](#download)
 [![사용자 정의 라이선스 · 비상업적 이용 + NO CLAUDE](https://img.shields.io/badge/%EC%82%AC%EC%9A%A9%EC%9E%90%20%EC%A0%95%EC%9D%98%20%EB%9D%BC%EC%9D%B4%EC%84%A0%EC%8A%A4-%EB%B9%84%EC%83%81%EC%97%85%EC%A0%81%20%EC%9D%B4%EC%9A%A9%20%2B%20NO%20CLAUDE-6659A8)](../../LICENSE)
 
-[**최신 버전 다운로드**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[작업 표시줄 효과](#effects)　·　[빌드 및 개인정보](../../docs/DESKTOP.md)　·　[문제 신고](https://github.com/Xy9peng/ClearBar/issues)
+[**GitHub 데스크톱 버전**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[**중국 본토 미러 .24**](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20261231.24/ClearBar-1.0.20261231.24-win-x64-Setup.exe)　·　[**Microsoft Store 버전**](https://apps.microsoft.com/detail/9pcf1f2sv5dp)　·　[작업 표시줄 효과](#effects)　·　[빌드 및 개인정보](../../docs/DESKTOP.md)　·　[문제 신고](https://github.com/Xy9peng/ClearBar/issues)
 
 <br>
 
@@ -67,7 +67,13 @@
 
 ## 📦 다운로드 및 설치
 
-[GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest)에서 파일 이름이 `win-x64-Setup.exe`로 끝나는 설치 파일을 내려받으세요. **Windows 11 x64**용이며 현재 코드 서명이 없습니다.　[작업 표시줄 진단](../RENDER-DIAGNOSTICS.md)
+**GitHub 데스크톱 버전**　[GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest)에서 파일 이름이 `win-x64-Setup.exe`로 끝나는 설치 파일을 내려받으세요. **Windows 11 x64** (22000+)용이며 현재 코드 서명이 없습니다.　[작업 표시줄 진단](../RENDER-DIAGNOSTICS.md)
+
+**중국 본토 미러 · 데스크톱 .24**　중국 본토의 신규 사용자는 [설치 파일 1.0.20261231.24](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20261231.24/ClearBar-1.0.20261231.24-win-x64-Setup.exe)을 직접 내려받을 수 있습니다. 같은 버전의 GitHub 설치 파일과 동일하며 [해당 릴리스 페이지](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261231.24)에서 SHA-256을 확인하세요. 이 링크는 `.24`로 고정되며 최신 릴리스로 자동 전환되지 않습니다.
+
+**Microsoft Store 버전**　[Microsoft Store](https://apps.microsoft.com/detail/9pcf1f2sv5dp)에서 설치하세요. Windows 11 x64(빌드 22621 이상)가 필요합니다. Store 버전은 스토어에서 독립적으로 업데이트되며 버전과 일부 기능이 GitHub 데스크톱 버전과 다릅니다. 2027-01-01 기준 데스크톱 버전은 `.24`, Store 버전은 `.22`(`1.0.22.0`)입니다.
+
+아래의 수동 업데이트 안내는 GitHub 데스크톱 버전에 적용됩니다.
 
 패널을 닫아도 ClearBar는 시스템 트레이에서 계속 실행됩니다. 수동으로 업데이트하기 전에 트레이 메뉴에서 **종료 · ClearBar**를 선택하세요.
 

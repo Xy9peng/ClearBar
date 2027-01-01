@@ -28,7 +28,7 @@
 [![Windows 11 x64](https://img.shields.io/badge/%D0%9F%D0%BB%D0%B0%D1%82%D1%84%D0%BE%D1%80%D0%BC%D0%B0-Windows%2011%20x64-0078D4)](#download)
 [![Своя лицензия · Некоммерческая + NO CLAUDE](https://img.shields.io/badge/%D0%A1%D0%B2%D0%BE%D1%8F%20%D0%BB%D0%B8%D1%86%D0%B5%D0%BD%D0%B7%D0%B8%D1%8F-%D0%9D%D0%B5%D0%BA%D0%BE%D0%BC%D0%BC%D0%B5%D1%80%D1%87%D0%B5%D1%81%D0%BA%D0%B0%D1%8F%20%2B%20NO%20CLAUDE-6659A8)](../../LICENSE)
 
-[**Скачать**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[Эффекты панели задач](#effects)　·　[Сборка и конфиденциальность](../../docs/DESKTOP.md)　·　[Сообщить о проблеме](https://github.com/Xy9peng/ClearBar/issues)
+[**Версия GitHub**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[**Зеркало КНР .24**](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20261231.24/ClearBar-1.0.20261231.24-win-x64-Setup.exe)　·　[**Microsoft Store**](https://apps.microsoft.com/detail/9pcf1f2sv5dp)　·　[Эффекты панели задач](#effects)　·　[Сборка и конфиденциальность](../../docs/DESKTOP.md)　·　[Сообщить о проблеме](https://github.com/Xy9peng/ClearBar/issues)
 
 <br>
 
@@ -67,7 +67,13 @@
 
 ## 📦 Загрузка и установка
 
-Скачайте установщик для **Windows 11 x64** со страницы [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest). Имя файла оканчивается на `win-x64-Setup.exe`. Установщик пока без цифровой подписи.　[Диагностика панели задач](../RENDER-DIAGNOSTICS.md)
+**Версия GitHub**　Скачайте установщик для **Windows 11 x64** (22000+) со страницы [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest). Имя файла оканчивается на `win-x64-Setup.exe`. Установщик пока без цифровой подписи.　[Диагностика панели задач](../RENDER-DIAGNOSTICS.md)
+
+**Зеркало для материкового Китая · настольная версия .24**　Новые пользователи в материковом Китае могут [скачать установщик 1.0.20261231.24](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20261231.24/ClearBar-1.0.20261231.24-win-x64-Setup.exe) напрямую. Он идентичен установщику той же версии на GitHub; проверьте SHA-256 на [странице этого выпуска](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261231.24). Ссылка закреплена за `.24` и не переключается автоматически на последний выпуск.
+
+**Версия Microsoft Store**　Установите приложение из [Microsoft Store](https://apps.microsoft.com/detail/9pcf1f2sv5dp). Требуется Windows 11 x64 (сборка 22621 или новее). Версия из Store обновляется отдельно через магазин; её номер и некоторые функции отличаются от настольной версии GitHub. На 2027-01-01 настольная версия — `.24`, версия Store — `.22` (`1.0.22.0`).
+
+Приведённые ниже инструкции по ручному обновлению относятся к настольной версии GitHub.
 
 При закрытии окна ClearBar остаётся в области уведомлений. Перед ручным обновлением выберите «Выход · ClearBar» в меню значка.
 

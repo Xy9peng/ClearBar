@@ -28,7 +28,7 @@
 [![Windows 11 x64](https://img.shields.io/badge/Plattform-Windows%2011%20x64-0078D4)](#download)
 [![Eigene Lizenz · Nicht kommerziell + NO CLAUDE](https://img.shields.io/badge/Eigene%20Lizenz-Nicht%20kommerziell%20%2B%20NO%20CLAUDE-6659A8)](../../LICENSE)
 
-[**Herunterladen**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[Taskleisteneffekte](#effects)　·　[Build und Datenschutz](../../docs/DESKTOP.md)　·　[Problem melden](https://github.com/Xy9peng/ClearBar/issues)
+[**GitHub-Desktopversion**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[**China-Mirror .24**](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20261231.24/ClearBar-1.0.20261231.24-win-x64-Setup.exe)　·　[**Microsoft Store**](https://apps.microsoft.com/detail/9pcf1f2sv5dp)　·　[Taskleisteneffekte](#effects)　·　[Build und Datenschutz](../../docs/DESKTOP.md)　·　[Problem melden](https://github.com/Xy9peng/ClearBar/issues)
 
 <br>
 
@@ -67,7 +67,13 @@ Auf dem Hauptbildschirm ist die Taskleiste transparent, auf dem zweiten erschein
 
 ## 📦 Download und Installation
 
-Lade unter [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) die Installationsdatei mit der Endung `win-x64-Setup.exe` herunter. Sie ist für **Windows 11 x64** vorgesehen und derzeit nicht signiert.　[Taskleistendiagnose](../RENDER-DIAGNOSTICS.md)
+**GitHub-Desktopversion**　Lade unter [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) die Installationsdatei mit der Endung `win-x64-Setup.exe` herunter. Sie ist für **Windows 11 x64** (22000+) vorgesehen und derzeit nicht signiert.　[Taskleistendiagnose](../RENDER-DIAGNOSTICS.md)
+
+**Mirror für Festlandchina · Desktopversion .24**　Neue Nutzer in Festlandchina können [Installer 1.0.20261231.24](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20261231.24/ClearBar-1.0.20261231.24-win-x64-Setup.exe) direkt herunterladen. Er ist mit dem GitHub-Installer derselben Version identisch; prüfe die SHA-256-Prüfsumme auf der [Seite dieser Version](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261231.24). Der Link ist fest auf `.24` gesetzt und verweist nicht automatisch auf die neueste Version.
+
+**Microsoft-Store-Version**　Installiere die App aus dem [Microsoft Store](https://apps.microsoft.com/detail/9pcf1f2sv5dp). Erforderlich ist Windows 11 x64 (Build 22621 oder neuer). Die Store-Version wird separat über den Store aktualisiert; ihre Versionsnummer und einige Funktionen unterscheiden sich von der GitHub-Desktopversion. Stand 2027-01-01: Desktopversion `.24`, Store-Version `.22` (`1.0.22.0`).
+
+Die folgenden Hinweise zum manuellen Aktualisieren gelten für die GitHub-Desktopversion.
 
 Wenn du das Fenster schließt, läuft ClearBar im Infobereich weiter. Wähle vor einem manuellen Update im Kontextmenü des Symbols **Beenden · ClearBar**.
 

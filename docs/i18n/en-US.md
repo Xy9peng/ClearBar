@@ -28,7 +28,7 @@
 [![Windows 11 x64](https://img.shields.io/badge/Platform-Windows%2011%20x64-0078D4)](#download)
 [![Custom license · Noncommercial + NO CLAUDE](https://img.shields.io/badge/Custom%20license-Noncommercial%20%2B%20NO%20CLAUDE-6659A8)](../../LICENSE)
 
-[**Download**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[Taskbar effects](#effects)　·　[Build & privacy](../../docs/DESKTOP.md)　·　[Report an issue](https://github.com/Xy9peng/ClearBar/issues)
+[**GitHub desktop**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[**China mirror .24**](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20261231.24/ClearBar-1.0.20261231.24-win-x64-Setup.exe)　·　[**Microsoft Store**](https://apps.microsoft.com/detail/9pcf1f2sv5dp)　·　[Taskbar effects](#effects)　·　[Build & privacy](../../docs/DESKTOP.md)　·　[Report an issue](https://github.com/Xy9peng/ClearBar/issues)
 
 <br>
 
@@ -66,7 +66,13 @@ Use Clear on the main display and Acrylic on the other. Select a screen on the m
 
 ## 📦 Download and install
 
-Download the installer ending in `win-x64-Setup.exe` from [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest). It runs on **Windows 11 x64** and is currently unsigned.　[Taskbar diagnostics](../RENDER-DIAGNOSTICS.md)
+**GitHub desktop**　Download the installer ending in `win-x64-Setup.exe` from [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest). It runs on **Windows 11 x64** (22000+) and is currently unsigned.　[Taskbar diagnostics](../RENDER-DIAGNOSTICS.md)
+
+**Mainland China mirror · desktop .24**　New users in mainland China can [download installer 1.0.20261231.24](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20261231.24/ClearBar-1.0.20261231.24-win-x64-Setup.exe) directly. It is identical to the GitHub installer for the same version; verify the SHA-256 on [that release page](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261231.24). This link is pinned to `.24` and does not automatically point to the latest release.
+
+**Microsoft Store edition**　Install from the [Microsoft Store](https://apps.microsoft.com/detail/9pcf1f2sv5dp). Requires Windows 11 x64 (build 22621 or later). The Store edition updates independently through the Store; its version and some features differ from the GitHub desktop edition. As of 2027-01-01, the desktop edition is `.24` and the Store edition is `.22` (`1.0.22.0`).
+
+The manual update instructions below apply to the GitHub desktop edition.
 
 Closing the panel leaves ClearBar running in the system tray. Before a manual update, choose **Exit · ClearBar** from the tray menu.
 
