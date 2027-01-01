@@ -28,7 +28,7 @@
 [![Windows 11 x64](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%2011%20x64-0078D4)](#download)
 [![定制许可 · 非商业使用 + NO CLAUDE](https://img.shields.io/badge/%E5%AE%9A%E5%88%B6%E8%AE%B8%E5%8F%AF-%E9%9D%9E%E5%95%86%E4%B8%9A%E4%BD%BF%E7%94%A8%20%2B%20NO%20CLAUDE-6659A8)](LICENSE)
 
-[**GitHub 桌面版**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[**国内直连 .24**](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20261231.24/ClearBar-1.0.20261231.24-win-x64-Setup.exe)　·　[**Microsoft Store 商店版**](https://apps.microsoft.com/detail/9pcf1f2sv5dp)　·　[任务栏效果](#effects)　·　[源码目录](src/)　·　[构建与隐私](docs/DESKTOP.md)　·　[问题反馈](https://github.com/Xy9peng/ClearBar/issues)
+[**GitHub 桌面版**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[**国内直连 .25**](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20270102.25/ClearBar-1.0.20270102.25-win-x64-Setup.exe)　·　[**Microsoft Store 商店版**](https://apps.microsoft.com/detail/9pcf1f2sv5dp)　·　[任务栏效果](#effects)　·　[源码目录](src/)　·　[构建与隐私](docs/DESKTOP.md)　·　[问题反馈](https://github.com/Xy9peng/ClearBar/issues)
 
 <br>
 
@@ -67,9 +67,9 @@
 
 **GitHub 桌面版 · Windows 11 x64（内部版本 22000 或更新）**　从 [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) 下载以 `win-x64-Setup.exe` 结尾的安装包。安装包尚未签名，发布页提供 SHA-256 校验值。　[任务栏诊断](docs/RENDER-DIAGNOSTICS.md)
 
-**国内直连 · 桌面版 .24**　中国大陆新用户也可直接[下载安装包 1.0.20261231.24](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20261231.24/ClearBar-1.0.20261231.24-win-x64-Setup.exe)。与 GitHub 同版本安装包一致；在[此版本发布页](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261231.24)核对 SHA-256。此链接固定指向 `.24`，不是自动更新的最新版入口。
+**国内直连 · 桌面版 .25**　中国大陆新用户也可直接[下载安装包 1.0.20270102.25](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20270102.25/ClearBar-1.0.20270102.25-win-x64-Setup.exe)。与 GitHub 同版本安装包一致；在[此版本发布页](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20270102.25)核对 SHA-256。此链接固定指向 `.25`，不是自动更新的最新版入口。
 
-**Microsoft Store 商店版**　从 [Microsoft Store](https://apps.microsoft.com/detail/9pcf1f2sv5dp) 安装，要求 Windows 11 x64（内部版本 22621 或更新）。商店版由商店独立更新，版本和部分功能与 GitHub 桌面版不同。截至 2027-01-01，桌面版为 `.24`，商店版为 `.22`（`1.0.22.0`）。
+**Microsoft Store 商店版**　从 [Microsoft Store](https://apps.microsoft.com/detail/9pcf1f2sv5dp) 安装，要求 Windows 11 x64（内部版本 22621 或更新）。商店版由商店独立更新，版本和部分功能与 GitHub 桌面版不同。截至 2027-01-02，桌面版为 `.25`，商店版为 `.22`（`1.0.22.0`）。
 
 以下安装、更新、卸载和安装统计说明适用于 GitHub 桌面版。
 

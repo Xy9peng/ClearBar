@@ -28,7 +28,7 @@
 [![Windows 11 x64](https://img.shields.io/badge/Platforma-Windows%2011%20x64-0078D4)](#download)
 [![Licencja własna · Użytek niekomercyjny + NO CLAUDE](https://img.shields.io/badge/Licencja%20w%C5%82asna-U%C5%BCytek%20niekomercyjny%20%2B%20NO%20CLAUDE-6659A8)](../../LICENSE)
 
-[**Wersja desktopowa GitHub**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[**Mirror dla Chin .24**](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20261231.24/ClearBar-1.0.20261231.24-win-x64-Setup.exe)　·　[**Microsoft Store**](https://apps.microsoft.com/detail/9pcf1f2sv5dp)　·　[Efekty paska zadań](#effects)　·　[Kompilacja i prywatność](../../docs/DESKTOP.md)　·　[Zgłoś problem](https://github.com/Xy9peng/ClearBar/issues)
+[**Wersja desktopowa GitHub**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[**Mirror dla Chin .25**](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20270102.25/ClearBar-1.0.20270102.25-win-x64-Setup.exe)　·　[**Microsoft Store**](https://apps.microsoft.com/detail/9pcf1f2sv5dp)　·　[Efekty paska zadań](#effects)　·　[Kompilacja i prywatność](../../docs/DESKTOP.md)　·　[Zgłoś problem](https://github.com/Xy9peng/ClearBar/issues)
 
 <br>
 
@@ -69,9 +69,9 @@ Na głównym ekranie pasek jest przezroczysty, a na drugim ma efekt akrylu. Wybi
 
 **Wersja desktopowa GitHub**　Na stronie [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) pobierz instalator z nazwą kończącą się na `win-x64-Setup.exe`. Jest przeznaczony dla **Windows 11 x64** (22000+) i obecnie nie ma podpisu cyfrowego.　[Diagnostyka paska zadań](../RENDER-DIAGNOSTICS.md)
 
-**Mirror dla Chin kontynentalnych · wersja desktopowa .24**　Nowi użytkownicy w Chinach kontynentalnych mogą [pobrać instalator 1.0.20261231.24](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20261231.24/ClearBar-1.0.20261231.24-win-x64-Setup.exe) bezpośrednio. Jest identyczny z instalatorem tej samej wersji na GitHubie; sprawdź SHA-256 na [stronie tego wydania](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261231.24). Łącze jest przypisane do `.24` i nie przełącza się automatycznie na najnowsze wydanie.
+**Mirror dla Chin kontynentalnych · wersja desktopowa .25**　Nowi użytkownicy w Chinach kontynentalnych mogą [pobrać instalator 1.0.20270102.25](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20270102.25/ClearBar-1.0.20270102.25-win-x64-Setup.exe) bezpośrednio. Jest identyczny z instalatorem tej samej wersji na GitHubie; sprawdź SHA-256 na [stronie tego wydania](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20270102.25). Łącze jest przypisane do `.25` i nie przełącza się automatycznie na najnowsze wydanie.
 
-**Wersja Microsoft Store**　Zainstaluj z [Microsoft Store](https://apps.microsoft.com/detail/9pcf1f2sv5dp). Wymagany jest Windows 11 x64 (kompilacja 22621 lub nowsza). Wersja ze sklepu jest aktualizowana niezależnie przez Store; jej numer i niektóre funkcje różnią się od wersji desktopowej GitHub. Stan na 2027-01-01: wersja desktopowa `.24`, wersja Store `.22` (`1.0.22.0`).
+**Wersja Microsoft Store**　Zainstaluj z [Microsoft Store](https://apps.microsoft.com/detail/9pcf1f2sv5dp). Wymagany jest Windows 11 x64 (kompilacja 22621 lub nowsza). Wersja ze sklepu jest aktualizowana niezależnie przez Store; jej numer i niektóre funkcje różnią się od wersji desktopowej GitHub. Stan na 2027-01-02: wersja desktopowa `.25`, wersja Store `.22` (`1.0.22.0`).
 
 Poniższe instrukcje ręcznej aktualizacji dotyczą wersji desktopowej GitHub.
 

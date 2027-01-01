@@ -28,7 +28,7 @@
 [![Windows 11 x64](https://img.shields.io/badge/%E5%AF%BE%E5%BF%9C%E7%92%B0%E5%A2%83-Windows%2011%20x64-0078D4)](#download)
 [![独自ライセンス · 非商用 + NO CLAUDE](https://img.shields.io/badge/%E7%8B%AC%E8%87%AA%E3%83%A9%E3%82%A4%E3%82%BB%E3%83%B3%E3%82%B9-%E9%9D%9E%E5%95%86%E7%94%A8%20%2B%20NO%20CLAUDE-6659A8)](../../LICENSE)
 
-[**GitHub デスクトップ版**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[**中国本土ミラー .24**](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20261231.24/ClearBar-1.0.20261231.24-win-x64-Setup.exe)　·　[**Microsoft Store 版**](https://apps.microsoft.com/detail/9pcf1f2sv5dp)　·　[タスクバーの効果](#effects)　·　[ビルドとプライバシー](../../docs/DESKTOP.md)　·　[問題を報告](https://github.com/Xy9peng/ClearBar/issues)
+[**GitHub デスクトップ版**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[**中国本土ミラー .25**](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20270102.25/ClearBar-1.0.20270102.25-win-x64-Setup.exe)　·　[**Microsoft Store 版**](https://apps.microsoft.com/detail/9pcf1f2sv5dp)　·　[タスクバーの効果](#effects)　·　[ビルドとプライバシー](../../docs/DESKTOP.md)　·　[問題を報告](https://github.com/Xy9peng/ClearBar/issues)
 
 <br>
 
@@ -69,9 +69,9 @@
 
 **GitHub デスクトップ版**　[GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) から、ファイル名が `win-x64-Setup.exe` で終わるインストーラーをダウンロードしてください。**Windows 11 x64** (22000+) 用で、現在は署名されていません。　[タスクバーの診断](../RENDER-DIAGNOSTICS.md)
 
-**中国本土向けミラー · デスクトップ版 .24**　中国本土の新規ユーザーは [1.0.20261231.24 インストーラー](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20261231.24/ClearBar-1.0.20261231.24-win-x64-Setup.exe) を直接ダウンロードできます。同じバージョンの GitHub インストーラーと同一です。[このバージョンのリリースページ](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261231.24) で SHA-256 を確認してください。このリンクは `.24` に固定されており、最新版には自動で切り替わりません。
+**中国本土向けミラー · デスクトップ版 .25**　中国本土の新規ユーザーは [1.0.20270102.25 インストーラー](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20270102.25/ClearBar-1.0.20270102.25-win-x64-Setup.exe) を直接ダウンロードできます。同じバージョンの GitHub インストーラーと同一です。[このバージョンのリリースページ](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20270102.25) で SHA-256 を確認してください。このリンクは `.25` に固定されており、最新版には自動で切り替わりません。
 
-**Microsoft Store 版**　[Microsoft Store](https://apps.microsoft.com/detail/9pcf1f2sv5dp) からインストールできます。Windows 11 x64（ビルド 22621 以降）が必要です。Store 版はストア経由で独立して更新され、バージョンや一部の機能が GitHub デスクトップ版と異なります。2027-01-01 時点で、デスクトップ版は `.24`、Store 版は `.22`（`1.0.22.0`）です。
+**Microsoft Store 版**　[Microsoft Store](https://apps.microsoft.com/detail/9pcf1f2sv5dp) からインストールできます。Windows 11 x64（ビルド 22621 以降）が必要です。Store 版はストア経由で独立して更新され、バージョンや一部の機能が GitHub デスクトップ版と異なります。2027-01-02 時点で、デスクトップ版は `.25`、Store 版は `.22`（`1.0.22.0`）です。
 
 以下の手動更新手順は GitHub デスクトップ版に適用されます。
 

@@ -28,7 +28,7 @@
 [![Windows 11 x64](https://img.shields.io/badge/%E5%B9%B3%E5%8F%B0-Windows%2011%20x64-0078D4)](#download)
 [![自訂授權 · 非商業用途 + NO CLAUDE](https://img.shields.io/badge/%E8%87%AA%E8%A8%82%E6%8E%88%E6%AC%8A-%E9%9D%9E%E5%95%86%E6%A5%AD%E7%94%A8%E9%80%94%20%2B%20NO%20CLAUDE-6659A8)](../../LICENSE)
 
-[**GitHub 桌面版**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[**中國內地直連 .24**](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20261231.24/ClearBar-1.0.20261231.24-win-x64-Setup.exe)　·　[**Microsoft Store 商店版**](https://apps.microsoft.com/detail/9pcf1f2sv5dp)　·　[工作列效果](#effects)　·　[編譯同私隱](../../docs/DESKTOP.md)　·　[報告問題](https://github.com/Xy9peng/ClearBar/issues)
+[**GitHub 桌面版**](https://github.com/Xy9peng/ClearBar/releases/latest)　·　[**中國內地直連 .25**](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20270102.25/ClearBar-1.0.20270102.25-win-x64-Setup.exe)　·　[**Microsoft Store 商店版**](https://apps.microsoft.com/detail/9pcf1f2sv5dp)　·　[工作列效果](#effects)　·　[編譯同私隱](../../docs/DESKTOP.md)　·　[報告問題](https://github.com/Xy9peng/ClearBar/issues)
 
 <br>
 
@@ -69,9 +69,9 @@
 
 **GitHub 桌面版**　去 [GitHub Releases](https://github.com/Xy9peng/ClearBar/releases/latest) 下載檔名以 `win-x64-Setup.exe` 結尾嘅安裝程式，適用於 **Windows 11 x64** (22000+)。而家仲未有數碼簽署。　[工作列診斷](../RENDER-DIAGNOSTICS.md)
 
-**中國內地直連 · 桌面版 .24**　中國內地嘅新用戶亦可以直接[下載安裝程式 1.0.20261231.24](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20261231.24/ClearBar-1.0.20261231.24-win-x64-Setup.exe)。同 GitHub 相同版本嘅安裝程式一樣；喺[呢個版本嘅發佈頁](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20261231.24)核對 SHA-256。呢條連結固定指去 `.24`，唔會自動轉去最新版。
+**中國內地直連 · 桌面版 .25**　中國內地嘅新用戶亦可以直接[下載安裝程式 1.0.20270102.25](https://clearbar-release-1317448774.cos.ap-shanghai.myqcloud.com/v1/desktop/1.0.20270102.25/ClearBar-1.0.20270102.25-win-x64-Setup.exe)。同 GitHub 相同版本嘅安裝程式一樣；喺[呢個版本嘅發佈頁](https://github.com/Xy9peng/ClearBar/releases/tag/1.0.20270102.25)核對 SHA-256。呢條連結固定指去 `.25`，唔會自動轉去最新版。
 
-**Microsoft Store 商店版**　去 [Microsoft Store](https://apps.microsoft.com/detail/9pcf1f2sv5dp) 安裝，要 Windows 11 x64（組建 22621 或更新版本）。商店版由商店獨立更新，版本同部分功能同 GitHub 桌面版唔一樣。截至 2027-01-01，桌面版係 `.24`，商店版係 `.22`（`1.0.22.0`）。
+**Microsoft Store 商店版**　去 [Microsoft Store](https://apps.microsoft.com/detail/9pcf1f2sv5dp) 安裝，要 Windows 11 x64（組建 22621 或更新版本）。商店版由商店獨立更新，版本同部分功能同 GitHub 桌面版唔一樣。截至 2027-01-02，桌面版係 `.25`，商店版係 `.22`（`1.0.22.0`）。
 
 下面嘅手動更新說明適用於 GitHub 桌面版。
 
