@@ -195,6 +195,19 @@ namespace ClearBar
             update();
         }
 
+        // 空前台可能只是交接中的间隙。沿用本轮结果，延迟提交前才重新查询。
+        internal IntPtr? Coverage
+        {
+            get{return foreground==IntPtr.Zero?(IntPtr?)null:
+                foregroundState==WindowCondition.Fullscreen?foregroundMonitor:IntPtr.Zero;}
+        }
+        internal IntPtr? CurrentCoverage()
+        {
+            IntPtr window=GetForegroundWindow();
+            if(window==IntPtr.Zero)return null;
+            return Inspect(window,false)==WindowCondition.Fullscreen?inspected:IntPtr.Zero;
+        }
+
         internal void Watch(bool active)
         {
             if(enabled==active) return;

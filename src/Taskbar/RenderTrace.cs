@@ -40,6 +40,23 @@ namespace ClearBar
         }
     }
 
+    // 仅记录前台覆盖范围的变化，不推断任务栏可见性或帧是否同步。
+    internal sealed class GlassTransition
+    {
+        bool inside,reported;
+        int start,count;
+        internal bool Record(bool full,int now)
+        {
+            if(full==inside)return false;
+            inside=full;
+            if(!full)return reported;
+            if(count==0 || unchecked((uint)(now-start))>=60000){count=0;start=now;}
+            reported=count<4;
+            if(reported)count++;
+            return reported;
+        }
+    }
+
     internal sealed class RenderTrace
     {
         static readonly CultureInfo Inv=CultureInfo.InvariantCulture;
@@ -51,7 +68,7 @@ namespace ClearBar
             @"System [0-9]{1,6}\.[0-9]{1,8} (?:x64|ARM64|x86|Unknown) [0-5]|"+
             @"Clock [A-F0-9]{8} [0-9]{1,12}|Settings (?:New|Legacy|Read|Saved|SaveFail|ScanFail)"+Result+@"|"+
             @"Flyout (?:Menu|Tray) (?:Applied|NoReceiver|Unknown|Ready|InUse|InvalidHost|NoRoot|NoScope|Missing|WrongType|Ambiguous|Limit|OtherTree|Empty|Animated|OverlayAnimated|Contrast|NoSize|Graph|Error)|"+
-            @"Media (?:Empty|Failed|Ready)|Glass (?:EdgeFallback|HighlightFallback)|"+
+            @"Media (?:Empty|Failed|Ready)|Glass (?:EdgeFallback|HighlightFallback|(?:Early|Late) (?:Bound|Skipped|Failed)|(?:Enter|Leave) (?:Live|Worker|Pending|Fallback|None))|"+
             @"Reply (?:Busy|Rejected|TimeoutOrError 0x[A-F0-9]{8})|Empty (?:Shell|Bar)|Link [0-9]{1,5}|"+
             @"Guard (?:Lost|Failed|Ready|Ending)|Life (?:Exit|End|Command|Restored|Unrestored|Update|Rollback|Prepared|HandOff|Aborted|Refused|StartupRestore|StartupFailed)|"+
             @"Screen [0-9]{1,2} [PS] [0-9]{1,5}x[0-9]{1,5}@[0-9]{1,4} [0-7] [0-2] [0-2] [01]{4}|"+

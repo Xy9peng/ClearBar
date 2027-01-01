@@ -518,6 +518,24 @@ partial class Tests
     {
         var panel=(Grid)System.Windows.Markup.XamlReader.Parse(template);
         Locale.Typography(panel);
+        var frequencyProbe=(ComboBox)panel.FindName("Frequency");
+        frequencyProbe.ApplyTemplate();
+        var listProbe=(System.Windows.Controls.Primitives.Popup)frequencyProbe.Template.FindName("PART_Popup",frequencyProbe);
+        Assert(!listProbe.IsOpen && System.Windows.Media.TextOptions.GetTextHintingMode(listProbe.Child)==
+            System.Windows.Media.TextOptions.GetTextHintingMode(panel),"frequency popup has panel hinting without opening");
+        int oldLanguage=Locale.Index;
+        try
+        {
+            foreach(int index in new[]{0,4,1})
+            {
+                Locale.Index=index;
+                Locale.Typography(panel);
+                Assert(!listProbe.IsOpen && System.Windows.Media.TextOptions.GetTextHintingMode(listProbe.Child)==
+                    (index<4?System.Windows.Media.TextHintingMode.Animated:System.Windows.Media.TextHintingMode.Auto),
+                    "frequency popup follows language "+index);
+            }
+        }
+        finally{Locale.Index=oldLanguage;Locale.Typography(panel);}
         if(!SystemParameters.HighContrast)
         {
             var backdrop=(Border)panel.FindName("Tint");

@@ -104,6 +104,56 @@ namespace ClearBar
                 }
             }
 
+            GlassTransition glassTransition;
+            GlassReturn glassReturn;
+            internal bool HasGlassObservation {get{return glassReturn!=null;}}
+            internal void ObserveGlass(bool active,IntPtr? full)
+            {
+                if(!active || quitting || style!=Engine.Liquid || Engine.Fullscreen!=FullscreenAction.Keep ||
+                    target.Bar==IntPtr.Zero || target.Monitor==IntPtr.Zero)
+                {glassTransition=null;glassReturn=null;return;}
+                if(!full.HasValue)return;
+                if(glassReturn==null)glassReturn=new GlassReturn();
+                bool covered=full.Value==target.Monitor;
+                if(!Engine.Logging)glassTransition=null;
+                else if(glassTransition==null)glassTransition=new GlassTransition();
+                bool report=glassTransition!=null && glassTransition.Record(covered,Environment.TickCount);
+                if(glassReturn.Change(covered))
+                {
+                    var live=gaps.ActiveGlass(target.Bar);
+                    if(live!=null)ResumeGlass(glassReturn,glassReturn.Epoch,live,target.Bar,target.Monitor,report);
+                }
+                if(report)
+                {
+                    try{trace.Write("Glass "+(covered?"Enter ":"Leave ")+gaps.GlassPath(target.Bar));}
+                    catch(Exception){}
+                }
+            }
+
+            async void ResumeGlass(GlassReturn state,int ticket,LiveEdges live,IntPtr bar,IntPtr monitor,bool report)
+            {
+                // 等待桌面重新参与合成，再覆盖一次迟到的约 700ms 交接。无逐帧轮询。
+                foreach(int delay in new[]{48,752})
+                {
+                    try
+                    {
+                        await Task.Delay(delay);
+                        if(quitting || app.topologyDirty || state!=glassReturn || !state.Current(ticket) ||
+                            target.Bar!=bar || target.Monitor!=monitor || style!=Engine.Liquid ||
+                            Engine.Fullscreen!=FullscreenAction.Keep || gaps.ActiveGlass(bar)!=live)return;
+                        var full=app.windows.CurrentCoverage();
+                        if(!full.HasValue)continue;
+                        if(full.Value==monitor){state.Change(true);return;}
+                        bool applied=live.Rebind();
+                        if(report)trace.Write("Glass "+(delay==48?"Early ":"Late ")+(applied?"Bound":"Skipped"));
+                    }
+                    catch(Exception)
+                    {
+                        if(report)try{trace.Write("Glass "+(delay==48?"Early ":"Late ")+"Failed");}catch(Exception){}
+                    }
+                }
+            }
+
             // 桌面重新可用时丢弃未提交的旧取帧。健康的屏幕、休眠策略和主动禁用 XAML 的选择不变。
             internal void DesktopReturned()
             {

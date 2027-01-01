@@ -28,6 +28,8 @@ namespace ClearBar
             // 资源圆体没有小字号位图。固定使用双轴平滑，避免滑入结束时细笔画跳回整像素。
             System.Windows.Media.TextOptions.SetTextHintingMode(panel,Index<4?
                 System.Windows.Media.TextHintingMode.Animated:System.Windows.Media.TextHintingMode.Auto);
+            // Popup has a separate visual root. Follow the active panel language.
+            panel.Resources["MenuHinting"]=System.Windows.Media.TextOptions.GetTextHintingMode(panel);
         }
 
         /// <summary>首次使用时解压内嵌词表，按系统界面语言选列。不访问网络或用户文件。</summary>

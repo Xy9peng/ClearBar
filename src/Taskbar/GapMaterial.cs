@@ -76,6 +76,11 @@ namespace ClearBar
             Timer backdropTimer;
             bool degraded;
             int mode,glassHeight,glassWidth;
+            internal LiveEdges Live {get{return live;}}
+            internal string GlassPath
+            {
+                get{return degraded?"Fallback":Pending?"Pending":live!=null?"Live":edges!=null?"Worker":"None";}
+            }
             internal bool Degraded {get{return degraded;}}
             internal bool Pending {get{return live!=null?live.Pending:edges!=null && !edges.Ready;}}
             void ClearOptics()
@@ -495,6 +500,16 @@ namespace ClearBar
         internal bool Pending {get;private set;}
         internal int SplitApplied {get;private set;}
         internal int SplitTotal {get;private set;}
+        internal LiveEdges ActiveGlass(IntPtr bar)
+        {
+            Surface surface;
+            return surfaces.TryGetValue(bar,out surface)?surface.Live:null;
+        }
+        internal string GlassPath(IntPtr bar)
+        {
+            Surface surface;
+            return surfaces.TryGetValue(bar,out surface)?surface.GlassPath:"None";
+        }
         internal bool HasSplit(IntPtr bar){return surfaces.ContainsKey(bar);}
 
         // 扫描和提交分属两个时刻。句柄复用、缩放和移屏都可能让旧边界失效。

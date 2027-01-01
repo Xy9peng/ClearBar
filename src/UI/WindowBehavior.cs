@@ -56,16 +56,19 @@ namespace ClearBar
             bool maximized=screens.Exists(view=>view.profile.Targets[view.profile.Normal]>=0 &&
                 view.profile.Targets[view.profile.Normal]!=view.profile.Normal);
             bool full=Engine.Fullscreen!=FullscreenAction.Keep;
-            windows.Watch(maximized || full);
+            bool glass=!full && screens.Exists(v=>v.style==Engine.Liquid || v.profile.Normal==Engine.Liquid);
+            windows.Watch(maximized || full || glass);
             windows.Read(maximized,full && screens.Count>1);
             foreach(var view in screens)
             {
-                if(view.Decide(windows.ForMonitor(view.target.Monitor)) && view==editing)
+                if(view.Decide(maximized || full?windows.ForMonitor(view.target.Monitor):WindowCondition.Normal) && view==editing)
                 {
                     UpdateAnimation();
                     ShowPreview();
                     RefreshRuleHint();
                 }
+                if(glass || view.HasGlassObservation)
+                    view.ObserveGlass(glass,windows.Coverage);
             }
         }
 

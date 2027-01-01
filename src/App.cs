@@ -48,8 +48,8 @@ using Forms=System.Windows.Forms;
 
 [assembly: AssemblyTitle("澄栏 ClearBar")]
 [assembly: AssemblyProduct("ClearBar")]
-[assembly: AssemblyVersion("1.0.24.0")]
-[assembly: AssemblyInformationalVersion("1.0.20261231.24")]
+[assembly: AssemblyVersion("1.0.25.0")]
+[assembly: AssemblyInformationalVersion("1.0.20270102.25")]
 [assembly: AssemblyCompany("Xy9peng")]
 
 namespace ClearBar {

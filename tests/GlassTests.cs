@@ -15,6 +15,24 @@ partial class Tests
 
     static void CheckGlassSettings()
     {
+        var firstReturn=new GlassReturn();
+        var secondReturn=new GlassReturn();
+        Assert(!firstReturn.Change(false) && !firstReturn.Change(true) && firstReturn.Change(false),"only a fullscreen exit starts glass recovery");
+        int ticket=firstReturn.Epoch;
+        Assert(!firstReturn.Change(false) && firstReturn.Current(ticket) && !secondReturn.Change(true) &&
+            firstReturn.Current(ticket),"same state and another display preserve glass recovery");
+        Assert(!firstReturn.Change(true) && !firstReturn.Current(ticket) && firstReturn.Change(false) &&
+            !firstReturn.Current(ticket) && firstReturn.Current(firstReturn.Epoch),"reentry invalidates both old glass refreshes");
+        var edgeLog=new GlassTransition();
+        Assert(!edgeLog.Record(false,0) && edgeLog.Record(true,1000) && !edgeLog.Record(true,2000) &&
+            edgeLog.Record(false,3000),"glass foreground changes only");
+        for(int t=4000;t<=8000;t+=2000)
+            Assert(edgeLog.Record(true,t) && edgeLog.Record(false,t+1000),"brief switches visible");
+        Assert(!edgeLog.Record(true,10000) && !edgeLog.Record(false,11000) &&
+            edgeLog.Record(true,61000) && edgeLog.Record(false,62000),"bounded glass transition pairs");
+        Assert(RenderTrace.Valid("%1 1 1 Glass Leave Live") && RenderTrace.Valid("%1 2 9 Glass Enter Worker") &&
+            RenderTrace.Valid("%1 1 1 Glass Early Bound") && RenderTrace.Valid("%1 1 1 Glass Late Failed") &&
+            !RenderTrace.Valid("%1 1 1 Glass Leave title"),"glass diagnostic whitelist");
         Engine.Decode(new string[0]);
         string key=new string('b',64);
         var map=Engine.Displays;

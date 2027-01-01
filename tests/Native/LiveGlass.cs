@@ -125,6 +125,70 @@ static class LiveGlass
     }
 
     // 移动竖线穿过任务栏时，原来的曲面只改变纵坐标。任何横向错位都属于时序误差。
+    static int FirstMismatch(byte[] pixels)
+    {
+        double center=Position(pixels,Center);
+        for(int y=Top;y<=Bottom;y++)
+            if(Math.Abs(Position(pixels,y)-center)>=.5)return y;
+        return -1;
+    }
+
+    // 只捕获自建视觉树。先看见遮挡帧，随后立即比较首个露出的合成帧。
+    static void Reveal(ClearBar.LiveEdges layer,Compositor c,ContainerVisual root,Direct3D11CaptureFramePool pool,SpriteVisual stripe)
+    {
+        using(var shade=c.CreateColorBrush(Rgb(0,0,0)))
+        using(var cover=Create(c,root,0,0,W,H,shade))
+        {
+            try
+            {
+                byte[] previous=null;
+                for(int turn=0;turn<12;turn++)
+                {
+                    bool covered=turn%2==1;
+                    if(covered)
+                    {
+                        cover.Opacity=1;
+                        Publish(c);
+                        var watch=Stopwatch.StartNew();
+                        while(Read(pool,2000)[Pixel(40,3)+2]!=0)
+                            Require(watch.ElapsedMilliseconds<2000,"Cover never presented");
+                        stripe.Offset=new Vector3(380,0,0);
+                        Publish(c);
+                        Thread.Sleep(80);
+                    }
+                    int x=80+turn*48;
+                    stripe.Offset=new Vector3(x,0,0);
+                    if(covered && turn>=6)Require(layer.Rebind(),"Backdrop renewal failed");
+                    cover.Opacity=0;
+                    Publish(c);
+                    var timer=Stopwatch.StartNew();
+                    while(true)
+                    {
+                        var image=Read(pool,2000);
+                        Require(timer.ElapsedMilliseconds<2000,"Reveal timed out");
+                        if(image[Pixel(40,3)+2]==0)continue;
+                        double reference=Position(image,3);
+                        if(!covered && Math.Abs(reference-x-17.5)>=.5)continue;
+                        Require(Math.Abs(reference-Position(image,Center))<.5,"Reference and center disagree");
+                        int row=FirstMismatch(image);
+                        Require(row<0,"First divergence turn "+turn+" covered="+covered+" row="+row+" reference="+reference);
+                        if(previous!=null)
+                        {
+                            var injected=(byte[])image.Clone();
+                            int edge=covered?Top:Bottom;
+                            System.Buffer.BlockCopy(previous,Pixel(0,edge),injected,Pixel(0,edge),W*4);
+                            Require(FirstMismatch(injected)==edge,"Stale-row control failed");
+                        }
+                        previous=image;
+                        break;
+                    }
+                }
+                Console.WriteLine("OK 6 private reveals and 6 controls, both stale-edge controls detected");
+            }
+            finally{root.Children.Remove(cover);}
+        }
+    }
+
     static void Motion(Compositor c,Direct3D11CaptureFramePool pool,SpriteVisual stripe)
     {
         using(var move=c.CreateScalarKeyFrameAnimation())
@@ -438,6 +502,7 @@ static class LiveGlass
                         Require(layer.Healthy && !layer.Pending,"Private graph failed to compile");
                         session.StartCapture();
                         Motion(c,pool,stripe);
+                        Reveal(layer,c,root,pool,stripe);
                         Cuts(c,pool,background,stripe);
                         Profile(c,pool,field,stripe);
                         Require(!layer.Pending && layer.Healthy,"Private graph failed");

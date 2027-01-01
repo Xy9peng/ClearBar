@@ -462,7 +462,7 @@
                             </ToggleButton>
                             <ContentPresenter x:Name="SelectedValue" IsHitTestVisible="False" Content="{TemplateBinding SelectionBoxItem}" ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" Margin="10,0,23,0" VerticalAlignment="Center"/>
                             <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsDropDownOpen}" AllowsTransparency="True" PopupAnimation="Fade">
-                                <Grid MinWidth="{Binding ActualWidth,RelativeSource={RelativeSource TemplatedParent}}" Margin="4,3,5,6">
+                                <Grid MinWidth="{Binding ActualWidth,RelativeSource={RelativeSource TemplatedParent}}" Margin="4,3,5,6" TextOptions.TextHintingMode="{DynamicResource MenuHinting}">
                                     <Border Background="{DynamicResource MenuBase}" CornerRadius="13" BorderThickness="1" BorderBrush="{DynamicResource MenuRim}"/>
                                     <Control Style="{StaticResource Depth}" Template="{DynamicResource Raised}"/>
                                     <ScrollViewer Style="{StaticResource Slim}" Margin="6" MaxHeight="252" MinWidth="145" CanContentScroll="False"><ItemsPresenter/></ScrollViewer>

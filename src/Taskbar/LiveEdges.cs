@@ -6,11 +6,42 @@ using Windows.UI.Composition;
 
 namespace ClearBar
 {
+    // 每屏独立。仅已观察到全屏的屏幕在退出后有两次有限的重采样机会。
+    internal sealed class GlassReturn
+    {
+        bool covered;
+        int epoch;
+        internal bool Change(bool value)
+        {
+            if(covered==value)return false;
+            covered=value;
+            epoch++;
+            return !covered;
+        }
+        internal int Epoch {get{return epoch;}}
+        internal bool Current(int ticket){return !covered && ticket==epoch;}
+    }
+
     internal sealed class LiveEdges : IDisposable
     {
         readonly List<CompositionObject> resources=new List<CompositionObject>();
         readonly int created=Environment.TickCount;
         readonly ContainerVisual layer;
+        CompositionEffectBrush scene;
+        CompositionBackdropBrush backdrop;
+
+        // 只替换共享输入，保留全部投影视觉、分段和折射参数。失败时保留原引用。
+        internal bool Rebind()
+        {
+            if(backdrop==null || Pending || !Healthy || layer.Parent==null)return false;
+            var next=scene.Compositor.CreateBackdropBrush();
+            try{scene.SetSourceParameter("Scene",next);}
+            catch{next.Dispose();throw;}
+            var previous=backdrop;
+            backdrop=next;
+            previous.Dispose();
+            return true;
+        }
         readonly List<CompositionEffectFactory> factories=new List<CompositionEffectFactory>();
 
         T Keep<T>(T value) where T:CompositionObject
@@ -116,8 +147,9 @@ namespace ClearBar
                 layer.Size=new Vector2(width,height);
                 var sceneFactory=Keep(c.CreateEffectFactory(GlassEffect.Scene()));
                 factories.Add(sceneFactory);
-                var scene=Keep(sceneFactory.CreateBrush());
-                scene.SetSourceParameter("Scene",Keep(c.CreateBackdropBrush()));
+                scene=Keep(sceneFactory.CreateBrush());
+                backdrop=c.CreateBackdropBrush();
+                scene.SetSourceParameter("Scene",backdrop);
                 var slices=new List<Slice>();
                 int h=axes.Thickness,side=Refraction.SideWidth(h);
                 int[] rows=Refraction.RowOffsets(h),columns=new int[side];
@@ -182,6 +214,7 @@ namespace ClearBar
             if(resources.Count==0)return;
             if(layer!=null && layer.Parent!=null)layer.Parent.Children.Remove(layer);
             for(int i=resources.Count-1;i>=0;i--)resources[i].Dispose();
+            if(backdrop!=null){backdrop.Dispose();backdrop=null;}
             resources.Clear();
             factories.Clear();
         }

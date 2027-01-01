@@ -2555,6 +2555,10 @@ partial class Tests
         var rollback24=Updates.Previous(stable24,(url,limit)=>list(entry(stable24)+","+entry(stable23)+","+entry(nextStable)));
         Assert(Updates.Decode(System.Text.Encoding.UTF8.GetBytes(entry(stable24)),stable23).NewVersion &&
             rollback24.Tag==stable23 && Upgrade.SelectPrevious(rollback24,stable24)!=null,".23 upgrades to .24 and remains the rollback target");
+        const string stable25="1.0.20270102.25";
+        var rollback25=Updates.Previous(stable25,(url,limit)=>list(entry(stable23)+","+entry(stable25)+","+entry(stable24)));
+        Assert(Updates.Decode(System.Text.Encoding.UTF8.GetBytes(entry(stable25)),stable24).NewVersion &&
+            rollback25.Tag==stable24 && Upgrade.SelectPrevious(rollback25,stable25)!=null,".24 upgrades to .25 across year and remains the rollback target");
     }
 
     // 用隔离的候选文件回放升级、撤销与降级。不会启动日志工具、安装器或读取真实设置。
@@ -2634,7 +2638,7 @@ partial class Tests
     static void CheckUpgrade(string path)
     {
         CheckRollback();
-        const string next="1.0.20261231.24",before="1.0.20261231.23";
+        const string next="1.0.20270102.25",before="1.0.20261231.24";
         string name="ClearBar-"+next+"-win-x64-Setup.exe";
         string url="https://github.com/Xy9peng/ClearBar/releases/download/"+next+"/"+name;
         var file=new ReleaseFile{Name=name,State="uploaded",Url=url,Size=new FileInfo(path).Length};
@@ -3633,8 +3637,8 @@ partial class Tests
         CheckUpgrade(path);
         if(!storeBuild)CheckHandoff(path,app);
         Assert(app.GetName().Name=="ClearBar","assembly identity");
-        Assert(app.GetName().Version.ToString()=="1.0.24.0","candidate version");
-        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20261231.24","candidate product version");
+        Assert(app.GetName().Version.ToString()=="1.0.25.0","candidate version");
+        Assert(System.Diagnostics.FileVersionInfo.GetVersionInfo(path).ProductVersion=="1.0.20270102.25","candidate product version");
         foreach(var item in app.GetReferencedAssemblies())
         {
             Assert(item.Name=="mscorlib" || item.Name=="WindowsBase" || item.Name=="PresentationCore" ||
